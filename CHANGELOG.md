@@ -11,6 +11,15 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
+## 0.1.6 (2026-12-11)
+
+- **Look inside demos on phones and tablets.** On screens up to 50rem wide the device drawing keeps
+  a readable size and scrolls sideways, starting where the device begins; the firmware card (state
+  machine or code, RAM, UART log) moves to its own pane below; the logic analyzer redraws narrower so
+  its lanes stay readable; and toolbar captions stay on the same line as their controls. The desktop
+  view is unchanged.
+- For maintainers: the demo screenshot script takes `--mobile W` to render a page at phone width.
+
 ## 0.1.5 (2026-11-25)
 
 - **Look inside: ten animated device demos** in `inside/`, before Part 1 or as a reminder later: a
