@@ -11,6 +11,8 @@ Options:
   --size WxH     window size (default 1300x1150)
   --name NAME    screenshot file name without .png (default: the page name)
   --no-shot      only run --do and print the report
+  --mobile W     show the page in an iframe W px wide (a phone; headless Edge will not size a window
+                 below about 500 px). --size then sets the window, and the iframe is as tall as it.
 
 Headless Edge does not run requestAnimationFrame, so the page gets a setTimeout stand-in (16 ms).
 The page is copied to a temp file with its ../ links made absolute; the repo is not touched.
@@ -30,6 +32,7 @@ def main():
     ap.add_argument("--size", default="1300x1150")
     ap.add_argument("--name")
     ap.add_argument("--no-shot", action="store_true")
+    ap.add_argument("--mobile", type=int, default=0)
     a = ap.parse_args()
 
     page = pathlib.Path(a.page).resolve()
@@ -44,7 +47,7 @@ window.onerror = (m, s, l, c, e) => { __err.push(m + " @" + l + (e && e.stack ? 
 </script>"""
     post = """<pre id="__out" style="display:none"></pre><script>
 const log = (...x) => { __log.push(x.join(" ")); flush(); };
-function flush() { document.getElementById("__out").textContent = JSON.stringify({ log: __log, err: __err }); }
+function flush() { const d = window.parent !== window ? parent.document : document; d.getElementById("__out").textContent = JSON.stringify({ log: __log, err: __err }); }
 const W = ms => new Promise(r => setTimeout(r, ms));
 window.addEventListener("load", async () => {
   const box = document.querySelector(".widget"); const D = box && box._demo;
@@ -59,8 +62,15 @@ setInterval(flush, 200);
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="shoot-")) / page.name
     tmp.write_text(src, encoding="utf-8")
     url = tmp.as_uri()
-    out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     w, h = a.size.split("x")
+    if a.mobile:
+        host = tmp.parent / "host.html"
+        host.write_text(f'<!DOCTYPE html><html><body style="margin:0;background:#888"><iframe src="{page.name}" '
+                        f'style="border:0;display:block;width:{a.mobile}px;height:{h}px"></iframe>'
+                        '<pre id="__out" style="display:none"></pre></body></html>', encoding="utf-8")
+        url = host.as_uri()
+        w = str(max(int(w), a.mobile))
+    out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     common = [EDGE, "--headless=new", "--disable-gpu", "--allow-file-access-from-files", "--hide-scrollbars",
               f"--window-size={w},{h}", f"--virtual-time-budget={a.ms}"]
     if not a.no_shot:
