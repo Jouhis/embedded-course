@@ -6,10 +6,10 @@
  * A fixed-priority preemptive scheduler, stepped in 1 ms ticks, as FreeRTOS runs it: the highest-priority
  * ready task runs (a larger number is a higher priority). A task's job is a list of segments: "run d" or
  * "lock d" (take the shared lock, run d, give it back). With a binary semaphore a blocked waiter changes
- * nothing; with a mutex the owner inherits the highest waiter's priority (lesson 91).
+ * nothing; with a mutex the owner inherits the highest waiter's priority (lesson 92).
  * Work is counted in one of two ways: "elapsed" is a busy-wait on the tick count, which is what the
- * lesson 91 project does (the segment ends once d ms have passed since it began and the task runs again);
- * "cpu" counts only the ticks the task actually runs, the usual model for timing analysis (lesson 93).
+ * lesson 92 project does (the segment ends once d ms have passed since it began and the task runs again);
+ * "cpu" counts only the ticks the task actually runs, the usual model for timing analysis (lesson 94).
  */
 (function () {
   "use strict";
@@ -17,9 +17,9 @@
   const PRESETS = {
     "tasks": { title: "Three tasks, three priorities", lock: "none", mode: "cpu", T: 200, tasks: [
       { name: "sensor", prio: 3, period: 20, segs: [["run", 3]] }, { name: "control", prio: 2, period: 50, segs: [["run", 10]] }, { name: "report", prio: 1, period: 100, segs: [["run", 25]] }] },
-    "pi-sem": { title: "Lesson 91, phase 1: a binary semaphore", lock: "semaphore", mode: "elapsed", T: 400, tasks: [
+    "pi-sem": { title: "Lesson 92, phase 1: a binary semaphore", lock: "semaphore", mode: "elapsed", T: 400, tasks: [
       { name: "low", prio: 1, at: 0, segs: [["lock", 200]] }, { name: "medium", prio: 2, at: 20, segs: [["run", 300]] }, { name: "high", prio: 3, at: 50, segs: [["lock", 10]] }] },
-    "pi-mutex": { title: "Lesson 91, phase 2: a mutex", lock: "mutex", mode: "elapsed", T: 400, tasks: [
+    "pi-mutex": { title: "Lesson 92, phase 2: a mutex", lock: "mutex", mode: "elapsed", T: 400, tasks: [
       { name: "low", prio: 1, at: 0, segs: [["lock", 200]] }, { name: "medium", prio: 2, at: 20, segs: [["run", 300]] }, { name: "high", prio: 3, at: 50, segs: [["lock", 10]] }] },
     "rm-ok": { title: "Rate-monotonic priorities, under the bound", lock: "none", mode: "cpu", T: 200, tasks: [
       { name: "fast", prio: 3, period: 10, segs: [["run", 3]] }, { name: "slow", prio: 2, period: 25, segs: [["run", 8]] }, { name: "report", prio: 1, period: 100, segs: [["run", 10]] }] },
@@ -157,7 +157,7 @@
       head.textContent = sc.title;
       const locks = sc.lock !== "none";
       legend.innerHTML = '<span><i style="background:#1c7ed6"></i>running</span>' + (locks ? '<span><i style="border:1.5px dashed var(--fg)"></i>running at an inherited priority</span>' : "") + '<span><i style="border:1px dashed var(--muted)"></i>ready, waiting for the CPU</span>' + (locks ? '<span><i style="background:var(--bad);opacity:.35"></i>blocked on the lock</span><span><i style="background:var(--fg);height:.25rem"></i>holds the lock</span>' : "") + '<span>▲ released' + (sc.tasks[0].period ? ' · <b style="color:var(--bad)">✗</b> deadline missed' : "") + "</span>";
-      mode.textContent = sc.mode === "elapsed" ? "Work is a busy-wait on the tick count, as in the lesson 91 project: a segment ends once its time has passed and the task gets the CPU again."
+      mode.textContent = sc.mode === "elapsed" ? "Work is a busy-wait on the tick count, as in the lesson 92 project: a segment ends once its time has passed and the task gets the CPU again."
         : "Work is CPU time: a task's job needs that many ticks of running. Each task is released at the start of its period, and its deadline is the next release.";
       table.innerHTML = "";
       const t = E("table");

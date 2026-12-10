@@ -1,7 +1,7 @@
 #include "unity.h"
 #include "safety.h"
 
-/* The safety checks (lesson 116). Each test feeds the check a situation and asserts the fault.
+/* The safety checks (lesson 118). Each test feeds the check a situation and asserts the fault.
  * Times are in milliseconds; temperatures in hundredths of a degree (9000 = 90.00 C). */
 
 static runaway_t r;

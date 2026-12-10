@@ -9,7 +9,7 @@
  * any belt speed) or a fixed time delay (right only at the speed it was set for).
  * Modbus RTU: a master polls the line every second with function 03 (read holding registers), registers 0
  * and 1 = good and rejected counts; frames carry CRC-16/MODBUS (polynomial 0xA001, init 0xFFFF, low byte
- * first), checked against lesson 101's example: 01 03 00 00 00 02 → C4 0B.
+ * first), checked against lesson 103's example: 01 03 00 00 00 02 → C4 0B.
  * Illustrative numbers: 1 encoder count per mm, 240 mm from beams to solenoid, belt speeds, the 2.0 s delay
  * (240 mm at the normal 120 mm/s), the 60 ms solenoid pulse, bottle spacing and the share of underfilled ones.
  * Time is in seconds; 1 px = 1 mm.
@@ -124,7 +124,7 @@
       ["sol", 200, 122, 180, "Reject solenoid", ["A MOSFET drives the coil for", "60 ms; a flyback diode takes", "the spike at turn-off."], [12, 14], [SOL - 15, 216]],
       ["queue", 220, 410, 160, "Reject queue", ["Positions wait in a ring", "buffer until the encoder", "count reaches them."], [70, 20], [CHIP.x, 400]],
       ["time", 220, 500, 160, "Tracking by time", ["A fixed 2 s wait is right", "only at normal speed.", "Change it: wrong bottle."], [71, 55], [SOL, 300]],
-      ["modbus", 490, 140, 140, "Modbus RTU", ["Each second the master", "reads 2 holding registers", "over RS-485. CRC at the end."], [101], [742, 149]]]);
+      ["modbus", 490, 140, 140, "Modbus RTU", ["Each second the master", "reads 2 holding registers", "over RS-485. CRC at the end."], [103], [742, 149]]]);
     s.append(co.hot(I.hotspot({ x: 40, y: 380, width: 80, height: 50 }), "belt"), co.hot(I.hotspot({ x: EYE - 10, y: 290, width: 24, height: 110 }), "eye"),
              co.hot(I.hotspot({ x: SOL - 18, y: 192, width: 36, height: 48 }), "sol"), co.hot(I.hotspot({ x: 470, y: 12, width: 330, height: 150 }), "modbus"),
              co.hot(I.hotspot({ x: CHIP.x, y: CHIP.y, width: CHIP.w, height: CHIP.h }), "queue"));

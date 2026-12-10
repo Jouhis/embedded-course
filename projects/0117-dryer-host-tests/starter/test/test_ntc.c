@@ -1,7 +1,7 @@
 #include "unity.h"
 #include "ntc.h"
 
-/* The NTC conversion (lesson 115). The expected values come from an independent calculation of
+/* The NTC conversion (lesson 117). The expected values come from an independent calculation of
  * the same Beta equation (Python, double precision): raw 1000 -> 52.80 C, raw 2048 -> 24.99 C,
  * raw 3000 -> 3.92 C. The tolerance is 0.05 C, which is the float rounding plus the ADC step. */
 

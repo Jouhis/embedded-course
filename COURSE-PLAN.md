@@ -3,7 +3,7 @@
 **Mission (draft):** Learn embedded development from the electronics up, and finish with a complete, tested capstone project.
 **Learner:** Already programs; new to electronics.
 **Platforms:** Raspberry Pi Pico (RP2040, Pico SDK, C) and STM32 Blue Pill (STM32F103, CMSIS + HAL), simulated with Wokwi in VS Code.
-**Size:** 121 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 65, 94 to 99 and 109 to 112, Lab 6 and Checkpoint 7.
+**Size:** 123 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 65, 96 to 101 and 111 to 114, Lab 6 and Checkpoint 7.
 
 **Legend**
 - 🔧 lab
@@ -143,7 +143,8 @@
 82. Continuous integration: wokwi-cli and GitHub Actions
 83. Static analysis: cppcheck, compiler warnings, MISRA C
 84. Robustness: watchdogs, HardFault analysis, assertions
-85. Logging, tracing, and field diagnostics
+85. 💡 Multicore faults and clock domains: per-core faults, telling the other core, timestamps across clocks
+86. Logging, tracing, and field diagnostics
 
 - 📝 **Checkpoint 6**
 
@@ -152,24 +153,25 @@
 ## Part 7: Real-Time Operating Systems
 
 ### 7.1 FreeRTOS
-86. Why use an RTOS: super-loop vs scheduler
-87. FreeRTOS setup, tasks, and scheduling
-88. Context switching at the register level
-89. Context switching in the FreeRTOS port: the handler and PendSV
-90. Queues, semaphores, and event groups
-91. Mutexes, priority inversion, and deadlock
-92. Stack sizing: high-water marks and overflow checks
-93. Timing analysis: execution time, deadlines, and rate-monotonic priorities
+87. Why use an RTOS: super-loop vs scheduler
+88. FreeRTOS setup, tasks, and scheduling
+89. Context switching at the register level
+90. Context switching in the FreeRTOS port: the handler and PendSV
+91. Queues, semaphores, and event groups
+92. Mutexes, priority inversion, and deadlock
+93. Stack sizing: high-water marks and overflow checks
+94. Timing analysis: execution time, deadlines, and rate-monotonic priorities
+95. Hardware trace: DWT, ITM and reading a trace log
 
 - 🔧 **Lab 5:** Move Lab 4 onto FreeRTOS
 
 ### 7.2 Zephyr (optional: the same RTOS ideas on a second kernel)
-94. ⭐ Zephyr setup: west, the SDK, and a first app on the Pico
-95. ⭐ Kconfig and the build system
-96. ⭐ Devicetree: describing hardware
-97. ⭐ Threads and kernel services: message queues, semaphores, mutexes, work queues
-98. ⭐ The device driver model and the GPIO and I2C APIs
-99. ⭐ Logging, the shell, and testing with ztest and Twister
+96. ⭐ Zephyr setup: west, the SDK, and a first app on the Pico
+97. ⭐ Kconfig and the build system
+98. ⭐ Devicetree: describing hardware
+99. ⭐ Threads and kernel services: message queues, semaphores, mutexes, work queues
+100. ⭐ The device driver model and the GPIO and I2C APIs
+101. ⭐ Logging, the shell, and testing with ztest and Twister
 
 - 📝 **Checkpoint 7** ⭐ (Zephyr)
 - 🔧 **Lab 6:** ⭐ Port Lab 5 to Zephyr and compare the two RTOSes
@@ -177,38 +179,38 @@
 > 🔬 Bench labs you can do now (optional, real board): 15 (Measure your deadlines).
 
 ## Part 8: Communication and Connected Systems
-100. 💡 CAN bus
-101. RS-485 and Modbus RTU (with a Python master on the PC over the simulated serial port)
-102. 💡 USB fundamentals (plus a USB CDC serial demo on the Pico)
-103. Designing a serial protocol: framing, checksums, CRC
-104. Bootloaders and firmware updates: A/B slots, OTA
-105. Storing data in flash: erase, write, wear, and surviving a power cut
-106. Embedded security: secure boot, debug port lockdown, attack surfaces
+102. 💡 CAN bus
+103. RS-485 and Modbus RTU (with a Python master on the PC over the simulated serial port)
+104. 💡 USB fundamentals (plus a USB CDC serial demo on the Pico)
+105. Designing a serial protocol: framing, checksums, CRC
+106. Bootloaders and firmware updates: A/B slots, OTA
+107. Storing data in flash: erase, write, wear, and surviving a power cut
+108. Embedded security: secure boot, debug port lockdown, attack surfaces
 
 - 📝 **Checkpoint 8**
 
 > 🔬 Bench labs you can do now (optional, real board): 16 (Real USB enumeration).
 
 ## Part 9: Signal Processing, Control, and Beyond
-107. Digital filtering: moving average and IIR filters
-108. PID control
-109. ⭐ PCB design in KiCad: from schematic to board
-110. ⭐ Embedded Linux: when to use it instead of an MCU
-111. ⭐ Embedded Rust on the Pico (including setup)
-112. ⭐ Functional safety: IEC 61508 and ISO 26262
+109. Digital filtering: moving average and IIR filters
+110. PID control
+111. ⭐ PCB design in KiCad: from schematic to board
+112. ⭐ Embedded Linux: when to use it instead of an MCU
+113. ⭐ Embedded Rust on the Pico (including setup)
+114. ⭐ Functional safety: IEC 61508 and ISO 26262
 
 > 🔬 Bench labs you can do now (optional, real board): 17 (Mains hum on the ADC).
 
 ## Part 10: Capstone
-113. Capstone 1: requirements and the state machine for a filament-dryer controller
-114. Capstone 2: layered architecture, tasks, and the pin map
-115. Capstone 3: the NTC driver and unit tests
-116. Capstone 4: heater PWM, buttons, display, and safety checks
-117. Capstone 5: RTOS threads and PID heater control
-118. Capstone 6: Modbus RTU interface and the host master
-119. Capstone 7: the bootloader and the image layout
-120. Capstone 8: CI and the finished capstone
-121. Next steps: real hardware to buy, communities
+115. Capstone 1: requirements and the state machine for a filament-dryer controller
+116. Capstone 2: layered architecture, tasks, and the pin map
+117. Capstone 3: the NTC driver and unit tests
+118. Capstone 4: heater PWM, buttons, display, and safety checks
+119. Capstone 5: RTOS threads and PID heater control
+120. Capstone 6: Modbus RTU interface and the host master
+121. Capstone 7: the bootloader and the image layout
+122. Capstone 8: CI and the finished capstone
+123. Next steps: real hardware to buy, communities
 
 > 🔬 Bench labs you can do now (optional, real board): 18 (The capstone on the bench).
 
@@ -307,25 +309,25 @@ Part 6
   - Parts: none
 
 Part 7
-- 🔬 **Bench lab 15: Measure your deadlines** (after lesson 93; Nucleo-U5, FreeRTOS). Toggle one pin per task, capture the timeline, compare with the rate-monotonic analysis, fix the task that misses its deadline under load. Needs a starter with FreeRTOS already configured for the U5.
+- 🔬 **Bench lab 15: Measure your deadlines** (after lesson 94; Nucleo-U5, FreeRTOS). Toggle one pin per task, capture the timeline, compare with the rate-monotonic analysis, fix the task that misses its deadline under load. Needs a starter with FreeRTOS already configured for the U5.
   - Board: Nucleo-U5 (NUCLEO-U545RE-Q, ST-LINK on board)
   - Tools: logic analyzer with PulseView
   - Parts: jumper wires
 
 Part 8
-- 🔬 **Bench lab 16: Real USB enumeration** (after lesson 102). The Pico 2 appears on the PC as a serial port; read its descriptors with the OS tools. Lesson 102 stays 💡 and complete without it.
+- 🔬 **Bench lab 16: Real USB enumeration** (after lesson 104). The Pico 2 appears on the PC as a serial port; read its descriptors with the OS tools. Lesson 104 stays 💡 and complete without it.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: OS USB tools: Device Manager and USBView, lsusb or system_profiler
   - Parts: none
 
 Part 9
-- 🔬 **Bench lab 17: Mains hum on the ADC** (after lesson 107). A 30 cm wire on an ADC pin picks up 50 Hz hum. Stream samples over UART, plot them, measure the frequency, cancel it with a 20 ms moving average, compare with the lesson's IIR filter.
+- 🔬 **Bench lab 17: Mains hum on the ADC** (after lesson 109). A 30 cm wire on an ADC pin picks up 50 Hz hum. Stream samples over UART, plot them, measure the frequency, cancel it with a 20 ms moving average, compare with the lesson's IIR filter.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: none
   - Parts: 30 cm jumper wire, 1 MΩ resistor
 
 Part 10
-- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 120). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
+- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 122). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: heat-resistant tape
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors, two pushbuttons, 10 kΩ NTC, 10 kΩ, 22 Ω 5 W resistor, logic-level N-MOSFET, 100 Ω, LED and 330 Ω

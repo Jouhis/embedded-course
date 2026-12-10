@@ -1,7 +1,7 @@
 #include "unity.h"
 #include "dryer.h"
 
-/* The drying state machine (lesson 115). Each test runs a short story: press, time passes,
+/* The drying state machine (lesson 117). Each test runs a short story: press, time passes,
  * the state changes. Temperatures are hundredths of a degree; times are milliseconds. */
 
 #define MIN_MS   60000u

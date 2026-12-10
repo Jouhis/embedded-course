@@ -81,8 +81,10 @@
   // Numbering "2" is that split. Numbering "3" then removed the portfolio and interview lessons
   // (120 and 121 under numbering 2) and moved "Next steps" from 122 to 120.
   // Numbering "4" (version 0.0.10) added lesson 105 (storing data in flash), so 105 to 120 moved up one.
+  // Numbering "5" added lesson 85 (multicore faults) and lesson 95 (hardware trace): 85 to 93 moved
+  // up one and 94 to 121 up two. It also moves the per-lesson checkpoint estimates kept in cpNN records.
   const NUMBERING_KEY = "embedded-course-numbering";
-  const NUMBERING_NOW = "4";
+  const NUMBERING_NOW = "5";
   const RENUMBER_TO_2 = (() => {
     const map = { 88: [88, 89], 89: [90], 90: [91], 91: [92, 93], 110: [112, 113], 111: [114, 115],
                   112: [116], 113: [117, 118, 119], 114: [120], 115: [121], 116: [122] };
@@ -95,12 +97,40 @@
     for (let n = 120; n >= 105; n--) map[n] = [n + 1];
     return map;
   })();
+  const RENUMBER_TO_5 = (() => {
+    const map = {};
+    for (let n = 85; n <= 93; n++) map[n] = [n + 1];
+    for (let n = 94; n <= 121; n++) map[n] = [n + 2];
+    return map;
+  })();
   // Moves progress saved under numbering `was` (null: before numbering 2) to the current one.
   function migrateFrom(p, was) {
     if (was === NUMBERING_NOW) return p;
-    if (was !== "2" && was !== "3") p = migrateNumbering(p, RENUMBER_TO_2);
-    if (was !== "3") p = migrateNumbering(p, RENUMBER_TO_3);
-    return migrateNumbering(p, RENUMBER_TO_4);
+    const from = ["2", "3", "4"].indexOf(was) + 1;   // 0: before numbering 2
+    if (from < 1) p = migrateNumbering(p, RENUMBER_TO_2);
+    if (from < 2) p = migrateNumbering(p, RENUMBER_TO_3);
+    if (from < 3) p = migrateNumbering(p, RENUMBER_TO_4);
+    return migrateCheckpointKeys(migrateNumbering(p, RENUMBER_TO_5), RENUMBER_TO_5);
+  }
+  // Checkpoint records hold estimates keyed by lesson id; move those keys with the lessons.
+  function migrateCheckpointKeys(p, map) {
+    const moveKeys = obj => {
+      if (!obj || typeof obj !== "object") return obj;
+      const out = {};
+      for (const [id, v] of Object.entries(obj)) {
+        const t = /^\d{4}$/.test(id) && map[parseInt(id, 10)];
+        out[t ? String(t[0]).padStart(4, "0") : id] = v;
+      }
+      return out;
+    };
+    for (const [id, rec] of Object.entries(p)) {
+      if (!/^cp\d+$/.test(id) || !rec) continue;
+      if (rec.estimates) rec.estimates = moveKeys(rec.estimates);
+      for (const k of ["checkpoint", "checkpointPrev"]) {
+        if (rec[k]) rec[k] = Object.assign({}, rec[k], { lessons: moveKeys(rec[k].lessons), n: moveKeys(rec[k].n) });
+      }
+    }
+    return p;
   }
   function migrateNumbering(p, map) {
     const out = {};

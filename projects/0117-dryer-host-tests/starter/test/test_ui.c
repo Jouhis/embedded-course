@@ -2,7 +2,7 @@
 #include "unity.h"
 #include "ui.h"
 
-/* The OLED text (lesson 116): the lines are what the learner sees, so they are tested exactly. */
+/* The OLED text (lesson 118): the lines are what the learner sees, so they are tested exactly. */
 
 static dryer_t d;
 static dryer_out_t out;

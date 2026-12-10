@@ -1,4 +1,4 @@
-/* Modbus RTU frame builder and CRC checker (lesson 101). Load after course.js.
+/* Modbus RTU frame builder and CRC checker (lesson 103). Load after course.js.
  *
  *   <div class="widget crcframe"></div>
  *

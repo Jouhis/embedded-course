@@ -1,8 +1,8 @@
-# Checkpoint 6: Firmware architecture (lessons 76-85). Built by build_checkpoint.py.
+# Checkpoint 6: Firmware architecture (lessons 76-86). Built by build_checkpoint.py.
 # Each question: (lessons, prompt, [right, wrong, wrong, wrong], why). The right option is listed first.
 
-GOAL = """You find out which of lessons 76 to 85 have stuck: drivers and layers, active objects, memory,
-    git and review, host tests and fakes, CI, static analysis, robustness and field logs. Then you know
+GOAL = """You find out which of lessons 76 to 86 have stuck: drivers and layers, active objects, memory,
+    git and review, host tests and fakes, CI, static analysis, robustness, multicore faults and field logs. Then you know
     what to go over again before the RTOS lessons."""
 
 SOURCES = """The facts come from <a href="https://martinfowler.com/articles/mocksArentStubs.html" target="_blank" rel="noopener">Fowler, "Mocks Aren't Stubs"</a>,
@@ -23,12 +23,6 @@ QUESTIONS = [
       "Choosing the driver at link time", "A #if around every driver call"],
      "A link-time choice binds one backend per build. When one program needs several devices of one kind, "
      "an ops table of function pointers picks per instance."),
-    ([76, 80],
-     "Why does the course's driver interface return a status and hide its state behind a handle?",
-     ["So callers see failures and two instances coexist", "So the code runs faster on every call",
-      "So the compiler can inline all driver calls", "So the driver needs no header file at all"],
-     "A status return reports failure to the caller, and an opaque handle keeps state per instance. Both "
-     "also make a fake easy to put behind the same interface."),
     ([77],
      "An event ring buffer has 8 slots. How many events can it hold at once?",
      ["7", "8", "6", "9"],
@@ -39,12 +33,6 @@ QUESTIONS = [
       "The state is declared volatile", "The compiler adds the locks"],
      "Only an object's own handler touches its state, and the dispatcher runs one handler to completion "
      "before the next event."),
-    ([77],
-     "In review, a button press never reaches the display object. What is a likely cause?",
-     ["The display never subscribed to the signal", "The event was published from main",
-      "The button handler was too short", "The queue was larger than needed"],
-     "A published event goes only to objects whose subscription mask has that bit set. A missing "
-     "subscription or <code>ao_start()</code> drops it silently."),
     ([78],
      "A heap has 3 KB free in total, but a 1 KB allocation fails. What is the cause?",
      ["Fragmentation: no single free block is 1 KB", "The heap is measured in words, not bytes",
@@ -57,12 +45,6 @@ QUESTIONS = [
       "Count the functions in the call graph", "Ask the linker for the stack size"],
      "Fill the free stack with a known pattern, run the worst case, then scan for the deepest word that "
      "changed."),
-    ([78, 84],
-     "A canary word below the stack is found overwritten. What does that tell you?",
-     ["An overflow already happened", "An overflow is about to happen",
-      "The MPU stopped an overflow", "The heap is fragmented"],
-     "A canary only detects an overflow after the fact. An MPU guard region can stop the write itself, "
-     "where the chip has one."),
     ([79],
      "Why does the course keep commits small?",
      ["So one revert removes one change only", "So the repository takes less space",
@@ -72,12 +54,6 @@ QUESTIONS = [
      "Which belongs in .gitignore for the course projects?",
      ["The build/ folder", "The CMakeLists.txt", "The .vscode folder", "The src/ folder"],
      "Build outputs are regenerated, so they are ignored. The VS Code files the project needs are kept."),
-    ([79, 83],
-     "In a code review, which of these is most worth a comment?",
-     ["An ISR flag is not declared volatile", "A loop counter is named i, not idx",
-      "A comment uses British spellings", "A function has two return points"],
-     "Reviews look for volatile, ISR safety, wraparound, error paths and named constants. Those break "
-     "devices; naming style does not."),
     ([80],
      "Why does every Unity test file have a <code>setUp()</code>?",
      ["It resets the fixture before every test", "It builds the code for the target",
@@ -89,12 +65,6 @@ QUESTIONS = [
       "Writing all the code up front", "Reviewing the code for style"],
      "A test that has never failed may not test anything. Watching it fail first proves it can detect "
      "the missing behaviour."),
-    ([80, 76],
-     "How can the same ring-buffer file be tested on a PC and run on the board?",
-     ["It contains no hardware access", "It is compiled with -O0 on both",
-      "It includes the chip header twice", "It is written in assembly"],
-     "Logic without hardware builds for both targets. Hardware access stays behind an interface in "
-     "another file."),
     ([81],
      "In Fowler's terms, what does a spy add to a stub?",
      ["It records the calls it receives", "It is a full working version",
@@ -106,12 +76,6 @@ QUESTIONS = [
      ["RESET_FAKE in setUp()", "custom_fake set to NULL",
       "return_val set to 0", "The fake's header guard"],
      "Without <code>RESET_FAKE</code> in <code>setUp()</code>, counts carry over from earlier tests."),
-    ([81],
-     "A test reads the bytes a driver wrote through an FFF fake and finds garbage. Why?",
-     ["FFF stored the pointer, and the buffer is gone", "FFF only records the first argument",
-      "The fake's return value was not set", "The bytes were sent in the wrong order"],
-     "FFF records the pointer, not the bytes it points to. Copy the bytes inside a custom fake while the "
-     "caller's buffer still exists."),
     ([82],
      "cppcheck reports findings in CI but the job stays green. What is missing?",
      ["--error-exitcode=1", "--enable=style,warning", "--inconclusive --quiet", "--std=c11 --verbose"],
@@ -121,12 +85,6 @@ QUESTIONS = [
      ["Forks do not get the repository's secrets", "Forks cannot run more than one job",
       "The simulator only runs on the main branch", "The fork's build artifacts are too large"],
      "The simulator token is a secret, and secrets are not passed to pull requests from forks."),
-    ([82],
-     "A main.c has no <code>// EXPECT:</code> line. What happens to its simulation check in CI?",
-     ["It weakens quietly, checking much less", "The CI job fails with a clear error",
-      "The simulator picks a default text", "The simulation is skipped as broken"],
-     "The expected serial text comes from that line. Without it, the check passes on far less, so a "
-     "broken program can look fine."),
     ([83],
      "A test expects \"OK\" and gets \"OKFAIL\". The code is a <code>switch</code>. What is the likely bug?",
      ["A case without break falls through", "A shadowed variable in the switch",
@@ -137,12 +95,6 @@ QUESTIONS = [
      ["-Wshadow", "-Wall", "-Wextra", "-Wformat"],
      "A variable declared again in an inner scope hides the outer one, and the update goes to the copy. "
      "<code>-Wshadow</code> reports it; <code>-Wall</code> and <code>-Wextra</code> do not."),
-    ([83, 80],
-     "All unit tests pass. Why run static analysis as well?",
-     ["It reads every line, not only tested paths", "It runs faster than the unit tests",
-      "It proves the code is free of bugs", "It replaces the hardware test run"],
-     "Tests cover only the paths they reach. An analyser reads every line, though no tool catches every "
-     "bug."),
     ([84],
      "Several tasks share one watchdog. When should the watchdog be kicked?",
      ["Only after every task has checked in", "From the fastest task, every cycle",
@@ -154,28 +106,34 @@ QUESTIONS = [
      ["In the stacked frame, word 6, the PC", "In the link register, LR",
       "In BFAR, whatever its valid bit", "In the vector table, word 3"],
      "The core pushes eight words on entry, and word 6 is the PC. BFAR is valid only when BFARVALID is set."),
-    ([84],
-     "A sensor sometimes returns an out-of-range byte. How should firmware handle it?",
-     ["An error path that rejects the value", "An assert that resets the device",
-      "A watchdog reset after a timeout", "Ignore it: the next one is good"],
-     "Assertions are for bugs in your own code. Bad input from outside is expected, so it needs an "
-     "error path."),
-    ([85],
+    ([86],
      "Why prefer a compile-time log filter over a run-time level check for debug logs?",
      ["The debug code and strings leave the image", "The run-time check cannot be changed",
       "Compile-time logs print in colour", "The run-time check needs an RTOS"],
      "A compile-time filter removes the call and its strings. A run-time check keeps them in flash and "
      "costs time on every call."),
-    ([85],
+    ([86],
      "Why does a crash log survive a reset in a <code>.noinit</code> section?",
      ["The startup clears .bss but not .noinit", "The section is stored in flash",
       "The reset handler copies it to .data", "The debugger reloads it on reset"],
      "The startup code clears only <code>.bss</code>. A variable placed in <code>.noinit</code> keeps its "
      "value; check its magic number, as power-on RAM is random."),
-    ([85, 84],
+    ([86, 84],
      "A field unit reports a fault address. What must you have kept to decode it?",
      ["The ELF and map file from that release", "The source code of the latest version",
       "The HEX file loaded on the device", "A screenshot of the build output"],
      "Addresses differ between builds. Decode with <code>addr2line</code> and the ELF from the same build, "
      "so keep the ELF and map file for every release."),
+    ([85],
+     "Core 1 of an RP2040 reads an unmapped address. Which core takes the fault?",
+     ["Core 1, the core that made the access", "Core 0, which set up the vector table",
+      "Both cores, since they share one bus", "Neither, the read simply returns 0"],
+     "The bus fabric returns the error to the master that asked, and each core has its own NVIC and "
+     "fault handling. Core 0 learns of it only if something tells it."),
+    ([85],
+     "Core 1 hangs while it holds a hardware spinlock. What happens to core 0's next claim?",
+     ["It spins forever: no owner is recorded", "The hardware frees the lock after a while",
+      "The claim raises a bus error on core 0", "Core 0 takes it, since core 1 is stopped"],
+     "An RP2040 spinlock is claimed by a read and freed by any write, and it records no owner. Only a "
+     "reset or deliberate recovery code frees a lock whose holder stopped."),
 ]

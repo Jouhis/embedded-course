@@ -11,6 +11,22 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
+## 0.2.0 (in development)
+
+- **Two new lessons, and the lessons after them renumbered.** Lessons 85 to 93 move up by one and
+  94 to 121 by two, with their project folders. Saved progress, checkpoint scores and estimates
+  move to the new numbers on the first visit.
+  - **85 Multicore faults and clock domains** (concept): which core takes a fault, how the other
+    core finds out, spinlocks left held by a core that stopped, restarting one core or the chip,
+    timestamps from cores at different clocks, and raising a core's clock safely.
+  - **95 Hardware trace**: an event trace in a RAM ring buffer, unwrapping 16-bit timestamps,
+    reading a timeline, DWT, ITM and SWO on the Cortex-M3, and the FreeRTOS trace hooks. The
+    project `projects/0095-trace-buffer` records a trace on the Blue Pill in Wokwi.
+- **Trace explorer** (`assets/tracelog.js`): paste a trace or pick an example (late samples,
+  interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
+  gap of each lane.
+- Checkpoints 6 and 7 have questions on the new lessons; the glossary has ten new terms.
+
 ## 0.1.6 (2026-12-11)
 
 - **Look inside demos on phones and tablets.** On screens up to 50rem wide the device drawing keeps

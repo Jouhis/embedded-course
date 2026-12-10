@@ -95,7 +95,7 @@
     // ---- callouts
     const headPt = () => [X0 + m.real, 200];
     const co = I.callouts(s, [
-      ["host", 70, 372, 215, "Host computer", ["Slices the model and plans the", "moves, then sends them ahead", "over USB."], [102, 77], [300, 90]],
+      ["host", 70, 372, 215, "Host computer", ["Slices the model and plans the", "moves, then sends them ahead", "over USB."], [104, 77], [300, 90]],
       ["queue", 300, 372, 215, "Move queue", ["Up to 8 moves wait in a ring", "buffer, so the host may be a", "little late. Empty: the head stops."], [70], [CHIP.x, 340]],
       ["step", 70, 452, 215, "Step pulses", ["A timer interrupt makes one STEP", "pulse per 1/80 mm. DIR picks", "the direction."], [71, 57], [620, 250]],
       ["ramp", 300, 452, 215, "Acceleration ramp", ["The time between steps shrinks", "gradually. Start at full speed", "and the motor loses steps."], [71, 14], headPt],

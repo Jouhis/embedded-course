@@ -4,7 +4,7 @@
 # - Fan on GP16: resistor straight out, LED (rotate 180) past it, cathode up into GND.5.
 # - GP13, GND.4, GP14 and GP15 drop down the left in that order to the two buttons
 #   (rotate 90, pins on top) and the heater. GND.4 feeds one pin of each button.
-# - The heater (as in 0110) returns its cathode under the Pico and round the fan LED into
+# - The heater (as in 0112) returns its cathode under the Pico and round the fan LED into
 #   the fan's GND.5 wire.
 exec(open(LAYOUT_DIR + '/bench06.py', encoding='utf-8').read())
 POS = {'pico': (0, 0), 'oled': POS['oled1'], 'rSda': POS['rsda'], 'rScl': POS['rscl'],

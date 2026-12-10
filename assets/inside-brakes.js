@@ -4,14 +4,14 @@
  *
  * Seen from above. Four wheel-speed nodes, a brake-pedal node and a dashboard node share one CAN bus with
  * the brake controller (the MCU), which drives a valve block: per wheel, apply, hold or release pressure.
- * CAN facts from lesson 100: dominant 0 wins the wire, so in arbitration the lowest identifier wins and a
+ * CAN facts from lesson 102: dominant 0 wins the wire, so in arbitration the lowest identifier wins and a
  * node drops out at the first bit where it sends recessive 1 but reads 0; 11-bit identifiers; the bus is
  * terminated at both ends with 120 Ω.
  * ABS: every 10 ms, slip = (reference − wheel) / reference, reference = the fastest wheel, but never falling
  *   faster than an accelerometer on the controller says the car slows, plus 1 m/s² (so four locked wheels
  *   cannot drag it down); release above
  * 20 % slip, apply below 8 %, hold between. A wheel node silent for more than 50 ms is a fault: ABS off,
- * plain braking, warning lamp (the fail-safe idea of lesson 112).
+ * plain braking, warning lamp (the fail-safe idea of lesson 114).
  * Illustrative: identifiers, the 10 ms frame period, 0.25 ms per frame, 1500 kg car, 100 km/h start, grip
  * 0.9 / 0.5 / 0.15, a tyre that grips best near 10 % slip and 25 % less when locked, brake and valve rates.
  * Time is in seconds.
@@ -85,7 +85,7 @@
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
-    I.section(s, { x: SX, x2: RX, y: 40, title: "CAN ARBITRATION · lowest ID wins", lessons: [100] });
+    I.section(s, { x: SX, x2: RX, y: 40, title: "CAN ARBITRATION · lowest ID wins", lessons: [102] });
     dyn.arb = S("g", { class: "arb", "data-x": SX }); s.append(dyn.arb);   // data-x: drawn later, in the card (narrow layout)
     I.section(s, { x: SX, x2: RX, y: 210, title: "RAM", lessons: [20, 56], sep: true });
     const ram = I.ram(s, SX, 234);
@@ -94,12 +94,12 @@
 
     // ---- callouts
     const co = I.callouts(s, [
-      ["sensor", 8, 110, 136, "Wheel-speed node", ["Each wheel's node sends", "its speed in a CAN", "frame every 10 ms."], [100], [216, 169]],
-      ["pedal", 8, 218, 136, "Pedal node", ["ID 0x050: the lowest,", "so it wins every", "arbitration."], [100], [226, 241]],
-      ["lock", 8, 326, 136, "Locked wheel", ["Brake harder than the", "grip: the wheel stops", "turning and skids."], [108], [180, 170]],
-      ["fault", 8, 450, 136, "Sensor timeout", ["No frame for 50 ms:", "ABS off, plain brakes,", "warning lamp on."], [112, 84], [216, 169]],
-      ["can", 495, 76, 135, "CAN bus", ["Two wires, every node.", "Dominant 0 wins the", "wire, so IDs decide."], [100, 16], [600, 60]],
-      ["abs", 495, 200, 135, "ABS in the MCU", ["Slip over 20 %: release", "that wheel. Under 8 %:", "apply again."], [56, 108], [CHIP.x, CHIP.y + 30]],
+      ["sensor", 8, 110, 136, "Wheel-speed node", ["Each wheel's node sends", "its speed in a CAN", "frame every 10 ms."], [102], [216, 169]],
+      ["pedal", 8, 218, 136, "Pedal node", ["ID 0x050: the lowest,", "so it wins every", "arbitration."], [102], [226, 241]],
+      ["lock", 8, 326, 136, "Locked wheel", ["Brake harder than the", "grip: the wheel stops", "turning and skids."], [110], [180, 170]],
+      ["fault", 8, 450, 136, "Sensor timeout", ["No frame for 50 ms:", "ABS off, plain brakes,", "warning lamp on."], [114, 84], [216, 169]],
+      ["can", 495, 76, 135, "CAN bus", ["Two wires, every node.", "Dominant 0 wins the", "wire, so IDs decide."], [102, 16], [600, 60]],
+      ["abs", 495, 200, 135, "ABS in the MCU", ["Slip over 20 %: release", "that wheel. Under 8 %:", "apply again."], [56, 110], [CHIP.x, CHIP.y + 30]],
       ["valve", 190, 488, 250, "Valve block", ["Per wheel: apply, hold or release the", "brake pressure, 4 outputs."], [12, 14], [470, 420]]]);
     s.append(co.hot(I.hotspot({ x: 200, y: 150, width: 64, height: 40 }), "sensor"), co.hot(I.hotspot({ x: 222, y: 226, width: 58, height: 30 }), "pedal"),
              co.hot(I.hotspot({ x: 176, y: 136, width: 34, height: 68 }), "lock"), co.hot(I.hotspot({ x: 300, y: 56, width: 410, height: 10 }), "can"),

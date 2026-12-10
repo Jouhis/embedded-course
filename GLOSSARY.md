@@ -980,6 +980,18 @@ _Avoid_: Odd address (the bit is a marker, not the location)
 A stored time at which an action must happen next. The loop compares the current time with it, and after the action it advances the stored value from its old value, not from the current time.
 _Avoid_: Timeout (when the check repeats)
 
+**Imprecise fault**:
+A bus fault reported after the core has already run later instructions, typically from a buffered store. On the Cortex-M3 it sets IMPRECISERR in the CFSR, writes no address to BFAR, and the stacked PC belongs to a later instruction.
+_Avoid_: Precise fault (the stacked PC is then the faulting instruction)
+
+**Clock domain**:
+The part of a chip whose logic runs from one clock. Signals and counts that cross between domains need a synchronizer or a conversion, because the two clocks can differ in rate and phase.
+_Avoid_: Power domain (a region that is powered on and off together)
+
+**Timebase**:
+A counter that advances at a fixed, known rate and is used to timestamp events, such as the RP2040's 64-bit system timer that counts microseconds.
+_Avoid_: Cycle counter (counts core clock cycles, whose rate can change)
+
 ## Firmware and tools
 
 **Firmware**:
@@ -1606,6 +1618,30 @@ _Avoid_: Checksum, hash (a plain hash has no key, so anyone can recompute it)
 The property that data came from a holder of a secret key. A MAC or a signature provides it. Integrity (the bytes did not change) and secrecy (nobody can read them) are separate properties.
 _Avoid_: Security (too broad to test for)
 
+**Heartbeat**:
+A shared counter or signal that a core or task advances each time it completes a cycle of work, so that a supervisor can see it is still making progress.
+_Avoid_: Task check-in (the set of flags a supervisor checks before kicking the watchdog)
+
+**Event trace**:
+A time-ordered record of events in running firmware, each with a timestamp and an identifier, such as a task starting, an interrupt entering or a queue being written. It is read as a timeline after the run.
+_Avoid_: Trace (alone, which in this course is the copper on a board), log (text written for people)
+
+**Data Watchpoint and Trace unit (DWT)**:
+The Cortex-M debug block that holds the cycle counter CYCCNT, the watchpoint comparators, and the PC sampling and exception trace sources.
+_Avoid_: Debug unit (vague)
+
+**Cycle counter (CYCCNT)**:
+The DWT's 32-bit counter of core clock cycles at address 0xE0001004 on the Cortex-M3. It runs once TRCENA in DEMCR and CYCCNTENA in DWT_CTRL are set.
+_Avoid_: SysTick (a separate 24-bit down-counter that raises an exception)
+
+**Instrumentation Trace Macrocell (ITM)**:
+The Cortex-M block that turns writes to its 32 stimulus ports, and the DWT's hardware events, into timestamped trace packets for the debugger.
+_Avoid_: UART logging (uses a peripheral and a pin of its own)
+
+**Serial Wire Output (SWO)**:
+A single pin that carries ITM trace packets to the debug probe as a serial stream, TRACESWO on PB3 of the STM32F1.
+_Avoid_: Serial Wire Debug (SWD, the two-wire debug link itself)
+
 ## Embedded C
 
 **Integer promotion**:
@@ -2154,6 +2190,10 @@ _Avoid_: ISR context (which names only the hardware handler, not the expiry func
 Zephyr's built-in thread that runs work items submitted from interrupts or threads, in order. A work item is a small structure with a handler function.
 _Avoid_: Deferred task (a general pattern, not the Zephyr object)
 
+**Jitter**:
+The variation in when a periodic job actually starts or finishes, measured as the spread between its shortest and longest period. A job released every 2 ms whose starts are 1.8 to 6.6 ms apart has a large jitter.
+_Avoid_: Latency (the delay of one event, not its variation)
+
 ## Communication
 
 **CAN (Controller Area Network)**:
@@ -2600,7 +2640,7 @@ _Avoid_: Thermal runaway (the general failure of a device that heats itself, whi
 
 **Hysteresis (control)**:
 A dead band in a switching controller: it turns on below the setpoint minus a band and off above the setpoint plus a band, so it does not chatter at the setpoint.
-_Avoid_: Deadband (the same idea in filters means something else, lesson 107)
+_Avoid_: Deadband (the same idea in filters means something else, lesson 109)
 
 **Derivative on measurement**:
 A PID derivative term computed from the measured value, not the error. A setpoint step then does not kick the output.

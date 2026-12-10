@@ -14,7 +14,7 @@ The project is `projects/lab05-move-lab-4-onto-freertos`, with the unchanged mod
 
 The lab is Blue Pill only, because the Pico is not part of it, Lab 4 keeping the Pico build of the same `app/` modules, and this lab does not change Lab 4.
 
-**Known issue: the simulator stops early.** The lab builds, but it cannot run in Wokwi. Its STM32 model lacks working interrupt masking and handles PendSV wrongly, so FreeRTOS cannot start its tasks there (the open issue in `CHANGELOG.md`, which lesson 92 also describes). In the simulator the output stops after the first task's first output, or prints nothing. `LAB5 OK` is printed before the scheduler starts, so it may be the only line you see there. On a real Blue Pill the solution's first line, `// EXPECT: LAB5 OK`, is what the board prints.
+**Known issue: the simulator stops early.** The lab builds, but it cannot run in Wokwi. Its STM32 model lacks working interrupt masking and handles PendSV wrongly, so FreeRTOS cannot start its tasks there (the open issue in `CHANGELOG.md`, which lesson 93 also describes). In the simulator the output stops after the first task's first output, or prints nothing. `LAB5 OK` is printed before the scheduler starts, so it may be the only line you see there. On a real Blue Pill the solution's first line, `// EXPECT: LAB5 OK`, is what the board prints.
 
 ## Files you work on
 

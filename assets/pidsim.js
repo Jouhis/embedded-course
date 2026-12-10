@@ -1,4 +1,4 @@
-/* PID demo for lesson 108: a cart that balances a pole (an inverted pendulum). Load after course.js.
+/* PID demo for lesson 110: a cart that balances a pole (an inverted pendulum). Load after course.js.
  *
  *   <div class="widget pidsim"></div>
  *

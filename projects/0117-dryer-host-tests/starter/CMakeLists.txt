@@ -1,6 +1,6 @@
-# Host unit tests and the closed-loop simulation for lesson 117: compiled with the PC's gcc (MinGW).
-# The application sources are the SAME files the firmware compiles (projects/0117-dryer-rtos-pid/starter/app).
-# The thermal plant is the one from lesson 108 (projects/0108-pid-host/solution/src).
+# Host unit tests for lesson 117: compiled with the PC's gcc (MinGW), not the ARM toolchain.
+# The application sources are the SAME files the firmware compiles (projects/0118-dryer-drivers/starter/app),
+# so a passing test is a statement about the real code. Build and run:
 #   python -I tools/build.py <this folder> --test
 cmake_minimum_required(VERSION 3.13)
 project(host_tests C)
@@ -11,18 +11,23 @@ set(THIRD_PARTY ${CMAKE_CURRENT_LIST_DIR}/../../../third_party)
 add_library(unity STATIC ${THIRD_PARTY}/Unity/src/unity.c)
 target_include_directories(unity PUBLIC ${THIRD_PARTY}/Unity/src)
 
-set(APP ${CMAKE_CURRENT_LIST_DIR}/../../0117-dryer-rtos-pid/starter/app)
-set(PLANT_DIR ${CMAKE_CURRENT_LIST_DIR}/../../0108-pid-host/solution/src)
+set(APP ${CMAKE_CURRENT_LIST_DIR}/../../0118-dryer-drivers/starter/app)
 add_library(dryer_app STATIC
-            ${APP}/controller.c ${APP}/pid.c ${APP}/ntc.c ${APP}/safety.c ${APP}/dryer.c
-            ${APP}/materials.c ${APP}/ui.c ${APP}/debounce.c ${APP}/filters.c ${APP}/format.c
-            ${PLANT_DIR}/plant.c)
-target_include_directories(dryer_app PUBLIC ${APP} ${PLANT_DIR})
-target_link_libraries(dryer_app PUBLIC m)            # logf, lroundf, exp (the Beta equation and the plant)
+            ${APP}/ntc.c ${APP}/safety.c ${APP}/control.c ${APP}/dryer.c ${APP}/materials.c
+            ${APP}/ui.c ${APP}/debounce.c ${APP}/filters.c ${APP}/format.c)
+target_include_directories(dryer_app PUBLIC ${APP})
+target_link_libraries(dryer_app PUBLIC m)            # logf and lroundf (the Beta equation)
 
 enable_testing()
-foreach(t ntc safety dryer ui debounce filters controller closed_loop)
+foreach(t ntc safety dryer control ui debounce filters)
   add_executable(test_${t} test/test_${t}.c)
   target_link_libraries(test_${t} dryer_app unity)
   add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+
+# The driver services, with the hardware replaced by FFF fakes (lesson 81). fff.h is the header-only fake library.
+set(FFF ${THIRD_PARTY}/fff)
+add_executable(test_drivers test/test_drivers.c ${APP}/sensor.c ${APP}/buttons.c)
+target_include_directories(test_drivers PRIVATE ${FFF})
+target_link_libraries(test_drivers dryer_app unity)
+add_test(NAME drivers COMMAND test_drivers)
