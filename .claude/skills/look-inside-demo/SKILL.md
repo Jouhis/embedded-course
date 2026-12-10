@@ -118,7 +118,8 @@ frame), offer slow-motion speeds like `1/1000×` and say on the toolbar which on
    python -I .claude/skills/look-inside-demo/scripts/shoot.py inside/<device>.html --out <scratchpad>/shots \
      --ms 12000 --do "D.press(1); await W(3000); log('state', D.m.state);"
    ```
-   Read the PNG. Check: no text overlaps text, no callout hides the moving part, wires do not run
+   Add `--mobile 390 --size 600x2300` for a phone (headless Edge will not size a window that narrow, so the
+   page goes in an iframe). Read the PNG. Check: no text overlaps text, no callout hides the moving part, wires do not run
    through labels, the analyzer shows the scenario, no JS errors. Then `--labels auto` for the default
    look. Use `--do` with `log()` to assert the firmware behaves (states, values) in 2 or 3 scenarios.
    Check for flicker and jumping text with the scenario running: append `{ $(cat scripts/flicker.js) }` and
@@ -184,6 +185,11 @@ frame), offer slow-motion speeds like `1/1000×` and say on the toolbar which on
 - Only firmware variables go in RAM. A quantity of the world (food temperature) goes in the scene.
 - Text whose position depends on a count that changes each cycle jumps up and down (the brakes' arbitration note
   moved with 5 or 6 rows). Give such text a fixed slot, and show a representative snapshot, not every cycle.
+- Narrow screens (up to 50rem) get a layout of their own from the kit: the scene is cropped to the device
+  side and scrolls sideways, and everything drawn inside the `I.card` rect moves to a pane below. The kit
+  finds the card's elements at mount by where they are drawn, so a group that is empty at mount and filled
+  later in the card (like the brakes' arbitration rows) needs `"data-x": x` to be found. Check every
+  demo at phone width with `shoot.py --mobile 390` (and 768 for a tablet); the desktop view must not change.
 - Rewrite `innerHTML` only when the string changed.
 - Analyzer lanes read a `sig` object pushed in `sample()`; push every 2 to 5 ticks, not every frame.
 - Clicking an input while a safety stop is active should log why nothing happens, not fail silently.

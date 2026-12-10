@@ -38,6 +38,15 @@
   .ins .seg button:last-child{border-right:0}
   .ins .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
   .ins .pane{padding:.4rem .6rem}
+  .ins .capg{display:inline-flex;align-items:center;gap:.4rem}
+  .ins .pane.fw,.ins .swipe{display:none}
+  .ins.narrow .pane.scene{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .ins.narrow .pane.scene svg{min-width:40rem}
+  .ins.narrow .pane.fw{display:block;border-top:1px solid var(--rule)}
+  .ins.narrow .pane.fw svg{max-width:26rem;margin:0 auto}
+  .ins.narrow .swipe.need{display:block;margin:0;padding:.1rem .9rem .5rem;font-family:var(--sans);font-size:.75rem;color:var(--muted)}
+  .ins.narrow .zoom{display:none}
+  @media (max-width:40rem){.ins .bar{padding:.55rem .6rem;gap:.5rem .8rem}}
   .ins .la-head{display:flex;flex-wrap:wrap;gap:.2rem 1rem;justify-content:space-between;align-items:baseline;padding:.55rem .9rem 0;border-top:1px solid var(--rule);font-family:var(--mono);font-size:.7rem;color:var(--muted)}
   .ins .la-head span:first-child{text-transform:uppercase;letter-spacing:.05em}
   .ins .t{fill:var(--fg);font-family:var(--mono);font-size:11px}
@@ -162,9 +171,70 @@
   /* The widget's frame: a toolbar (groups of elements), the scene, and an optional analyzer. */
   function frame(box, o) {
     box.classList.add("ins");
-    if (o.bar) box.append(E("div", { class: "bar" }, o.bar.map(g => E("div", { class: "grp" }, g))));
-    box.append(E("div", { class: "pane" }, [o.scene]));
+    if (o.bar) box.append(E("div", { class: "bar" }, o.bar.map(g => E("div", { class: "grp" }, pairCaps(g)))));
+    const pane = E("div", { class: "pane scene" }, [o.scene]);
+    box.append(pane);
     if (o.analyzer) box.append(...o.analyzer.els);
+    if (o.scene.__card) narrowLayout(box, pane, o.scene, o.scene.__card, o.analyzer);
+  }
+  /* Keep a caption on the same line as the control after it when the toolbar wraps. */
+  function pairCaps(items) {
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i];
+      if (el.classList && el.classList.contains("cap") && items[i + 1]) { out.push(E("span", { class: "capg" }, [el, items[i + 1]])); i++; }
+      else out.push(el);
+    }
+    return out;
+  }
+  /* Narrow screens (up to 50rem): the scene keeps only the device side, at a readable minimum width
+     that scrolls sideways, and the firmware card moves into its own pane under it. The card's elements
+     are found once, at mount, by where they are drawn, and moved back when the screen widens. */
+  const NARROW = "(max-width: 50rem)";
+  function narrowLayout(box, pane, svg, card, la) {
+    const vb = svg.getAttribute("viewBox"), [, , W, H] = vb.split(/\s+/).map(Number);
+    const fw = S("svg", { viewBox: `${card.x - 4} ${card.y - 4} ${card.w + 8} ${card.h + 8}`, role: "img", "aria-label": "The firmware inside the chip" });
+    const fwPane = E("div", { class: "pane fw" }, [fw]);
+    const swipe = E("p", { class: "swipe", text: "Swipe the drawing sideways to see all of it. The firmware is below." });
+    pane.after(swipe, fwPane);
+    const sr = svg.getBoundingClientRect(), k = sr.width ? W / sr.width : 1;
+    const firstX = el => {
+      for (const n of [el, ...el.querySelectorAll("*")]) for (const a of ["x", "x1", "cx", "data-x"]) { const v = parseFloat(n.getAttribute && n.getAttribute(a)); if (!isNaN(v)) return v; }
+      return -1;
+    };
+    const inCard = el => {
+      if (el.tagName === "defs" || el.classList.contains("zoom")) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width || r.height) { const x0 = (r.left - sr.left) * k, x1 = (r.right - sr.left) * k; return x0 >= card.x - 2 && x1 <= card.x + card.w + 2; }
+      return firstX(el) >= card.x - 2;
+    };
+    const moved = [...svg.children].filter(inCard).map(el => { const mark = document.createComment(""); return [el, mark]; });
+    let narrow = null;
+    function apply(on) {
+      if (on !== narrow) {
+        narrow = on;
+        box.classList.toggle("narrow", on);
+        svg.setAttribute("viewBox", on ? `0 0 ${card.x - 8} ${H}` : vb);
+        if (on) { moved.forEach(([el, mark]) => { el.replaceWith(mark); fw.append(el); }); requestAnimationFrame(scrollToDevice); }
+        else moved.forEach(([el, mark]) => mark.replaceWith(el));
+      }
+      if (on) requestAnimationFrame(() => swipe.classList.toggle("need", pane.scrollWidth > pane.clientWidth + 40));
+      if (la && la.resize) la.resize(on ? Math.round(Math.max(360, Math.min(1200, box.clientWidth * 1.05))) : W);
+    }
+    /* Start the scroll where the drawing begins, past the empty callout lane on the left. */
+    function scrollToDevice() {
+      let min = Infinity;
+      for (const el of svg.children) {
+        if (el.tagName === "defs" || el.classList.contains("co")) continue;
+        const b = el.getBBox ? el.getBBox() : null;
+        if (b && (b.width || b.height)) min = Math.min(min, b.x);
+      }
+      if (min < Infinity) pane.scrollLeft = Math.max(0, min - 12) * svg.clientWidth / (card.x - 8);
+    }
+    const mq = matchMedia(NARROW);
+    apply(mq.matches);
+    mq.addEventListener("change", e => apply(e.matches));
+    addEventListener("resize", () => { if (narrow) apply(true); });
   }
 
   // ---------------------------------------------------------------- scene parts
@@ -184,6 +254,7 @@
   }
   /* The firmware card, with dashed zoom lines from the chip's right edge. */
   function card(svg, o) {
+    svg.__card = { x: o.x, y: o.y, w: o.w, h: o.h };
     if (o.from) {
       const c = o.from;
       svg.append(S("line", { class: "zoom", x1: c.x + c.w, y1: c.y, x2: o.x, y2: o.y + 30 }), S("line", { class: "zoom", x1: c.x + c.w, y1: c.y + c.h, x2: o.x, y2: o.y + o.h - 30 }));
@@ -231,13 +302,13 @@
   const v = (x, c) => `<tspan class="${c || "v"}">${esc(x)}</tspan>`;
   const bits = (val, n, lit) => { let s = ""; for (let b = n - 1; b >= 0; b--) { const on = val >> b & 1; s += `<tspan class="b${lit === 0 ? 1 - on : on}">${on}</tspan>`; } return "0b" + s; };
   function ram(svg, x, y, lh) {
-    const g = S("g", { class: "var" }); svg.append(g);
+    const g = S("g", { class: "var", "data-x": x }); svg.append(g);
     let last = "";
     return { set(lines) { const html = lines.map((l, i) => `<text x="${x}" y="${y + i * (lh || 19)}" xml:space="preserve">${l}</text>`).join(""); if (html !== last) { g.innerHTML = html; last = html; } } };
   }
   /* The UART log: the newest n lines, each with a timestamp. fmt(t) formats the time. */
   function uart(svg, o) {
-    const g = S("g", { class: "log" }), lines = [], n = o.n || 6, lh = o.lh || 17;
+    const g = S("g", { class: "log", "data-x": o.x }), lines = [], n = o.n || 6, lh = o.lh || 17;
     const fmt = o.fmt || (t => "[" + t.toFixed(2).padStart(7, " ") + "]");
     svg.append(g);
     let dirty = true;
@@ -291,14 +362,20 @@
   /* lanes: [{ name, kind, key, type: "dig" | "pwm" | "ana", cls, period, max }]. Time is in the sim's unit;
      tick(t) formats an axis label for "t units ago". */
   function analyzer(o) {
-    const W = o.width || 1200, x0 = 150, x1 = W - 12, lh = 28, n = o.lanes.length, secs = o.secs;
+    let W = o.width || 1200, x1 = W - 12;
+    const x0 = 150, lh = 28, n = o.lanes.length, secs = o.secs;
     const svg = S("svg", { viewBox: `0 0 ${W} ${n * lh + 26}`, role: "img", "aria-label": "Logic analyzer" });
-    const steps = o.steps || 8;
-    for (let i = 0; i <= steps; i++) {
-      const x = x0 + (x1 - x0) * i / steps, ago = secs * (steps - i) / steps;
-      svg.append(S("line", { class: "grid", x1: x, x2: x, y1: 6, y2: n * lh + 6, opacity: .45 }));
-      svg.append(S("text", { class: "t s " + (i === 0 ? "" : i === steps ? "end" : "mid"), x, y: n * lh + 20 }, i === steps ? "now" : "−" + (o.label ? o.label(ago) : ago + " s")));
+    const gridG = S("g");
+    svg.append(gridG);
+    function grid(steps, every) {
+      gridG.textContent = "";
+      for (let i = 0; i <= steps; i++) {
+        const x = x0 + (x1 - x0) * i / steps, ago = secs * (steps - i) / steps;
+        gridG.append(S("line", { class: "grid", x1: x, x2: x, y1: 6, y2: n * lh + 6, opacity: .45 }));
+        if (i % (every || 1) === 0) gridG.append(S("text", { class: "t s " + (i === 0 ? "" : i === steps ? "end" : "mid"), x, y: n * lh + 20 }, i === steps ? "now" : "−" + (o.label ? o.label(ago) : ago + " s")));
+      }
     }
+    grid(o.steps || 8);
     const paths = o.lanes.map((l, i) => {
       const y = 6 + i * lh;
       svg.append(S("text", { class: "t", x: 14, y: y + 14 }, l.name), S("text", { class: "t s", x: 14, y: y + 24 }, l.kind || ""));
@@ -310,6 +387,13 @@
       els: [head, E("div", { class: "pane" }, [svg])],
       push(t, sig) { hist.push([t, sig]); while (hist.length && hist[0][0] < t - secs * 1.1) hist.shift(); },
       clear() { hist.length = 0; },
+      /* Narrow screens: a smaller coordinate width, so the lane names stay readable. */
+      resize(w) {
+        if (w === W) return;
+        W = w; x1 = W - 12;
+        svg.setAttribute("viewBox", `0 0 ${W} ${n * lh + 26}`);
+        if (W < 900) grid(4, 2); else grid(o.steps || 8);
+      },
       draw(now) {
         const X = t => x1 - (now - t) / secs * (x1 - x0);
         const vis = hist.filter(([t]) => t >= now - secs);

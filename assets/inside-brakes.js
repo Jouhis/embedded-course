@@ -86,7 +86,7 @@
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
     I.section(s, { x: SX, x2: RX, y: 40, title: "CAN ARBITRATION · lowest ID wins", lessons: [100] });
-    dyn.arb = S("g", { class: "arb" }); s.append(dyn.arb);
+    dyn.arb = S("g", { class: "arb", "data-x": SX }); s.append(dyn.arb);   // data-x: drawn later, in the card (narrow layout)
     I.section(s, { x: SX, x2: RX, y: 210, title: "RAM", lessons: [20, 56], sep: true });
     const ram = I.ram(s, SX, 234);
     I.section(s, { x: SX, x2: RX, y: 412, title: "UART LOG", lessons: [53], sep: true });
