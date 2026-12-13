@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motors and motor drivers: H-bridges, steppers and step timing · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0060">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Motors and motor drivers</h1>
+  <p class="subtitle">H-bridges for DC motors, step-and-direction drivers for steppers, and the timing that keeps a motor from losing steps</p>
+
+  <div class="goal">
+    By the end of this lesson you can choose the two inputs of an H-bridge for forward, reverse, coast and brake, set a DC motor's speed with PWM in fast or slow decay, and drive a stepper motor through an A4988 driver with step pulses timed by an alarm and a constant-acceleration ramp.
+  </div>
+
+  <h2>Why a motor needs a driver</h2>
+  <p>
+    <a href="0012-mosfets.html">Lesson 12</a> switched a load on and off with one MOSFET, <a href="0014-inductors-motors-and-relays.html">lesson 14</a> showed that a motor is an inductor whose current must go somewhere when the switch opens, and <a href="0059-pwm.html">lesson 59</a> set an average voltage with PWM. That is enough to run a fan in one direction at a chosen speed. It is not enough for a wheel that must also go backwards, stop on command or turn to an exact angle, and those three jobs are what this lesson adds.
+  </p>
+  <p>
+    Two kinds of motor cover most of them. A brushed DC motor turns while current flows through it, faster with more voltage, and reverses when the current reverses, which is how a toy car's or a robot's wheels are driven. A stepper motor moves in fixed angular steps, one for every change of current pattern in its two coils, so the firmware sets its position by counting steps, which is how the axes of a typical 3D printer are moved. Both need a motor driver, a chip that switches the motor's current under the control of a few logic pins, because a GPIO pin can neither carry that current nor reverse it.
+  </p>
+
+  <h2>Reversing a DC motor: the H-bridge</h2>
+  <p>
+    A single low-side MOSFET can only let current flow one way through the motor. To reverse it, both ends of the motor must be switchable to either supply rail, which takes four switches arranged as an <strong><a href="../reference/glossary.html#h-bridge">H-bridge</a></strong>: two on the left leg and two on the right, with the motor across the middle like the bar of the letter H. Turning on the top-left and bottom-right switches drives current through the motor from left to right, and turning on the top-right and bottom-left drives it the other way.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 520 230" role="img" aria-label="An H-bridge: four switches, two per leg, with the motor between the legs. Top-left and bottom-right on drive current left to right through the motor; top-right and bottom-left on drive it right to left." style="max-width:640px">
+      <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M60 20 H460"/><path d="M60 210 H460"/>
+        <path d="M120 20 V60"/><path d="M120 100 V150"/><path d="M120 190 V210"/>
+        <path d="M400 20 V60"/><path d="M400 100 V150"/><path d="M400 190 V210"/>
+        <rect x="100" y="60" width="40" height="40" rx="4"/><rect x="380" y="60" width="40" height="40" rx="4"/>
+        <rect x="100" y="150" width="40" height="40" rx="4"/><rect x="380" y="150" width="40" height="40" rx="4"/>
+        <path d="M120 125 H230"/><path d="M290 125 H400"/>
+        <circle cx="260" cy="125" r="30"/>
+      </g>
+      <path d="M130 26 V56 M130 104 V117 H236 M284 133 H390 V146 M390 194 V204" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="6 4"/>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="12">
+        <text x="66" y="16">supply</text><text x="66" y="226">ground</text>
+        <text x="120" y="84" text-anchor="middle">HS1</text><text x="400" y="84" text-anchor="middle">HS2</text>
+        <text x="120" y="174" text-anchor="middle">LS1</text><text x="400" y="174" text-anchor="middle">LS2</text>
+        <text x="260" y="130" text-anchor="middle">M</text>
+        <text x="160" y="146">OUT1</text><text x="330" y="112">OUT2</text>
+        <text x="440" y="84">off</text><text x="440" y="174">on</text>
+        <text x="40" y="84">on</text><text x="40" y="174">off</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. An H-bridge with HS1 and LS2 on: current (dashed) flows from the supply through OUT1, the motor and OUT2 to ground. HS2 and LS1 on would send it the other way.</figcaption>
+  </figure>
+
+  <p>
+    One combination must never happen: both switches of the same leg on at once. That connects the supply straight to ground through two switches, a fault called <strong><a href="../reference/glossary.html#shoot-through">shoot-through</a></strong>, and it can destroy the bridge in a moment. Because a switch takes time to turn off, a bridge built from separate MOSFETs needs a short pause, the dead time, between turning one switch of a leg off and the other on. Integrated drivers handle this themselves: the DRV8833 datasheet lists a dead time among its switching characteristics with the note "Internal dead time. External implementation is not necessary" <a href="https://www.ti.com/lit/ds/symlink/drv8833.pdf" target="_blank" rel="noopener">DRV8833 datasheet, section 6.5</a>, so no combination of its inputs turns on both switches of a leg.
+  </p>
+
+  <div class="analogy">
+    <p>Picture a short garden hose between two taps, each of which can open to the water main or to the drain. Water main on the left and drain on the right pushes water through the hose one way; swap them and it flows back. Opening one tap to the main and the drain at the same time just empties the main into the drain without the hose ever seeing it. The comparison stops at speed: a real switch takes a moment to close, which is why the dead time exists.</p>
+  </div>
+
+  <h2>Driving one: the DRV8833's two inputs</h2>
+  <p>
+    The DRV8833 contains two H-bridges, each built from N-channel power MOSFETs, and runs from 2.7 to 10.8 V with up to 1.5 A RMS per bridge in its larger packages <a href="https://www.ti.com/lit/ds/symlink/drv8833.pdf" target="_blank" rel="noopener">DRV8833 datasheet, sections 1 and 3</a>. The firmware does not see the four switches at all. Each bridge has two logic inputs, xIN1 and xIN2, and the chip turns their four combinations into four useful states, listed in the datasheet's Table 1 <a href="https://www.ti.com/lit/ds/symlink/drv8833.pdf" target="_blank" rel="noopener">DRV8833 datasheet, section 7.3.2, Table 1</a>.
+  </p>
+  <table>
+    <thead><tr><th>xIN1</th><th>xIN2</th><th>xOUT1</th><th>xOUT2</th><th>Function</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>0</td><td>Z</td><td>Z</td><td>Coast (fast decay)</td></tr>
+      <tr><td>0</td><td>1</td><td>L</td><td>H</td><td>Reverse</td></tr>
+      <tr><td>1</td><td>0</td><td>H</td><td>L</td><td>Forward</td></tr>
+      <tr><td>1</td><td>1</td><td>L</td><td>L</td><td>Brake (slow decay)</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Z means the output is high-impedance: all four switches are off. Forward and reverse are the two diagonals of Figure 1. The interesting rows are the other two. With both inputs low, the bridge lets go of the motor and it <em>coasts</em>, spinning down on its own friction. With both inputs high, both outputs are pulled low, which shorts the motor's two terminals together through the low-side switches; a spinning motor acts as a generator, the short lets its own current flow, and that current <em>brakes</em> it. A robot that must stop at a table edge brakes; one that only needs to stop eventually can coast.
+  </p>
+
+  <h3>Speed control with PWM: fast and slow decay</h3>
+  <p>
+    Speed comes from PWM on the inputs, as in lesson 59, but the inductance of lesson 14 adds a twist. Each time the PWM switches the drive off, the motor's current must keep flowing for a moment, and the datasheet names the two paths it can take: in <em>fast decay</em> "the H-bridge is disabled and recirculation current flows through the body diodes", and in <em>slow decay</em> "the motor winding is shorted" <a href="https://www.ti.com/lit/ds/symlink/drv8833.pdf" target="_blank" rel="noopener">DRV8833 datasheet, section 7.3.2</a>. Which one you get depends on which input carries the PWM, as the datasheet's Table 2 shows.
+  </p>
+  <table>
+    <thead><tr><th>xIN1</th><th>xIN2</th><th>Function</th></tr></thead>
+    <tbody>
+      <tr><td>PWM</td><td>0</td><td>Forward PWM, fast decay</td></tr>
+      <tr><td>1</td><td>PWM</td><td>Forward PWM, slow decay</td></tr>
+      <tr><td>0</td><td>PWM</td><td>Reverse PWM, fast decay</td></tr>
+      <tr><td>PWM</td><td>1</td><td>Reverse PWM, slow decay</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The rows follow from Table 1. With xIN1 = PWM and xIN2 = 0, the bridge alternates between forward (1, 0) and coast (0, 0), so the high time of the PWM is the drive time. With xIN1 = 1 and xIN2 = PWM, it alternates between forward (1, 0) and brake (1, 1), so the drive time is the time the PWM pin is <em>low</em>, and the duty cycle is inverted.
+  </p>
+
+  <div class="example">
+    <p>A line-following robot drives its left wheel forward in slow decay: AIN1 is held high and AIN2 carries a 20 kHz PWM, which is above the range of hearing, so the motor does not whine. The firmware wants 70 % drive. In slow decay the motor is driven while AIN2 is low, so AIN2's duty cycle must be 100 − 70 = 30 %: with a TOP of 6 249 from lesson 59, the compare is 0.30 × 6 250 = 1 875. Written as 70 % on AIN2, the robot would crawl at 30 %.</p>
+  </div>
+
+  <h2>Stepper motors</h2>
+  <p>
+    A <strong><a href="../reference/glossary.html#stepper-motor">stepper motor</a></strong> has two coils, called A and B, and a toothed rotor that lines up with whichever magnetic pattern the coils make. Changing the pattern in the right order pulls the rotor round by one step at a time, and reversing the order turns it the other way. The common size moves 1.8 degrees a step, 200 steps a revolution, which is also what Wokwi's stepper part simulates <a href="https://docs.wokwi.com/parts/wokwi-stepper-motor" target="_blank" rel="noopener">Wokwi, stepper motor part</a>. Each coil needs its current reversed, so a stepper needs two H-bridges, one per coil, and the DRV8833's two bridges can drive one directly with the firmware producing the four-state sequence itself.
+  </p>
+  <p>
+    Most designs leave that sequence to a step-and-direction driver instead. The A4988 contains the two bridges, a current regulator and a <em>translator</em>, and its datasheet sums up the interface: "Simply inputting one pulse on the STEP input drives the motor one microstep. There are no phase sequence tables, high-frequency control lines, or complex interfaces to program" <a href="https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf" target="_blank" rel="noopener">A4988 datasheet, Description</a>. It drives up to 35 V and ±2 A, and its logic supply runs from 3 to 5.5 V, so the Pico's 3.3 V logic can talk to it directly.
+  </p>
+
+  <h3>The pins the firmware uses</h3>
+  <ul>
+    <li><strong>STEP.</strong> "A low-to-high transition on the STEP input sequences the translator and advances the motor one increment" <a href="https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf" target="_blank" rel="noopener">A4988 datasheet, Functional Description, Step Input</a>. Only the rising edge counts; the length of the pulse does not change the step.</li>
+    <li><strong>DIR.</strong> Sets the direction of the next steps. In Wokwi's part, high turns the motor clockwise and low counterclockwise <a href="https://docs.wokwi.com/parts/wokwi-a4988" target="_blank" rel="noopener">Wokwi, A4988 part</a>.</li>
+    <li><strong>MS1, MS2, MS3.</strong> Select the step size, from full steps to sixteenth steps (Table 1 of the datasheet). They have internal pull-down resistors, so left unconnected they select full steps.</li>
+    <li><strong>ENABLE</strong>, active low. High turns every output off, so the motor is free and draws no current; the translator keeps counting STEP pulses regardless.</li>
+    <li><strong>SLEEP</strong> and <strong>RESET</strong>, both active low. SLEEP low powers most of the chip down, and the datasheet asks for "a delay of 1 ms before issuing a Step command" after leaving sleep. RESET low returns the translator to its home position and ignores STEP until it goes high again.</li>
+  </ul>
+  <p>
+    <strong><a href="../reference/glossary.html#microstepping">Microstepping</a></strong> sets the coil currents to intermediate levels between two full-step patterns, so the rotor stops part of the way between them. Table 1 of the datasheet lists full, half, quarter, eighth and sixteenth steps, with all three MS pins low for full steps, MS1 high alone for half steps and all three high for sixteenth steps. A sixteenth step is 1.8 ÷ 16 = 0.1125 degrees, which makes the motion smoother and quieter, but every revolution now takes 3 200 pulses instead of 200.
+  </p>
+
+  <h2>Step timing</h2>
+  <p>
+    Because each rising edge is one step, the motor's speed is simply the rate of the edges. At full steps, 1 000 steps a second is 1 000 ÷ 200 = 5 revolutions a second, or 300 rpm, and the time from one edge to the next, the step interval, is 1 ms. The datasheet sets the limits on the pulse itself in Figure 1: STEP must stay high for at least 1 µs and low for at least 1 µs, and DIR or the MS pins must be stable 200 ns before the rising edge and stay so for 200 ns after it <a href="https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf" target="_blank" rel="noopener">A4988 datasheet, Figure 1: Logic Interface Timing Diagram</a>. A 2 µs pulse is comfortably long, and changing DIR well before the next step is enough.
+  </p>
+  <p>
+    The hard part is the interval, not the pulse. The rotor and whatever it drives have inertia, and the motor's torque is limited, so the motor cannot jump from standstill to 1 000 steps a second: the coil pattern runs ahead of the rotor, the rotor falls behind, and the motor skips steps or stalls and just buzzes. The firmware counts steps it sent, not steps the rotor made, so a skipped step is a position error nobody notices until the print or the machine is wrong. Klipper, the 3D-printer firmware, puts the reason plainly: "It is also important to limit acceleration so that the stepper motors do not skip or put excessive stress on the machine" <a href="https://www.klipper3d.org/Kinematics.html" target="_blank" rel="noopener">Klipper documentation, Kinematics, Acceleration</a>.
+  </p>
+
+  <h3>A constant-acceleration ramp</h3>
+  <p>
+    The usual answer is a trapezoid: start slowly, accelerate at a constant rate to a cruise speed, cruise, then decelerate to a stop. Klipper describes exactly this "trapezoid generator", in which each move "accelerates to a cruising speed at constant acceleration, it cruises at a constant speed, and then decelerates to the end speed using constant acceleration" <a href="https://www.klipper3d.org/Kinematics.html" target="_blank" rel="noopener">Klipper documentation, Kinematics, Trapezoid generator</a>. The same page gives the formula that relates speed to distance under constant acceleration a:
+  </p>
+  <p class="eq"><span>v<sub>end</sub>² = v<sub>start</sub>² + 2 × a × d</span><span class="eq-n">(1)</span></p>
+  <p>
+    where d is the distance covered. A stepper moves in whole steps, so take d = 1 step: after each step the square of the speed grows by 2a, and the next interval is 1 ÷ v. Applied step by step, equation (1) gives a ramp whose speed rises steadily with time, which is constant acceleration, without the firmware ever measuring time. Run backwards it also tells the firmware when to start braking: slowing from v to v<sub>start</sub> takes (v² − v<sub>start</sub>²) ÷ 2a steps, so deceleration begins once the steps left are no more than that.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 520 200" role="img" aria-label="A speed profile against time: speed rises along a straight line from 200 to 1000 steps per second in 0.4 s (240 steps), stays at 1000 for 0.32 s (320 steps), then falls back to 200 in 0.4 s (240 steps)." style="max-width:640px">
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <path d="M60 20 V160 H480"/>
+        <path d="M60 136 L 206 40 H 324 L 470 136" stroke-width="2.4"/>
+        <path d="M206 40 V160 M324 40 V160" stroke-dasharray="3 4"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="12">
+        <text x="54" y="44" text-anchor="end">1000</text><text x="54" y="140" text-anchor="end">200</text>
+        <text x="60" y="176" text-anchor="middle">0</text><text x="206" y="176" text-anchor="middle">0.40</text>
+        <text x="324" y="176" text-anchor="middle">0.72</text><text x="470" y="176" text-anchor="middle">1.12 s</text>
+        <text x="133" y="34" text-anchor="middle">accelerate</text><text x="265" y="34" text-anchor="middle">cruise</text><text x="397" y="34" text-anchor="middle">decelerate</text>
+        <text x="150" y="120" text-anchor="middle">240 steps</text><text x="265" y="120" text-anchor="middle">320 steps</text><text x="380" y="120" text-anchor="middle">240 steps</text>
+        <text x="8" y="14">steps/s</text><text x="270" y="196" text-anchor="middle">time</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. The lesson's 800-step move against time: speed rises in a straight line from 200 to 1 000 steps/s at 2 000 steps/s², the definition of constant acceleration, then cruises and falls back. Counted in steps the phases are 240, 320 and 240 steps: the ramps are short in steps because the motor is still slow while it accelerates.</figcaption>
+  </figure>
+
+  <h2>Worked example: the ramp, step by step</h2>
+  <p>
+    The project starts at v<sub>start</sub> = 200 steps/s, which a small stepper can reach from rest, cruises at 1 000 steps/s and accelerates at 2 000 steps/s², for a move of 800 full steps, four revolutions. Before reading on, estimate how many steps the acceleration takes.
+  </p>
+  <ol class="steps">
+    <li><strong>Length of the ramp.</strong> From equation (1), d = (1 000² − 200²) ÷ (2 × 2 000) = 960 000 ÷ 4 000 = 240 steps, and the deceleration at the end takes the same 240. That leaves 800 − 480 = 320 steps of cruise.</li>
+    <li><strong>The first interval.</strong> The first step comes at 200 steps/s, 1 ÷ 200 = 5 000 µs after the start.</li>
+    <li><strong>The second.</strong> v² = 200² + 2 × 2 000 = 44 000, so v = 209.8 steps/s and the interval is 1 ÷ 209.8 = 4 767 µs.</li>
+    <li><strong>The third.</strong> v² = 44 000 + 4 000 = 48 000, v = 219.1 steps/s, interval 4 564 µs. Each interval is shorter than the last, by less each time.</li>
+    <li><strong>Cruise.</strong> After 240 steps v² reaches 1 000 000, so the interval settles at 1 000 µs for the 320 cruise steps.</li>
+    <li><strong>Total time.</strong> Accelerating and decelerating each take (1 000 − 200) ÷ 2 000 = 0.4 s, and the cruise 320 × 1 ms = 0.32 s, so the move takes about 1.12 s. Summing the solution's 800 intervals gives 1 116 ms.</li>
+  </ol>
+
+  <h2>The step timer, line by line</h2>
+  <p>
+    The steps must come at exact times whatever the main loop is doing, so the solution times them with an alarm from the Pico SDK's timer, the hardware timer of <a href="0055-timing-and-non-blocking-super.html">lesson 55</a> with a callback that runs in an interrupt. The SDK lets the callback schedule itself again through its return value: a value below zero reschedules "this many us from the time the alarm was previously scheduled to fire", a value above zero "this many us from the time this method returns", and zero stops it <a href="https://github.com/raspberrypi/pico-sdk/blob/master/src/common/pico_time/include/pico/time.h" target="_blank" rel="noopener">pico-sdk, pico/time.h, alarm_callback_t</a>.
+  </p>
+  <pre><code class="language-c">static float next_speed(float v, int32_t left) {
+    float steps_to_stop = (v * v - V_START * V_START) / (2.0f * ACCEL);
+    if ((float)left &lt;= steps_to_stop) {
+        return sqrtf(fmaxf(V_START * V_START, v * v - 2.0f * ACCEL));
+    }
+    return fminf(V_MAX, sqrtf(v * v + 2.0f * ACCEL));
+}</code></pre>
+  <ol class="steps">
+    <li><code>steps_to_stop</code> is equation (1) run backwards: the steps it takes to slow from <code>v</code> to <code>V_START</code> at <code>ACCEL</code>.</li>
+    <li>When the steps left are no more than that, the speed falls by one step's worth, v² − 2a, but never below <code>V_START</code>, so the last step is as slow as the first.</li>
+    <li>Otherwise it rises by one step's worth, v² + 2a, and <code>fminf</code> caps it at the cruise speed. A move too short to reach <code>V_MAX</code> simply turns round halfway, a triangle instead of a trapezoid.</li>
+  </ol>
+  <pre><code class="language-c">static int64_t step_alarm(alarm_id_t id, void *user_data) {
+    gpio_put(STEP_PIN, 1);
+    busy_wait_us_32(STEP_HIGH_US);
+    gpio_put(STEP_PIN, 0);
+
+    position += mv.dir;
+    if (--mv.left == 0) {
+        mv.busy = false;
+        return 0;
+    }
+    mv.v = next_speed(mv.v, mv.left);
+    uint32_t us = interval_us(mv.v);
+    /* ... record the fastest and last interval ... */
+    return -(int64_t)us;
+}</code></pre>
+  <ol class="steps">
+    <li>The pulse: STEP high, a 2 µs wait to satisfy the datasheet's 1 µs minimum, STEP low. A 2 µs busy wait is short enough for an interrupt; anything longer belongs elsewhere, as lesson 57 explained.</li>
+    <li><code>position</code> counts the steps sent, plus or minus by direction. It is the firmware's only knowledge of where the motor is.</li>
+    <li>When the last step is out, <code>busy</code> goes false for <code>main()</code> and the callback returns 0, so the alarm stops.</li>
+    <li>Otherwise the callback computes the next speed and returns the interval as a <em>negative</em> number. That schedules the next step relative to when this one was due, not to when the callback finished, so the microseconds spent in the callback do not add up into a slow drift over 800 steps.</li>
+  </ol>
+  <pre><code class="language-c">static uint32_t move(int32_t steps, int dir) {
+    gpio_put(DIR_PIN, dir &gt; 0);
+    /* ... set up mv: left, dir, v = V_START ... */
+    mv.busy = true;
+    add_alarm_in_us(mv.first_us, step_alarm, NULL, true);
+    while (mv.busy) {
+        tight_loop_contents();
+    }
+    /* ... */
+}</code></pre>
+  <ol class="steps">
+    <li>DIR is set first. The first step comes 5 ms later, far more than the 200 ns setup time.</li>
+    <li><code>add_alarm_in_us()</code> arms the first alarm one starting interval ahead, and the callback carries on from there.</li>
+    <li><code>mv.busy</code> is <code>volatile</code> because the interrupt changes it, the rule of <a href="0046-volatile-const-and-static.html">lesson 46</a>. The wait here is a plain loop for clarity; a real program would do other work and check the flag.</li>
+  </ol>
+
+  <h2>Try it in Wokwi: projects/0060-stepper</h2>
+  <p>
+    The project wires a Pico to an A4988 and a NEMA 17 stepper: STEP on GP2, DIR on GP3, ENABLE on GP4, the driver's logic supply on 3V3, and RESET tied to SLEEP so that both stay high, as Wokwi's part page suggests. MS1 to MS3 are left open, so the driver runs in full steps. The program turns the motor four revolutions clockwise and four back, printing the first, fastest and last interval of each move. Wokwi's motor shows its angle and an arrow, but it is a digital model that ignores coil current <a href="https://docs.wokwi.com/parts/wokwi-stepper-motor" target="_blank" rel="noopener">Wokwi, stepper motor part</a>, so a move without a ramp still turns in the simulator; the printed intervals are how you check the ramp.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0060-stepper/starter</code> in VS Code (<kbd>File</kbd> → <kbd>Open Folder</kbd>).</li>
+    <li>Build with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> and start the simulator with <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>. The motor turns, but the serial monitor ends with <code>RAMP MISSING</code>: the starter's <code>next_speed()</code> jumps straight to 1 000 steps/s after the first step, so the last interval of each move is 1 000 µs, where a stop needs it back near 5 000 µs.</li>
+    <li>Write <code>next_speed()</code> from equation (1): raise v² by 2a per step up to <code>V_MAX</code>, and once the steps left are no more than (v² − <code>V_START</code>²) ÷ 2a, lower it by 2a per step, never below <code>V_START</code>.</li>
+    <li>Build and run again. Each move should report a first interval of 5 000 µs, a fastest of 1 000 µs and a last of 4 564 µs, take about 1 116 ms, and the program should end at position 0 with <code>STEPPER OK</code>.</li>
+  </ol>
+  <details>
+    <summary>Hint</summary>
+    <p>Compute <code>steps_to_stop</code> first, from the current speed. Compare it with <code>left</code>, and only then decide whether this step speeds up or slows down. <code>sqrtf</code>, <code>fminf</code> and <code>fmaxf</code> come from <code>math.h</code>, which the starter already includes.</p>
+  </details>
+  <p>The reference solution is in <code>projects/0060-stepper/solution</code>. Try first, compare after.</p>
+
+  <div class="win">You drove a stepper through a step-and-direction driver with pulses timed by an alarm, and gave every move a constant-acceleration ramp from equation (1), the same trapezoid real motion controllers use to keep a motor from skipping steps.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>A move that starts at full speed</h3>
+  <p>
+    On the bench the motor buzzes and does not turn, or turns and then lands a few degrees off, while the firmware's <code>position</code> says all is well. In Wokwi nothing looks wrong, because the simulation has no torque, which is why the project checks the intervals. Start every move at a speed the motor can reach from rest and ramp up with equation (1).
+  </p>
+  <h3>The driver left in reset or sleep</h3>
+  <p>
+    STEP pulses go out, the logic analyzer shows them, and the motor does not move. RESET on the A4988 has no pull-up in Wokwi's part and must be high for the driver to run, and SLEEP low switches the outputs off. Tie RESET to SLEEP, or drive both high, and after waking the driver wait the datasheet's 1 ms before the first step.
+  </p>
+  <h3>ENABLE read the wrong way round</h3>
+  <p>
+    The motor never holds its position, or never turns, depending on which way the mistake goes. ENABLE is active low: low turns the outputs on, high turns them off. Name the macro for what the level does, and check it against the datasheet's Enable Input paragraph.
+  </p>
+  <h3>Slow-decay PWM written as a forward duty cycle</h3>
+  <p>
+    A DC motor runs at 30 % when 70 % was asked for, or the other way round. With xIN1 held high and xIN2 carrying the PWM, the motor is driven while xIN2 is low, so the duty cycle on the pin is 100 % minus the drive you want. Write down which input carries the PWM and work out the drive time from Table 2.
+  </p>
+  <h3>Both switches of one leg on</h3>
+  <p>
+    A bridge built from four separate MOSFETs gets hot or fails the first time the direction changes. Switching the new pair on before the old pair is fully off is shoot-through. Turn one pair off, wait a dead time, then turn the other on, or use a driver chip that inserts the dead time itself.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: who computes the step times</h2></summary>
+  <p>
+    A 3D printer runs several steppers at once on coordinated paths, and the step times are the heaviest computation in its firmware. Klipper splits the work: the host computer plans each move and "can determine the ideal time that the stepper should be at each step position", and the steps "are then scheduled at these calculated times" on the microcontroller <a href="https://www.klipper3d.org/Kinematics.html" target="_blank" rel="noopener">Klipper documentation, Kinematics, Generating steps</a>. A single small machine, like this lesson's, does it all on the microcontroller with a timer per motor, exactly as the solution does.
+  </p>
+  <p>
+    A reviewer looks for three things in stepper code: a ramp on every move, including the stop; a check that the step rate at the chosen microstep setting is within what the timer and the interrupt load can sustain, since sixteenth steps need sixteen times the pulses; and a homing routine, because the firmware only counts steps sent and needs a limit switch to learn where the motor really is after power-up.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A motor driver switches the motor's current from a few logic pins, because a GPIO pin can neither carry nor reverse it.</li>
+    <li>An H-bridge reverses a DC motor with four switches; both switches of one leg on at once is shoot-through, which integrated drivers prevent with an internal dead time.</li>
+    <li>On the DRV8833, IN1/IN2 = 1/0 is forward, 0/1 reverse, 0/0 coast and 1/1 brake; PWM on one input gives fast decay, and holding one input high gives slow decay with an inverted duty cycle.</li>
+    <li>A stepper moves one step per change of its two coils' current pattern, 1.8 degrees for the common type; a step-and-direction driver such as the A4988 advances one (micro)step on each rising edge of STEP.</li>
+    <li>STEP needs at least 1 µs high and 1 µs low, DIR must be stable 200 ns before the edge, ENABLE is active low, and the driver wants 1 ms after leaving sleep.</li>
+    <li>A motor cannot jump to speed: without a ramp it skips steps and the firmware's position goes wrong without notice.</li>
+    <li>v² = v<sub>start</sub>² + 2ad with d = 1 step gives the next interval from the last, and run backwards tells the firmware when to start slowing down.</li>
+    <li>An SDK alarm whose callback returns a negative interval schedules each step relative to the previous one, so the timing does not drift.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "A small robot drives each wheel from one bridge of a DRV8833. Its cliff sensor fires, and the wheels must stop as quickly as possible, not roll on. Which inputs do you set on both bridges?",
+        "options": [
+          "xIN1 = 1 and xIN2 = 1: brake, the motor terminals shorted",
+          "xIN1 = 0 and xIN2 = 0: coast, the outputs switched off",
+          "xIN1 = 0 and xIN2 = 1: reverse until the wheel stops",
+          "nSLEEP low, which stops the motor driver at once"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Both outputs go low and short the winding, so the motor's own generated current brakes it. That is the fastest stop the bridge offers without reversing.",
+          "Coast releases the motor, and it spins down on friction alone. That is the slow way to stop, and the robot rolls on.",
+          "Reversing pushes back hard, but the firmware would have to switch it off at exactly the right moment, or the robot backs away. Brake stops without that timing risk.",
+          "Sleep switches the outputs off, which is a coast, not a brake. The wheels keep rolling."
+        ],
+        "hint": "Which row of Table 1 connects the two motor terminals together?",
+        "why": "Brake (1, 1) pulls both outputs low, shorting the motor, and a spinning motor acting as a generator drives a current that opposes its motion. Coast (0, 0) just lets go. Firmware that must stop a mechanism quickly brakes, then coasts once it has stopped, so the bridge does not hold the short for longer than needed."
+      },
+      { "type": "number",
+        "prompt": "A fan motor runs forward in slow decay: AIN1 is held high, and AIN2 carries a PWM whose high time is 25 % of each period. For what percentage of each period is the motor driven?",
+        "answer": 75, "tolerance": 0.01, "unit": "%",
+        "wrong": [
+          { "answer": 25, "feedback": "25 % is the PWM's high time. With AIN1 high, AIN2 high means brake (1, 1), so the motor is driven while AIN2 is low." }
+        ],
+        "hint": "Use Table 1: what does the bridge do when AIN2 is high, and when it is low?",
+        "why": "AIN2 low gives (1, 0), forward; AIN2 high gives (1, 1), brake. So the drive time is the low time, 100 − 25 = 75 %. In slow decay the duty cycle on the pin is inverted, which is the classic mistake to check when a motor runs at the wrong speed."
+      },
+      { "type": "number",
+        "prompt": "A printer axis uses a 200-step motor with the A4988 in sixteenth-step mode (MS1, MS2 and MS3 high). The axis must turn at 120 rpm. What STEP rate does the firmware need, in pulses per second?",
+        "answer": 6400, "tolerance": 0.001, "unit": "steps/s",
+        "wrong": [
+          { "answer": 400, "feedback": "400 steps/s is right for full steps. In sixteenth-step mode every full step takes sixteen pulses." },
+          { "answer": 120, "feedback": "120 is the speed in revolutions per minute. Convert to revolutions per second, then to pulses." }
+        ],
+        "hint": "Revolutions per second, times full steps per revolution, times microsteps per full step.",
+        "why": "120 rpm is 2 rev/s. One revolution is 200 × 16 = 3 200 pulses, so 2 × 3 200 = 6 400 pulses a second, an interval of about 156 µs. Microstepping is smoother, but it multiplies the interrupt rate, which is why fine microstepping at high speed needs fast step generation."
+      },
+      { "type": "mc",
+        "prompt": "In Wokwi the logic analyzer shows clean STEP pulses on GP2 and DIR on GP3, but the motor never moves. MS1 to MS3 are open, SLEEP is left unconnected (pulled up in the part) and RESET is unconnected. What is wrong?",
+        "options": [
+          "RESET floats, and the driver ignores STEP until RESET is high",
+          "MS1 to MS3 are open, so no step size is selected",
+          "SLEEP is pulled up, which keeps the driver asleep",
+          "The pulses are 2 µs long, which is too short for the driver"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. RESET is active low and has no pull-up in Wokwi's part, and while it is not high the translator stays at home and STEP is ignored. Tie it to SLEEP, as the project does.",
+          "Open MS pins have pull-downs and select full steps, which is a valid mode. The step size is not the problem.",
+          "SLEEP is active low, so pulled up means awake. That is the normal running state.",
+          "The datasheet's minimum is 1 µs high and 1 µs low, so 2 µs meets it."
+        ],
+        "hint": "Which of the driver's active-low inputs has nothing holding it high?",
+        "why": "The A4988's datasheet says that RESET low sets the translator to home and that \"All STEP inputs are ignored until the RESET input is set to high\". A floating input is not a defined high. Check every active-low control pin of a driver for a defined level before suspecting the timing."
+      },
+      { "type": "number",
+        "prompt": "A move starts at 200 steps/s and accelerates at 2000 steps/s² by equation (1), one step at a time. After the first step the next speed is √(200² + 2 × 2000). What is the interval to the second step, in microseconds, rounded to a whole number?",
+        "answer": 4767, "tolerance": 0.0005, "unit": "µs",
+        "wrong": [
+          { "answer": 5000, "feedback": "5000 µs is the first interval, at 200 steps/s. The speed has already grown by one step's worth." },
+          { "answer": 4545, "feedback": "4545 µs would be 220 steps/s, adding 20 steps/s directly. Equation (1) adds 2a to the square of the speed, not to the speed." }
+        ],
+        "hint": "Square the speed, add 2 × 2000, take the square root, then divide 1 000 000 by it.",
+        "why": "200² + 4000 = 44 000, √44 000 = 209.76 steps/s, and 1 000 000 ÷ 209.76 = 4 767 µs. The intervals shrink by less each step, because a constant 2a on v² is a smaller change in v as v grows: that is what constant acceleration looks like when counted in steps."
+      },
+      { "type": "mc",
+        "prompt": "The step alarm's callback returns the next interval. A teammate changes <code>return -(int64_t)us;</code> to <code>return (int64_t)us;</code>. The 800-step move still works. What changes?",
+        "options": [
+          "Each interval is measured from the callback's end, so the move runs a little slow",
+          "Nothing, because the sign only selects which alarm pool is used",
+          "The alarm fires once and stops, because a positive value cancels it",
+          "Each interval becomes negative, so the steps come as fast as possible"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. A positive value reschedules from when the callback returns, so the 2 µs pulse and the arithmetic are added to every interval, and the error adds up over the move.",
+          "The sign does not select a pool. The SDK header gives it a meaning: negative is from the scheduled time, positive from the return.",
+          "Only zero stops the alarm. A positive value reschedules it.",
+          "The interval's size is the same either way. The sign only decides what it is measured from."
+        ],
+        "hint": "Read the three return-value rules of alarm_callback_t in pico/time.h.",
+        "why": "With a negative return, each step is due a fixed interval after the previous step was due, whatever the callback costs. With a positive one, the callback's own run time is added every step: a few microseconds out of 1 000 µs, about half a percent, which matters when two axes must stay in step. Schedule periodic hardware events from the due time, not from the end of the work."
+      },
+      { "type": "number",
+        "prompt": "The same motor must accelerate from 200 to 800 steps/s at 2000 steps/s². How many steps does the acceleration take?",
+        "answer": 150, "tolerance": 0.001, "unit": "steps",
+        "wrong": [
+          { "answer": 0.3, "feedback": "0.3 s is the time the acceleration takes, (800 − 200) ÷ 2000. The question asks for the distance in steps." }
+        ],
+        "hint": "Solve equation (1) for d: d = (v_end² − v_start²) ÷ 2a.",
+        "why": "(800² − 200²) ÷ (2 × 2000) = (640 000 − 40 000) ÷ 4 000 = 150 steps. The deceleration takes another 150, so any move shorter than 300 steps never reaches 800 steps/s and turns into a triangle, which next_speed() handles without a special case."
+      },
+      { "type": "reflect",
+        "prompt": "A colleague's stepper code runs every move at a fixed 1 000 steps/s and passes all its tests in Wokwi. Explain why the tests do not show the problem, what would happen on a real motor, and what you would add to the test.",
+        "hint": "What does the simulated motor model, and what does it leave out? What can the firmware measure about its own steps?",
+        "answer": "Wokwi's stepper is a digital model that ignores coil current, so it follows every STEP pulse at any rate and never skips. A real motor has limited torque and the rotor has inertia, so starting at 1 000 steps/s it can fall behind the coil pattern, skip steps or stall, and the firmware's step count no longer matches the real position. Since the simulation cannot show the skip, test the cause instead: record the intervals the firmware produces and check that each move starts and ends at a speed the motor can reach from rest and that consecutive speeds respect v² + 2a, as this lesson's project prints its first, fastest and last interval. On the bench, add a homing check: move away and back, then confirm the limit switch triggers at the expected step count."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "A DRV8833 drives a motor forward in fast decay and the PWM switches the drive off. <a href=\"0014-inductors-motors-and-relays.html\">Lesson 14</a> said an inductor's current cannot stop at once. Where does the motor's current go during the off time?",
+        "options": [
+          "Through the MOSFETs' body diodes, back towards the supply",
+          "Nowhere: the switches are off, so the current stops at once",
+          "Through the GPIO pin that drives the bridge's input",
+          "Into the PWM block, which stores it until the next period"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The datasheet says that in fast decay the bridge is disabled and the recirculation current flows through the body diodes, which act as the flyback path of lesson 14.",
+          "An inductor's current cannot stop instantly; trying to stop it produces the voltage spike of lesson 14. The body diodes give it somewhere to go.",
+          "The logic inputs only control the switches. No motor current flows through them.",
+          "The PWM block only produces the logic signal. The motor current never reaches it."
+        ],
+        "hint": "Lesson 14's flyback diode gave the current a path. What plays that part inside an H-bridge?",
+        "why": "Every MOSFET has a body diode, and an H-bridge's four diodes give an inductive load a path whichever way its current flows, so the bridge needs no separate flyback diodes. In slow decay the current circulates through the shorted winding instead, which is why the two modes slow the current at different rates."
+      },
+      { "type": "number",
+        "prompt": "You want the DC motor's PWM at 20 kHz, above hearing, on a 125 MHz clock with a divider of 1, as in <a href=\"0059-pwm.html\">lesson 59</a>. What TOP do you set?",
+        "answer": 6249, "tolerance": 0, "unit": "",
+        "wrong": [
+          { "answer": 6250, "feedback": "6 250 is the number of ticks in one period. TOP is one less, because the counter counts from 0 to TOP." }
+        ],
+        "hint": "Ticks per period = 125 MHz ÷ 20 kHz. TOP is one less.",
+        "why": "125 000 000 ÷ 20 000 = 6 250 ticks, so TOP = 6 249, with 6 250 steps of duty cycle, plenty for speed control. The same plus-one rule as the servo in lesson 59 applies to any PWM frequency."
+      },
+      { "type": "mc",
+        "prompt": "A teammate adds <code>printf(\"step %ld\\n\", position);</code> inside the step alarm's callback to debug the ramp, and the motor's speed becomes uneven. Which rule from <a href=\"0057-interrupts-in-practice.html\">lesson 57</a> did they break?",
+        "options": [
+          "Keep an interrupt handler short: printf can take far longer than a step",
+          "Never read a volatile variable inside an interrupt handler",
+          "Never call any function at all from an interrupt handler",
+          "An interrupt handler must not change a GPIO pin's level"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Formatting and sending a line over UART can take longer than the 1 000 µs between cruise steps, so the next steps come late. Record values in RAM and print them from main(), as the solution does.",
+          "Reading a volatile variable in a handler is fine and common. The cost of printf is the problem.",
+          "Short functions such as gpio_put() are fine in a handler. The rule is about time, not about calls.",
+          "Setting the STEP pin is the handler's whole job. Pins can be changed from interrupts."
+        ],
+        "hint": "How long does printing a line over UART take, compared with 1 ms?",
+        "why": "A handler delays everything at its priority and below, and here it delays its own next step. Lesson 57's rule is to set a flag or store a value and do the slow work in main(). The solution follows it by keeping only counters and the last interval in the callback."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf" target="_blank" rel="noopener">Allegro A4988 datasheet</a>: read the Description, Figure 1 (Logic Interface Timing Diagram), Table 1 (Microstepping Resolution Truth Table) and the Functional Description's paragraphs on the Step, Microstep Select, Reset, Enable and Sleep inputs. For the H-bridge half of the lesson, section 7.3.2 and Tables 1 and 2 of the <a href="https://www.ti.com/lit/ds/symlink/drv8833.pdf" target="_blank" rel="noopener">TI DRV8833 datasheet</a>.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Walk me through how the A4988 regulates the coil current with its fixed off-time and mixed decay, and why that lets a 12 V supply drive a motor rated for much less."
+    Related: <a href="0059-pwm.html">Lesson 59: PWM</a>, <a href="0014-inductors-motors-and-relays.html">Lesson 14: Inductors, motors and relays</a>, and <a href="../reference/glossary.html#h-bridge">Glossary: H-bridge</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
