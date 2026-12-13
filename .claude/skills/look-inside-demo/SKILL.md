@@ -27,6 +27,12 @@ Only these, in this order:
 No `.source`, no `.ask`, no quiz, no "where the course teaches it" table: the lesson links live in
 the callouts and the firmware card.
 
+Two kinds of page share the index: **devices** (`Look inside · N`, a product opened up) and **concepts**
+(`Look inside · concept`, one idea such as PWM or DMA, with no product). A concept page draws only the hardware
+the idea needs (a chip's blocks, registers, memory words, a bus) and usually goes one level deeper than a device
+page: real register names, addresses and instructions from a lesson or a course build. `inside/reset.html`
+(the lesson 42 build stepped instruction by instruction) and `inside/registers.html` are the references.
+
 ## 2. What the demo contains
 
 One widget card built with the kit, in this layout. The viewBox is 1200 wide; height as needed (about 600 to 660).
@@ -185,6 +191,19 @@ frame), offer slow-motion speeds like `1/1000×` and say on the toolbar which on
 - Only firmware variables go in RAM. A quantity of the world (food temperature) goes in the scene.
 - Text whose position depends on a count that changes each cycle jumps up and down (the brakes' arbitration note
   moved with 5 or 6 rows). Give such text a fixed slot, and show a representative snapshot, not every cycle.
+- Speed must go slow enough to follow one event. If the thing happens in microseconds or milliseconds, offer
+  slow-motion speeds (`1/1000×`, `1/100×` …) and label one `1× real`. Start at a speed where one cycle takes a
+  second or two on screen. Keep the analyzer's window a few wall seconds long at every speed with
+  `la.setSecs(k * speed)` in `sample()`, and switch to drawing averages when the window holds too many periods.
+- When something is too fast to follow on screen (a counter wrapping 1000 times a second), say so in the scene
+  ("too fast to follow, slow down") instead of drawing a flickering value.
+- Test every claim in "Things to try" with `--do` and numbers before writing it: the first drone gains were all
+  sluggish, and "High P oscillates" was false until the model was retuned by simulation.
+- Use real values where a lesson or a course build gives them (addresses from the map file, IRQ numbers from the
+  device header, register names from the reference manual the lesson cites), and say in the header where they
+  came from. Draft agents invented a GPIO block and a startup order; both were wrong.
+- Never wire a load's own supply straight onto an MCU pin, even in a "what goes wrong" mode: show the mistake
+  the lesson teaches (too much current from the pin's own supply), not a different one.
 - Narrow screens (up to 50rem) get a layout of their own from the kit: the scene is cropped to the device
   side and scrolls sideways, and everything drawn inside the `I.card` rect moves to a pane below. The kit
   finds the card's elements at mount by where they are drawn, so a group that is empty at mount and filled
