@@ -1170,6 +1170,14 @@ _Avoid_: Mutex (a mutex is an RTOS object that can sleep the caller)
 A 32-bit wide, eight-entry hardware FIFO in the RP2040's SIO, one in each direction between core 0 and core 1. Used to pass messages and to launch core 1.
 _Avoid_: Queue (a software structure in RAM), mailbox (acceptable in the datasheet, which calls it that)
 
+**Direct memory access (DMA)**:
+A controller that copies data between memory and peripherals on its own bus connections while the CPU runs other code. The CPU sets a channel's source, destination, count and pacing, starts it, and is told when it has finished.
+_Avoid_: DMA transfer (for the whole sequence: one transfer is one read and one write)
+
+**Transfer count**:
+The number of transfers a DMA channel makes in one sequence; on the RP2040 the TRANS_COUNT register, which counts down as the channel runs. Bytes moved are the count times the transfer size.
+_Avoid_: Buffer length (in bytes, which differs unless the transfers are one byte wide)
+
 **DREQ (data request)**:
 A signal from a peripheral to the DMA, saying it can take or give one word. The DMA waits for it, so the peripheral sets the pace of the transfer.
 _Avoid_: Interrupt (a DREQ is a DMA pacing signal, not an interrupt)

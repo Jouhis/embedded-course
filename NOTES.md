@@ -19,7 +19,7 @@
 - This is a pre-built course, so GLOSSARY.md is seeded up front as the canonical terminology list. Real learner progress goes in `learning-records/`; use it to decide what to review or skip.
 
 ## Wokwi simulation limits (verified 2026-10-31)
-- Pico: single core only (no multicore); DMA only in combination with PIO; I2C and SPI in master mode only; USB CDC partial; the ADC temperature sensor reads 0.
+- Pico: single core only (no multicore); DMA: PIO-fed DMA works, and since 2026-12-13 ADC-paced DMA is verified too (DREQ_ADC into RAM, one-shot and write ring, `projects/0065-adc-dma`); I2C and SPI in master mode only; USB CDC partial; the ADC temperature sensor reads 0.
 - Blue Pill (STM32F103C8): DMA, IWDG, PWR and RTC are not simulated; ADC has basic ADC1 conversion only. TIM1–4, EXTI, I2C, SPI, USART, CRC and WWDG all work.
 - No CAN or USB device on STM32. Lessons 66, 76, 77, 104 and 106 are concept-only.
 - Wokwi's A4988 and stepper (checked against docs.wokwi.com, Dec 2026): RESET has no pull-up and must be high for the driver to run (tie it to SLEEP), VMOT is ignored, the stepper is a digital model with no coil current or torque, so it never skips a step, and in 1/4, 1/8 and 1/16 modes the motor's angle only updates every half step. The A4988's pin positions are not in route.py: lay its diagram out in the browser editor.

@@ -21,6 +21,10 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
     coast and brake, PWM in fast and slow decay, stepper motors and the A4988's STEP and DIR, step
     timing and a constant-acceleration ramp. The project `projects/0060-stepper` turns a stepper four
     revolutions each way with a ramp timed by an SDK alarm.
+  - **65 DMA on the RP2040**: a channel's four registers, transfer size and increments, the data
+    request that paces it, the ADC's FIFO and DMA checklist, and a write ring buffer. The project
+    `projects/0065-adc-dma` captures ADC samples at 1 kHz into RAM while the CPU stays free, then keeps
+    the newest 64 in a ring. ADC-paced DMA now runs in Wokwi's RP2040, which it did not in October.
   - **87 Multicore faults and clock domains** (concept): which core takes a fault, how the other
     core finds out, spinlocks left held by a core that stopped, restarting one core or the chip,
     timestamps from cores at different clocks, and raising a core's clock safely.
