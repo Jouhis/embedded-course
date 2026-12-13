@@ -350,6 +350,47 @@ Totals: 19 bench labs (15 core, 4 stretch) plus 2 in the ESP32 appendix. 13 on t
 
 ---
 
+## Look inside (inside/)
+
+Interactive, animated demos linked from the course index, before Part 1 or as a reminder later.
+From 0.2.0 they are split into two groups. **Devices** open up a whole product and show how its
+parts work together. **Concepts** zoom in on one idea that the devices only touch. All of the
+pages below ship in 0.2.0.
+
+### Devices
+
+| Device | Shows | Status |
+|---|---|---|
+| A keyboard | key matrix, debounce, USB | existing |
+| A kettle | thermistor, ADC, heater | existing |
+| A bottling line | interrupts, queue, Modbus | existing |
+| A car's brakes | CAN bus, anti-lock | existing |
+| A microwave oven | state machine, watchdog | existing |
+| An elevator | sensors, PWM motor, safety | existing |
+| Wireless earbuds | Bluetooth audio, I2S, DMA double buffer, battery | new |
+| An item tracker | BLE advertising, UWB ranging, coin-cell power budget | new; generic, no brand name or look |
+| A drone | IMU over SPI, sensor fusion, PID loop, motor ESCs | new |
+
+### Concepts
+
+| Concept | Shows | Course part | Status |
+|---|---|---|---|
+| From reset to main | vector table, startup code, .data/.bss, clocks | 2 | new |
+| Registers and the memory map | an address write sets a pin, volatile | 2–3 | new |
+| Driving a load | GPIO, MOSFET, flyback diode, current limits | 1 | new |
+| Interrupts | NVIC, priorities, ISR → flag → main loop, latency | 4 | new |
+| PWM | duty cycle, frequency, LED/motor/servo | 4 | new |
+| ADC sampling | sample rate, resolution, aliasing, averaging | 4 | new |
+| Serial buses | the same byte over UART, I2C and SPI on a logic-analyzer view | 4, 8 | new |
+| DMA | CPU copy vs DMA, circular and double buffers | 5 | new |
+| RTOS scheduling | tasks, preemption, mutex, priority inversion | 7 | new |
+| Firmware update | bootloader, CRC, rollback | 6 | existing, moved from devices |
+
+### Removed in 0.2.0
+
+The 3D printer, the electric toothbrush and the fitness tracker. The earbuds take over the
+tracker's battery and buffering, the item tracker its low-power side.
+
 ## Every Lesson Includes
 - A short explainer with citations, plus one primary source
 - A Wokwi project where possible: diagram.json, wokwi.toml, CMakeLists.txt, starter code, and a solution

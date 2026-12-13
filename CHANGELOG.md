@@ -26,6 +26,24 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
   gap of each lane.
 - Checkpoints 6 and 7 have questions on the new lessons; the glossary has ten new terms.
+- **Look inside: devices and concepts.** The gallery is split in two on the course index and in `inside/`.
+  - **Devices** (9): the keyboard, kettle, bottling line, car's brakes, microwave and elevator, plus three new
+    ones: **wireless earbuds** (a radio link into an RX ring, a DMA ping-pong feeding I2S, single vs double
+    buffering), an **item tracker** (sleep and BLE advertising, UWB ranging, the coin-cell budget) and a
+    **drone** (IMU over SPI, a complementary filter with its estimate drawn beside the true attitude, a PID loop
+    with four gain presets, a low-battery landing).
+  - **Concepts** (10), each going one level deeper than a device page: **from reset to main** (the lesson 42
+    build stepped one instruction at a time, with its real addresses, registers and memory words, and four bugs
+    to switch on), **registers and the memory map** (the RP2040 SIO registers bit by bit, the bus accesses of
+    `|=` against SET/CLR, an interrupt that loses an update, volatile), **driving a load**, **interrupts** (the
+    NVIC, the eight-word stacked frame, EXC_RETURN, IPSR, nesting and tail-chaining), **PWM** (the counter,
+    compare and preload from 1/1000× to real time), **ADC sampling** (successive approximation bit by bit,
+    resolution, averaging, aliasing), **serial buses** (one byte over UART, I2C and SPI with shift registers and
+    a field-by-field frame), **DMA** (the channel's CNDTR, HT and TC), **RTOS scheduling** (priority inversion
+    and inheritance) and the **firmware update**, moved here from the devices.
+  - Removed: the 3D printer, the electric toothbrush and the fitness tracker.
+  - Every demo can now run slow enough to follow one event; the shared kit's analyzer can change its window
+    (`setSecs`) to follow the speed.
 
 ## 0.1.6 (2026-12-11)
 
