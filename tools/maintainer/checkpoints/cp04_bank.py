@@ -344,7 +344,7 @@ BANK = [
      ["The fraction of time high", "The pin's output voltage",
       "The pin's drive strength", "The supply's voltage"],
      "The pin is fully on or off; the duty cycle sets the average."),
-    # 60 I2C
+    # 61 I2C
     ([61],
      "What is an I2C START condition?",
      ["SDA falls while SCL is high", "SCL falls while SDA is high",
@@ -383,7 +383,7 @@ BANK = [
      ["Pass nostop = true on the write", "Call i2c_init() between them",
       "Set the address to 0x00", "Send the read twice over"],
      "nostop makes the read start with a repeated START."),
-    # 61 OLED
+    # 62 OLED
     ([62],
      "What is the SSD1306's usual 7-bit address?",
      ["0x3C", "0x78", "0x68", "0x48"],
@@ -419,7 +419,7 @@ BANK = [
      ["Five column bytes", "Seven row bytes",
       "Thirty-five bytes", "One 32-bit word"],
      "Each column is a byte, bit 0 at the top, matching the display's pages."),
-    # 62 SPI
+    # 63 SPI
     ([63],
      "Which four wires does SPI use?",
      ["SCK, MOSI, MISO, CS", "SDA, SCL, INT, RST",
@@ -458,7 +458,7 @@ BANK = [
      "How deep is the RP2040 SPI FIFO?",
      ["8 entries", "32 entries", "4 entries", "1 entry"],
      "Each SPI has 8-entry transmit and receive FIFOs."),
-    # 63 datasheet driver
+    # 64 datasheet driver
     ([64],
      "Which five questions does a datasheet answer for a driver?",
      ["Address, registers, protocol, format, timing", "Price, size, colour, power, maker",
@@ -498,7 +498,7 @@ BANK = [
      ["0xFFC0, which must give −1.0 °C", "0x0000, which gives 0 °C",
       "0x7FFF, the largest reading", "0x0040, which gives 1.0 °C"],
      "0xFFC0 is −64 as int16_t, and −64 ÷ 64 = −1."),
-    # 64 multicore
+    # 66 multicore
     ([66],
      "After reset, what is core 1 doing?",
      ["Sleeping until launched", "Running main() as well",
@@ -538,7 +538,7 @@ BANK = [
      ["32 bits, 8 entries", "8 bits, 32 entries",
       "16 bits, 16 entries", "32 bits, 32 entries"],
      "Enough for a few words or pointers."),
-    # 65 PIO and DMA
+    # 67 PIO and DMA
     ([67],
      "How wide is a PIO instruction?",
      ["16 bits", "32 bits", "8 bits", "24 bits"],

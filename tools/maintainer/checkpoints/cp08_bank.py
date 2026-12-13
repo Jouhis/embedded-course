@@ -2,7 +2,7 @@
 # Each question: (lessons, prompt, [right, wrong, wrong, wrong], why). The right option is listed first.
 
 BANK = [
-    # 102 CAN
+    # 104 CAN
     ([104],
      "Why does CAN send each bit as the difference between two wires?",
      ["Noise hits both wires alike and cancels", "Two wires carry twice the data rate",
@@ -37,7 +37,7 @@ BANK = [
      ["One at each physical end", "Both at the master node",
       "One at every node on the bus", "One in the middle of the cable"],
      "Terminators match the cable at its ends, so signals are not reflected."),
-    # 103 RS-485 and Modbus
+    # 105 RS-485 and Modbus
     ([105],
      "RS-485 is half-duplex. What must a node do to reply?",
      ["Enable its driver (DE), send, then release", "Wait for the master to drop its clock",
@@ -70,7 +70,7 @@ BANK = [
      ["The CRC and frame logic need no hardware", "The Pico cannot run Modbus code",
       "The PC has a built-in RS-485 port", "Wokwi refuses Modbus traffic"],
      "Frame building and the CRC are pure logic, so host tests check them in seconds."),
-    # 104 USB
+    # 106 USB
     ([106],
      "Which endpoint does every USB device have, for control transfers?",
      ["Endpoint 0", "Endpoint 1", "Endpoint 15", "Endpoint 0x81"],
@@ -102,7 +102,7 @@ BANK = [
      ["The interface and endpoint descriptors", "Only the 9-byte configuration header",
       "The device descriptor again", "The device's serial number string"],
      "One configuration request returns the configuration, interface and endpoint descriptors together."),
-    # 105 serial protocol
+    # 107 serial protocol
     ([107],
      "What does a UART not give you that a protocol must add?",
      ["Message boundaries and error checks", "A start bit for every byte",
@@ -135,7 +135,7 @@ BANK = [
      ["ACK it again but act on it once", "Act on it twice, as it arrived",
       "Drop it and send a NACK", "Reset the sequence to zero"],
      "The first ACK was probably lost, so the sender retried. Acknowledge, but do not repeat the action."),
-    # 106 bootloader
+    # 110 bootloader
     ([110],
      "What runs first after reset on a device with a bootloader?",
      ["The bootloader", "The application", "The newest image", "The update server"],
@@ -170,7 +170,7 @@ BANK = [
      ["So updates never overwrite the loader", "So the loader runs from RAM only",
       "So both can run at the same time", "So the app can be of any size"],
      "The bootloader's region is fixed. Updates write only the application slots."),
-    # 107 flash storage
+    # 111 flash storage
     ([111],
      "What value does an erased NOR flash byte read?",
      ["0xFF", "0x00", "0xAA", "Random"],
@@ -204,7 +204,7 @@ BANK = [
      ["So a power cut never loses the only copy", "So the flash wears out evenly",
       "So the CRC can be checked twice", "So reads stay fast during writes"],
      "The new record goes elsewhere first. The old copy stays until the new one is safe."),
-    # 108 security
+    # 112 security
     ([112],
      "What does a threat model name before anything else?",
      ["Assets, entry points and boundaries", "The encryption algorithm to use",

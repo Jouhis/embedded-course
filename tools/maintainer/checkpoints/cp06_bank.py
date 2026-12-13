@@ -2,7 +2,7 @@
 # Each question: (lessons, prompt, [right, wrong, wrong, wrong], why). The right option is listed first.
 
 BANK = [
-    # 76 drivers and HAL layers
+    # 78 drivers and HAL layers
     ([78],
      "What does an opaque handle hide from the caller?",
      ["The driver's internal state", "The function names it uses",
@@ -38,7 +38,7 @@ BANK = [
      ["A fake can sit behind the same interface", "The interface compiles to nothing",
       "The PC can run ARM code directly", "Tests need no headers at all"],
      "The application only sees the interface, so a PC fake replaces the hardware driver."),
-    # 77 active objects
+    # 79 active objects
     ([79],
      "What is an event in the course's event-driven design?",
      ["A record with a signal number", "A function the sender calls",
@@ -73,7 +73,7 @@ BANK = [
      "A ring of 8 slots has head 5 and tail 6. Is it empty, full, or neither?",
      ["Full", "Empty", "Neither", "Corrupt"],
      "Head + 1 == tail means full; one slot stays empty to tell full from empty."),
-    # 78 memory
+    # 80 memory
     ([80],
      "When is the size of static data known?",
      ["At link time", "At run time", "At power-up", "At first use"],
@@ -107,7 +107,7 @@ BANK = [
      ["Stops the bad write as it happens", "Finds the overflow after a reset",
       "Measures the stack's high-water mark", "Grows the stack when it is full"],
      "The MPU faults on the first write into the guard; a canary is checked later."),
-    # 79 git, review, Doxygen
+    # 81 git, review, Doxygen
     ([81],
      "What is a branch in git?",
      ["A name that moves with new commits", "A copy of the whole repository",
@@ -141,7 +141,7 @@ BANK = [
      "Which file in a repo tells git to leave the build output alone?",
      [".gitignore", ".gitattributes", "CMakeLists.txt", ".git/config"],
      "Patterns in .gitignore keep generated files out of commits."),
-    # 80 unit testing
+    # 82 unit testing
     ([82],
      "Why use <code>TEST_ASSERT_EQUAL_UINT8</code> rather than a plain <code>TEST_ASSERT</code>?",
      ["It prints expected and actual values", "It runs much faster on the PC",
@@ -177,7 +177,7 @@ BANK = [
      ["A ring buffer with no hardware access", "The UART interrupt handler",
       "The startup copy of .data", "The clock tree setup code"],
      "Pure logic builds and runs on the PC; hardware code needs the board or a fake."),
-    # 81 mocks and fakes
+    # 83 mocks and fakes
     ([83],
      "In FFF, which field sets what a fake returns on each call in turn?",
      ["return_val_seq", "return_val", "custom_fake", "arg0_history"],
@@ -212,7 +212,7 @@ BANK = [
      ["It generates mocks from the header", "It needs no header file at all",
       "It runs only on the target board", "It replaces the Unity framework"],
      "CMock reads the header and generates mocks with expectations."),
-    # 82 CI
+    # 84 CI
     ([84],
      "What decides whether a CI step passes?",
      ["Its exit code", "Its output text", "Its run time", "Its log size"],
@@ -245,7 +245,7 @@ BANK = [
      ["Steps such as pressing a button", "A faster simulation speed",
       "A real board in the loop", "Coverage of every code path"],
      "Scenarios script inputs and checks in order, not just one match."),
-    # 83 static analysis
+    # 85 static analysis
     ([85],
      "Do <code>-Wall</code> and <code>-Wextra</code> turn on every warning?",
      ["No: some, like -Wshadow, are extra", "Yes: they enable every warning",
@@ -280,7 +280,7 @@ BANK = [
      "Reading an uninitialised local is what kind of bug?",
      ["Undefined behaviour", "A syntax error", "A linker error", "A style issue"],
      "Its value is indeterminate, and the compiler may assume anything."),
-    # 84 robustness
+    # 86 robustness
     ([86],
      "Once started, can the IWDG be stopped by software?",
      ["No: only a reset stops it", "Yes: write 0 to its key",
@@ -315,7 +315,7 @@ BANK = [
      ["Define one that records the fault", "Leave it, as the loop is safe",
       "Remove it from the vector table", "Make it return into main"],
      "A real handler saves the frame and the status registers, then resets."),
-    # 86 logging
+    # 88 logging
     ([88],
      "At 115200 baud with 8N1, about how long does one byte take?",
      ["87 µs", "8.7 µs", "870 µs", "1 ms"],
@@ -402,7 +402,7 @@ BANK = [
       "A watchdog reset after a timeout", "Ignore it: the next one is good"],
      "Assertions are for bugs in your own code. Bad input from outside is expected, so it needs an "
      "error path."),
-    # 85 multicore faults and clock domains
+    # 87 multicore faults and clock domains
     ([87],
      "Core 0 must notice within 30 ms that core 1 has stopped. What does core 1 provide?",
      ["A counter it increments, checked by core 0", "A flag it sets once at start-up",

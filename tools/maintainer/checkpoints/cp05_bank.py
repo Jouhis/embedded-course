@@ -2,7 +2,7 @@
 # Each question: (lessons, prompt, [right, wrong, wrong, wrong], why). The right option is listed first.
 
 BANK = [
-    # 66 toolchain
+    # 68 toolchain
     ([68],
      "Which tool turns the linked ELF into a HEX file for loading?",
      ["objcopy -O ihex", "gcc -c -O2 -g", "ld --gc-sections", "objdump -d -S"],
@@ -35,7 +35,7 @@ BANK = [
      ["Milliseconds and microseconds mixed up", "The LED's resistor value is too big",
       "The SysTick priority is set too low", "The ELF was loaded instead of the HEX"],
      "A factor of 1000 is a unit mistake. Compute timing from SystemCoreClock with the right units."),
-    # 67 bare-metal blink
+    # 69 bare-metal blink
     ([69],
      "Pin PB0 drives an LED to ground through a resistor. Which BSRR bit lights it?",
      ["Bit 0, set", "Bit 16, reset", "Bit 13, set", "Bit 29, reset"],
@@ -67,7 +67,7 @@ BANK = [
      ["GPIOC-&gt;BSRR = 1u &lt;&lt; 13;", "GPIOC-&gt;BSRR = 1u &lt;&lt; 29;",
       "GPIOC-&gt;BRR = 1u &lt;&lt; 13;", "GPIOC-&gt;ODR = 0x0000u;"],
      "Setting the pin high turns an active-low LED off."),
-    # 68 linker script and startup
+    # 70 linker script and startup
     ([70],
      "What does <code>LOADADDR(.data)</code> give the startup code?",
      ["The flash address of .data's values", "The RAM address where .data runs",
@@ -102,7 +102,7 @@ BANK = [
      ["The start and end of .bss for the clear", "The size of the stack and the heap",
       "The flash bounds of the .data values", "The first and last vector entries"],
      "The linker script exports them, and the reset handler zeroes the range between them."),
-    # 69 HAL
+    # 71 HAL
     ([71],
      "What does a HAL init function such as <code>HAL_UART_Init()</code> return?",
      ["A HAL_StatusTypeDef to check", "Nothing: it is a void function",
@@ -138,7 +138,7 @@ BANK = [
      ["CubeMX or an update overwrote it", "The linker uses a cached copy",
       "Git ignores the Drivers/ folder", "The compiler skipped the file"],
      "Generated and vendor files are rewritten. Keep changes in USER CODE blocks or your own files."),
-    # 70 USART and EXTI interrupts
+    # 72 USART and EXTI interrupts
     ([72],
      "How is a USART overrun flag cleared on the STM32F1?",
      ["Read SR, then read DR", "Write 1 to the ORE bit", "Write 0 to all of SR", "Read DR, then write SR"],
@@ -170,7 +170,7 @@ BANK = [
      "On the STM32F1, what are USART1_IRQn and its vector index?",
      ["37 and 53", "53 and 37", "37 and 37", "16 and 37"],
      "The IRQ number counts from the first device interrupt; the vector index adds the 16 core entries."),
-    # 71 timers
+    # 73 timers
     ([73],
      "A timer counts at 1 MHz with ARR = 999. What is its update rate?",
      ["1 kHz", "1 MHz", "999 Hz", "1001 Hz"],
@@ -202,7 +202,7 @@ BANK = [
      ["It counts while the CPU does other work", "It runs faster than the CPU clock",
       "It needs no clock enable bit in RCC", "It can be set from any GPIO pin"],
      "The CPU sets the registers once and reads the result later."),
-    # 72 NVIC
+    # 74 NVIC
     ([74],
      "How many priority levels does the STM32F1 implement?",
      ["16, from 4 bits", "256, from 8 bits", "8, from 3 bits", "4, from 2 bits"],
@@ -236,7 +236,7 @@ BANK = [
      ["Grouping, every priority, then enables", "Enables, then priorities, then grouping",
       "Priorities, enables, then grouping", "Any order, as all apply at once"],
      "Set the grouping once and every priority before a source can fire."),
-    # 73 SysTick
+    # 75 SysTick
     ([75],
      "How wide is the SysTick counter?",
      ["24 bits", "16 bits", "32 bits", "8 bits"],
@@ -268,7 +268,7 @@ BANK = [
      ["Every tick and timeout runs 9 times fast", "Nothing: SysTick has its own clock",
       "SysTick stops counting at all", "Every timeout runs 9 times slow"],
      "Compute the reload from SystemCoreClock, or a clock change silently breaks timing."),
-    # 74 DMA
+    # 76 DMA
     ([76],
      "Which DMA register holds the number of items left to transfer?",
      ["CNDTR", "CPAR", "CMAR", "CCR"],
@@ -302,7 +302,7 @@ BANK = [
      ["It makes bus accesses on its own", "It controls the CPU's clock",
       "It owns the main SRAM bank", "It replaces the NVIC for transfers"],
      "It reads and writes memory and peripherals without the CPU, using the same bus."),
-    # 75 low power
+    # 77 low power
     ([77],
      "What does the <code>WFI</code> instruction do?",
      ["Sleeps until an interrupt arrives", "Waits for a fixed time",

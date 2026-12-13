@@ -2,7 +2,7 @@
 # Each question: (lessons, prompt, [right, wrong, wrong, wrong], why). The right option is listed first.
 
 BANK = [
-    # 87 why an RTOS
+    # 89 why an RTOS
     ([89],
      "What is a job's response time?",
      ["Its waiting time plus its own work", "Its own work time alone",
@@ -42,7 +42,7 @@ BANK = [
      ["No: the worst case must meet it", "Yes: the average is well inside",
       "Yes, if the CPU is under 50 %", "No: it must be under 1 ms"],
      "Real-time is about the worst case, which an average hides."),
-    # 88 FreeRTOS tasks
+    # 90 FreeRTOS tasks
     ([90],
      "Equal-priority ready tasks with time slicing on. How do they run?",
      ["They take turns at each tick", "The first created runs forever",
@@ -75,7 +75,7 @@ BANK = [
      "A task is waiting for a delay to end. What state is it in?",
      ["Blocked", "Ready", "Running", "Deleted"],
      "Blocked tasks wait for time or an event; ready tasks wait only for the CPU."),
-    # 89 context switching, registers
+    # 91 context switching, registers
     ([91],
      "What two things make up a task, as far as the CPU is concerned?",
      ["Its registers and its stack", "Its priority and its name",
@@ -109,7 +109,7 @@ BANK = [
      "Which value in LR returns to a handler, on the main stack?",
      ["0xFFFFFFF1", "0xFFFFFFFD", "0xFFFFFFF9", "0x01000000"],
      "0xFFFFFFF1 returns to handler mode; 0xFFFFFFF9 to thread mode on the MSP; 0xFFFFFFFD on the PSP."),
-    # 90 FreeRTOS port
+    # 92 FreeRTOS port
     ([92],
      "Which function decides which task runs next?",
      ["vTaskSwitchContext()", "xTaskIncrementTick()", "vPortSVCHandler()", "pxPortInitialiseStack()"],
@@ -146,7 +146,7 @@ BANK = [
      ["After the ISR returns", "In the middle of the ISR",
       "At the next tick only", "Never, it is dropped"],
      "PendSV is lowest priority, so it tail-chains after all other handlers."),
-    # 91 queues, semaphores, event groups
+    # 93 queues, semaphores, event groups
     ([93],
      "What does a FreeRTOS queue do with an item that is sent?",
      ["Copies it into the queue's storage", "Keeps a pointer to the sender's item",
@@ -180,7 +180,7 @@ BANK = [
      ["Clearing the EXTI pending flag", "A call to portYIELD_FROM_ISR",
       "A larger queue for the events", "A higher priority for the task"],
      "A flag left set re-enters the handler immediately."),
-    # 92 mutexes
+    # 94 mutexes
     ([94],
      "Who may give back a mutex?",
      ["Only the task that took it", "Any task in the system",
@@ -221,7 +221,7 @@ BANK = [
      ["Priority inversion caused resets", "A stack overflow lost data",
       "A deadlock froze the rover", "A watchdog was never kicked"],
      "A low task held a mutex needed by a high task; turning on inheritance fixed it."),
-    # 93 stack sizing
+    # 95 stack sizing
     ([95],
      "With what value does FreeRTOS paint a new task's stack?",
      ["0xa5", "0x00", "0xff", "0xde"],
@@ -258,7 +258,7 @@ BANK = [
      ["Memory is already damaged", "It would run the idle task",
       "The kernel cannot return it", "It runs at the lowest priority"],
      "Returning lets the corrupted state spread and hides the bug."),
-    # 94 timing analysis
+    # 96 timing analysis
     ([96],
      "A timer counts in microseconds at an 8 MHz clock. What is its prescaler?",
      ["7", "8", "8000", "79"],
@@ -297,7 +297,7 @@ BANK = [
      "Two 16-bit microsecond counter reads are 65000 and 300. What time passed?",
      ["836 µs", "64 700 µs", "300 µs", "65 300 µs"],
      "Subtract in uint16_t: (300 − 65000) mod 65536 = 836."),
-    # 96 Zephyr setup
+    # 98 Zephyr setup
     ([98],
      "What is a Zephyr task called?",
      ["A thread", "A process", "A job unit", "A fiber"],
@@ -335,7 +335,7 @@ BANK = [
      ["Cleans the build when needed", "Picks the board automatically",
       "Builds for every platform", "Pins the toolchain version"],
      "Pristine auto wipes the build folder if the board or the source changed."),
-    # 97 Kconfig
+    # 99 Kconfig
     ([99],
      "Every Kconfig symbol name starts with which prefix?",
      ["CONFIG_", "KCONFIG_", "ZEPHYR_", "KCONF_"],
@@ -373,7 +373,7 @@ BANK = [
      ["Logging costs both", "Logging frees both",
       "Logging moves code to RAM", "Logging resets the counters"],
      "Each feature has a cost; keep the numbers from each change."),
-    # 98 devicetree
+    # 100 devicetree
     ([100],
      "Which devicetree property picks a node's binding?",
      ["compatible", "pinctrl-0", "reg-names", "interrupts"],
@@ -413,7 +413,7 @@ BANK = [
      ["A devicetree alias", "A Kconfig symbol",
       "A GPIO pin number", "A driver's name"],
      "Aliases name nodes for C; moving the node changes only the tree."),
-    # 99 threads and kernel services
+    # 101 threads and kernel services
     ([101],
      "What is special about a cooperative Zephyr thread?",
      ["Preemptible threads never preempt it", "It always runs before interrupts",
@@ -455,7 +455,7 @@ BANK = [
      "What does a Zephyr message queue copy?",
      ["Fixed-size messages", "Pointers only", "Whole threads", "Strings of any size"],
      "Like a FreeRTOS queue, each message is copied in and out."),
-    # 100 driver model, GPIO, I2C
+    # 102 driver model, GPIO, I2C
     ([102],
      "What is a Zephyr driver made of?",
      ["An ops table and private data", "A thread and a queue",
@@ -494,7 +494,7 @@ BANK = [
      ["The edge flag or active-low flag is wrong", "The callback is registered twice",
       "The I2C bus shares the button pin", "The counter type is too small"],
      "Check GPIO_ACTIVE_LOW in the overlay and the edge flag in the code."),
-    # 101 logging, shell, tests
+    # 103 logging, shell, tests
     ([103],
      "What is the numeric level of LOG_WRN?",
      ["2", "1", "3", "4"],
@@ -532,7 +532,7 @@ BANK = [
      ["A small negative turns huge", "The value is rounded to zero",
       "The shell refuses to print it", "The log level changes"],
      "Cast to a signed type before scaling."),
-    # 95 hardware trace
+    # 97 hardware trace
     ([97],
      "A recorder prints each event over the UART at 115 200 baud as it happens. What goes wrong?",
      ["Each line blocks for about a millisecond", "The UART reorders events under load",

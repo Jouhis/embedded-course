@@ -42,6 +42,7 @@ DATA_RE = re.compile(r'(data-lesson=")0(\d{3})(")')
 BARE_RE = re.compile(r"(?<![\w.])0(\d{3})(?![\w.])")
 INSIDE_RE = re.compile(r'(lessons:\s*\[|"\]\s*,\s*\[)([\d\s,]*)(\])')
 CP_RE = re.compile(r"^(\s*\(\[)([\d\s,]+)(\])", re.M)
+CP_COMMENT_RE = re.compile(r"^(\s*# )(\d{1,3})\b", re.M)       # "    # 60 I2C" section comments in the banks
 OUTLINE_RE = re.compile(r"^(\d{1,3})(\. )", re.M)
 
 
@@ -65,6 +66,7 @@ def rewrite(rel, text, new):
         out = INSIDE_RE.sub(lambda m: m.group(1) + sub_nums(m.group(2), new) + m.group(3), out)
     if rel.startswith("tools/maintainer/checkpoints/"):
         out = CP_RE.sub(lambda m: m.group(1) + sub_nums(m.group(2), new) + m.group(3), out)
+        out = CP_COMMENT_RE.sub(lambda m: m.group(1) + sub_nums(m.group(2), new), out)
     if rel.startswith(".claude/skills/wokwi-browser/"):
         out = BARE_RE.sub(lambda m: f"{new(int(m.group(1))):04d}" if 0 < int(m.group(1)) < MAXN else m.group(), out)
     if rel == "COURSE-PLAN.md":
