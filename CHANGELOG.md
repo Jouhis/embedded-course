@@ -17,6 +17,10 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   lessons. Compared with 0.1.6, lessons 60 to 63 move up one, 64 to 84 up two, 85 to 93 up three,
   94 to 103 up four, 104 to 107 up six, 108 up seven and 109 to 121 up eight, with their project
   folders. Saved progress, checkpoint scores and estimates move to the new numbers on the first visit.
+  - **60 Motors and motor drivers**: an H-bridge and shoot-through, the DRV8833's forward, reverse,
+    coast and brake, PWM in fast and slow decay, stepper motors and the A4988's STEP and DIR, step
+    timing and a constant-acceleration ramp. The project `projects/0060-stepper` turns a stepper four
+    revolutions each way with a ramp timed by an SDK alarm.
   - **87 Multicore faults and clock domains** (concept): which core takes a fault, how the other
     core finds out, spinlocks left held by a core that stopped, restarting one core or the chip,
     timestamps from cores at different clocks, and raising a core's clock safely.

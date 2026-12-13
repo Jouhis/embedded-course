@@ -158,6 +158,22 @@ _Avoid_: Freewheeling diode (acceptable as a synonym, but say flyback in datashe
 The large voltage that appears across an inductor when its current is switched off quickly, from V = L × di/dt. It can destroy a switch that is not protected.
 _Avoid_: Back EMF (that is the motor's own voltage when it spins)
 
+**H-bridge**:
+Four switches arranged as two legs with a load, usually a motor, between their midpoints. Turning on one high-side switch and the opposite low-side switch drives current through the load one way; the other diagonal reverses it.
+_Avoid_: Full bridge (acceptable, but datasheets for motor drivers say H-bridge), motor shield (a board, not the circuit)
+
+**Shoot-through**:
+Both switches of one leg of a bridge conducting at once, which connects the supply straight to ground. Drivers prevent it with a dead time, a short pause between turning one switch of a leg off and the other on.
+_Avoid_: Short circuit (too general), cross-conduction (a synonym some datasheets use)
+
+**Stepper motor**:
+A motor with two coils and a toothed rotor that moves one fixed angle, commonly 1.8 degrees, each time the coil current pattern changes. The firmware sets its position by counting steps.
+_Avoid_: Servo (a motor with position feedback that reads a pulse width)
+
+**Microstepping**:
+Driving a stepper's two coils with intermediate current levels so that the rotor stops between full-step positions, for example sixteen positions per full step. It makes the motion smoother at the cost of more step pulses per revolution.
+_Avoid_: Half-stepping (only the coarsest microstep mode)
+
 **Snubber**:
 A resistor and capacitor in series placed across an inductive load to absorb the energy of the switch-off spike.
 _Avoid_: Damper (a different idea in mechanical contexts)

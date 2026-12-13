@@ -155,6 +155,12 @@
 - [Pico SDK 2.3.1 source, pico_divider/divider_hardware.S (GitHub)](https://github.com/raspberrypi/pico-sdk/blob/2.3.1/src/rp2_common/pico_divider/divider_hardware.S)
   The SDK's __aeabi_idiv wrapper, which runs integer division on the RP2040 hardware divider in the SIO block. Use for: lesson 113 (why a divide by a power of two is still worth a shift on the Pico) and lesson 21.
 
+- [A4988 DMOS microstepping driver with translator, datasheet (Allegro MicroSystems)](https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf)
+  The step-and-direction stepper driver: the Description (one STEP pulse, one microstep; 35 V and ±2 A), Figure 1 (STEP high and low at least 1 µs, 200 ns setup and hold), Table 1 (MS1 to MS3 step sizes) and the Functional Description's Step, Reset, Enable and Sleep inputs (1 ms after leaving sleep). Use for: lesson 60.
+
+- [DRV8833 dual H-bridge motor driver, datasheet (Texas Instruments)](https://www.ti.com/lit/ds/symlink/drv8833.pdf)
+  Section 7.3.2 and Tables 1 and 2 give the xIN1/xIN2 logic (forward, reverse, coast, brake) and PWM in fast or slow decay; section 6.5 lists the internal dead time. Use for: lesson 60.
+
 ### Books (the canonical texts)
 - [_The Definitive Guide to ARM Cortex-M3 and Cortex-M4 Processors_, Joseph Yiu (Newnes)](https://www.sciencedirect.com/book/9780124080829/the-definitive-guide-to-arm-cortex-m3-and-cortex-m4-processors)
   The standard Cortex-M text. Use for: all of Part 2.3 and 2.4, the NVIC, fault handling and context switching.
@@ -291,6 +297,9 @@
 
 - [Klipper Code Overview (klipper3d.org)](https://www.klipper3d.org/Code_Overview.html)
   The Klipper host and MCU split: the host plans moves and sends queue_step commands, and the MCU fires steps from hardware timers. Use for: lesson 118 (the hybrid pattern) and the host and MCU split glossary entry.
+
+- [Klipper Kinematics (klipper3d.org)](https://www.klipper3d.org/Kinematics.html)
+  Constant acceleration, the trapezoid generator, v² = v0² + 2ad in its look-ahead section, why acceleration is limited (so steppers do not skip), and how step times are generated. Use for: lesson 60.
 
 - [Klipper Protocol (klipper3d.org)](https://www.klipper3d.org/Protocol.html)
   The host-to-MCU message protocol, with the clock value in each command and the window of messages in flight. Use for: lesson 118.
