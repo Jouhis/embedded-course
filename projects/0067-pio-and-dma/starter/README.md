@@ -6,7 +6,7 @@ Lesson: [PIO and DMA](https://jouhis.github.io/embedded-course/lessons/0067-pio-
 
 ## Try it in Wokwi
 
-Wokwi's Pico model can run PIO and simulates DMA only when the DMA feeds PIO, which is exactly how this project uses it, with four LEDs on GP10 to GP13, each behind a 330 Ω resistor, showing the pattern. The task is to write the DMA part, which the starter leaves as a comment.
+Wokwi's Pico model runs PIO and the DMA feeding it, which is how this project uses them, with four LEDs on GP10 to GP13, each behind a 330 Ω resistor, showing the pattern. The task is to write the DMA part, which the starter leaves as a comment.
 
 1. Open `projects/0067-pio-and-dma/starter` in VS Code (<kbd>File</kbd> → <kbd>Open Folder</kbd>).
 2. Build with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>.
