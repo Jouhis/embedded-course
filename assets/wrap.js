@@ -1,17 +1,17 @@
-/* Wraparound of a free-running counter (lessons 55 and 73). Load after course.js.
+/* Wraparound of a free-running counter (lessons 55 and 75). Load after course.js.
  *
- *   <div class="widget wraptime" data-unit="ms" data-preset="systick"></div>    presets: systick (lesson 73), blink (55), small
+ *   <div class="widget wraptime" data-unit="ms" data-preset="systick"></div>    presets: systick (lesson 75), blink (55), small
  *
  * A timeout starts at a counter value close to the wrap. The timeline shows, for each moment of real
  * elapsed time, what three checks answer: the comparison with a computed deadline, the unsigned
- * elapsed-time check of lesson 73, and the signed distance of lesson 55. Green agrees with the truth,
+ * elapsed-time check of lesson 75, and the signed distance of lesson 55. Green agrees with the truth,
  * red does not. The counter width can be 8, 16 or 32 bits, so the wrap is easy to see on small numbers.
- * Lesson 73's numbers: start 0xFFFFFF00, timeout 2000 ms; at 2000 ms, now = 1744 and now - start = 2000.
+ * Lesson 75's numbers: start 0xFFFFFF00, timeout 2000 ms; at 2000 ms, now = 1744 and now - start = 2000.
  */
 (function () {
   "use strict";
   const PRE = {
-    systick: { label: "Lesson 73: start 0xFFFFFF00, 2000 ms", bits: 32, start: 0xFFFFFF00, timeout: 2000, cur: 2000 },
+    systick: { label: "Lesson 75: start 0xFFFFFF00, 2000 ms", bits: 32, start: 0xFFFFFF00, timeout: 2000, cur: 2000 },
     blink: { label: "Lesson 55: the deadline is 0xFFFFFFF0", bits: 32, start: 0xFFFFFFE0, timeout: 16, cur: 40 },
     small: { label: "An 8-bit counter: start 250, timeout 10", bits: 8, start: 250, timeout: 10, cur: 12 }
   };

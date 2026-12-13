@@ -3,10 +3,10 @@
  *   <div class="widget pwm"></div>
  *
  * A concept page, not a device. One timer channel (TIM3_CH1) drives one of three loads.
- * Timer (lesson 71): the counter CNT ticks at the timer clock ÷ prescaler, counts 0 .. ARR and wraps to 0,
+ * Timer (lesson 73): the counter CNT ticks at the timer clock ÷ prescaler, counts 0 .. ARR and wraps to 0,
  *   which is the update event. In PWM mode 1 the pin is high while CNT < CCR1, so
  *   duty = CCR1 / (ARR + 1) and frequency = clock / (prescaler x (ARR + 1)).
- *   PSC, ARR and CCR1 are preloaded (ARPE, OC1PE, lesson 71): a write goes to the preload register and the
+ *   PSC, ARR and CCR1 are preloaded (ARPE, OC1PE, lesson 73): a write goes to the preload register and the
  *   timer copies it into the active one at the next update event. The scene shows both when they differ.
  * The counter is simulated exactly: each step finds the compare match and the wrap inside the step and
  *   pushes the pin's edges to the analyzer at their exact times.
@@ -124,7 +124,7 @@
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
-    I.section(s, { x: SX, x2: RX, y: 44, title: "SETUP AND WRITES", lessons: [59, 71] });
+    I.section(s, { x: SX, x2: RX, y: 44, title: "SETUP AND WRITES", lessons: [59, 73] });
     const code = I.code(s, { x: SX, y: 70, w: 304, lh: 17, lines: [
       "TIM3->CR1  |= TIM_CR1_ARPE;  /* preload */",
       "TIM3->PSC   = psc - 1;",
@@ -139,10 +139,10 @@
     // ---- callouts
     const xOf = c => G.x + G.w * Math.min(1, c / (m.arr + 1));
     const co = I.callouts(s, [
-      ["psc", 8, 70, 160, "Prescaler", ["Divides the timer clock.", "÷1000 makes each count", "1 ms instead of 1 µs."], [71], [PSCB.x, PSCB.y + 20]],
-      ["cnt", 8, 196, 160, "Counter (CNT)", ["Counts 0 … ARR, then", "wraps to 0: one period.", "The wrap is the update", "event."], [71], [G.x, G.y + G.h / 2]],
-      ["cmp", 8, 330, 160, "Compare (CCR1)", ["Pin high while", "CNT < CCR1, so", "duty = CCR1 / (ARR + 1)."], [59, 71], () => [xOf(m.ccr), G.y + G.h + 4]],
-      ["pre", 200, 486, 250, "Preload", ["A write goes to a preload register.", "The timer copies it at the next update", "event, so no period is cut short."], [71], () => [xOf(m.pre.ccr), G.y + G.h + 4]],
+      ["psc", 8, 70, 160, "Prescaler", ["Divides the timer clock.", "÷1000 makes each count", "1 ms instead of 1 µs."], [73], [PSCB.x, PSCB.y + 20]],
+      ["cnt", 8, 196, 160, "Counter (CNT)", ["Counts 0 … ARR, then", "wraps to 0: one period.", "The wrap is the update", "event."], [73], [G.x, G.y + G.h / 2]],
+      ["cmp", 8, 330, 160, "Compare (CCR1)", ["Pin high while", "CNT < CCR1, so", "duty = CCR1 / (ARR + 1)."], [59, 73], () => [xOf(m.ccr), G.y + G.h + 4]],
+      ["pre", 200, 486, 250, "Preload", ["A write goes to a preload register.", "The timer copies it at the next update", "event, so no period is cut short."], [73], () => [xOf(m.pre.ccr), G.y + G.h + 4]],
       ["load", 640, 470, 200, "The load", ["LED and motor follow the", "average of the pin. A servo", "reads the pulse width."], [9, 14, 59], [LD.x, LD.y + 50]]]);
     s.append(
       co.hot(I.hotspot({ x: PSCB.x, y: PSCB.y, width: PSCB.w, height: PSCB.h }), "psc"),

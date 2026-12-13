@@ -1,4 +1,4 @@
-/* Bench lab 9: bring up the Nucleo-U5. Lesson 67's blink, ported from the Blue Pill (STM32F103,
+/* Bench lab 9: bring up the Nucleo-U5. Lesson 69's blink, ported from the Blue Pill (STM32F103,
  * Cortex-M3) to the NUCLEO-U545RE-Q (STM32U545, Cortex-M33).
  *
  * Board (UM3062): user LED LD2 on PA5, active high through a transistor (section 6.5); the
@@ -61,7 +61,7 @@ int main(void) {
     printf("BENCH9 OK: STM32 DEV_ID=0x%03lX REV_ID=0x%04lX, %lu Hz\n",
            (unsigned long)(id & 0xFFFU), (unsigned long)(id >> 16), (unsigned long)SystemCoreClock);
 
-    SysTick->LOAD = SystemCoreClock / 1000U - 1U;    /* 1 ms, polled as in lesson 67 */
+    SysTick->LOAD = SystemCoreClock / 1000U - 1U;    /* 1 ms, polled as in lesson 69 */
     SysTick->VAL = 0U;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
 

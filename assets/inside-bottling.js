@@ -9,7 +9,7 @@
  * any belt speed) or a fixed time delay (right only at the speed it was set for).
  * Modbus RTU: a master polls the line every second with function 03 (read holding registers), registers 0
  * and 1 = good and rejected counts; frames carry CRC-16/MODBUS (polynomial 0xA001, init 0xFFFF, low byte
- * first), checked against lesson 103's example: 01 03 00 00 00 02 → C4 0B.
+ * first), checked against lesson 105's example: 01 03 00 00 00 02 → C4 0B.
  * Illustrative numbers: 1 encoder count per mm, 240 mm from beams to solenoid, belt speeds, the 2.0 s delay
  * (240 mm at the normal 120 mm/s), the 60 ms solenoid pulse, bottle spacing and the share of underfilled ones.
  * Time is in seconds; 1 px = 1 mm.
@@ -98,7 +98,7 @@
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
-    I.section(s, { x: SX, x2: RX, y: 40, title: "FIRMWARE", lessons: [57, 70] });
+    I.section(s, { x: SX, x2: RX, y: 40, title: "FIRMWARE", lessons: [57, 72] });
     const L = mode => [
       "void beam_isr(void) {        // BOTTLE edge",
       "  if (gpio_get(LEVEL_PIN)) good++;",
@@ -111,20 +111,20 @@
       "  modbus_poll();",
       "}"];
     const codes = { enc: I.code(s, { x: SX, y: 64, w: 318, lh: 15, lines: L("enc") }), time: I.code(s, { x: SX, y: 64, w: 318, lh: 15, lines: L("time") }) };
-    I.section(s, { x: SX, x2: RX, y: 232, title: "RAM", lessons: [20, 71], sep: true });
+    I.section(s, { x: SX, x2: RX, y: 232, title: "RAM", lessons: [20, 73], sep: true });
     const ram = I.ram(s, SX, 256);
     I.section(s, { x: SX, x2: RX, y: 420, title: "UART LOG", lessons: [53], sep: true });
     const uart = I.uart(s, { x: SX, y: 442, n: 9, fmt: t => "[" + t.toFixed(2).padStart(6, " ") + "]", empty: "bottles on the way…" });
 
     // ---- callouts
     const co = I.callouts(s, [
-      ["belt", 14, 30, 170, "Belt motor and encoder", ["PWM sets the motor's speed.", "The encoder's pulses, counted", "by a timer, say how far it went."], [59, 71], [96, 402]],
+      ["belt", 14, 30, 170, "Belt motor and encoder", ["PWM sets the motor's speed.", "The encoder's pulses, counted", "by a timer, say how far it went."], [59, 73], [96, 402]],
       ["eye", 14, 140, 170, "Two light beams", ["Lower: a bottle is here.", "Upper: liquid is at the", "right height, or not."], [52], [EYE - 8, 306]],
       ["isr", 200, 22, 180, "Edge interrupt", ["A bottle cuts the lower beam:", "the ISR reads the upper one", "and queues bad bottles."], [57], [EYE + 12, 345]],
       ["sol", 200, 122, 180, "Reject solenoid", ["A MOSFET drives the coil for", "60 ms; a flyback diode takes", "the spike at turn-off."], [12, 14], [SOL - 15, 216]],
-      ["queue", 220, 410, 160, "Reject queue", ["Positions wait in a ring", "buffer until the encoder", "count reaches them."], [70, 20], [CHIP.x, 400]],
-      ["time", 220, 500, 160, "Tracking by time", ["A fixed 2 s wait is right", "only at normal speed.", "Change it: wrong bottle."], [71, 55], [SOL, 300]],
-      ["modbus", 490, 140, 140, "Modbus RTU", ["Each second the master", "reads 2 holding registers", "over RS-485. CRC at the end."], [103], [742, 149]]]);
+      ["queue", 220, 410, 160, "Reject queue", ["Positions wait in a ring", "buffer until the encoder", "count reaches them."], [72, 20], [CHIP.x, 400]],
+      ["time", 220, 500, 160, "Tracking by time", ["A fixed 2 s wait is right", "only at normal speed.", "Change it: wrong bottle."], [73, 55], [SOL, 300]],
+      ["modbus", 490, 140, 140, "Modbus RTU", ["Each second the master", "reads 2 holding registers", "over RS-485. CRC at the end."], [105], [742, 149]]]);
     s.append(co.hot(I.hotspot({ x: 40, y: 380, width: 80, height: 50 }), "belt"), co.hot(I.hotspot({ x: EYE - 10, y: 290, width: 24, height: 110 }), "eye"),
              co.hot(I.hotspot({ x: SOL - 18, y: 192, width: 36, height: 48 }), "sol"), co.hot(I.hotspot({ x: 470, y: 12, width: 330, height: 150 }), "modbus"),
              co.hot(I.hotspot({ x: CHIP.x, y: CHIP.y, width: CHIP.w, height: CHIP.h }), "queue"));

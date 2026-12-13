@@ -11,7 +11,7 @@ Lesson: [Lab 3: Environment monitor](https://jouhis.github.io/embedded-course/le
 3. Start the simulator with <kbd>F1</kbd> → *Wokwi: Start Simulator*, and work through the milestones, rebuilding after each one.
 4. The diagram has the sensor and the OLED on I2C0, two pull-up resistors and two pushbuttons. Click the buttons in the simulator, or use the keys <kbd>A</kbd> and <kbd>B</kbd> set in the diagram.
 
-If the screen stays blank, check the wiring and the address first: the OLED must answer at 0x3C on GP4 and GP5. The lesson 61 driver does not report a missing acknowledge, so a blank screen with no log line is the usual symptom.
+If the screen stays blank, check the wiring and the address first: the OLED must answer at 0x3C on GP4 and GP5. The lesson 62 driver does not report a missing acknowledge, so a blank screen with no log line is the usual symptom.
 
 ## Files you work on
 
@@ -29,14 +29,14 @@ The serial monitor prints `LAB3 OK`.
 <details>
 <summary>Hint 1: the sensor poll (M1)</summary>
 
-Lesson 63's driver waited for data-ready. This lab's `sensor_poll` checks once. Read STATUS, and if bit 0 is clear, return `SENSOR_IDLE`. If it is set, read TEMP_L and TEMP_H in one burst, and convert them the way lesson 63 did.
+Lesson 64's driver waited for data-ready. This lab's `sensor_poll` checks once. Read STATUS, and if bit 0 is clear, return `SENSOR_IDLE`. If it is set, read TEMP_L and TEMP_H in one burst, and convert them the way lesson 64 did.
 
 </details>
 
 <details>
 <summary>Hint 2: the display init and flush (M2)</summary>
 
-The OLED driver is the lesson 61 code, copied into this folder as `ssd1306.c` and `font.c`. Your `display_init` calls `ssd1306_init` with the I2C0 bus, and your `display_flush` calls `ssd1306_flush`. Both are one line. Check the lesson 61 explanation of the control bytes if the screen does not change.
+The OLED driver is the lesson 62 code, copied into this folder as `ssd1306.c` and `font.c`. Your `display_init` calls `ssd1306_init` with the I2C0 bus, and your `display_flush` calls `ssd1306_flush`. Both are one line. Check the lesson 62 explanation of the control bytes if the screen does not change.
 
 </details>
 

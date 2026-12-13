@@ -1,4 +1,4 @@
-/* sensor.h: the MYS-1 environment sensor (the "mystery" custom chip from lesson 63), read
+/* sensor.h: the MYS-1 environment sensor (the "mystery" custom chip from lesson 64), read
  * through hal.h. The sensor is polled without waiting: sensor_poll() looks at the data-ready
  * flag once and returns at once, so the main loop never waits for a sample. */
 #ifndef SENSOR_H

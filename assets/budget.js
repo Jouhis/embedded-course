@@ -1,11 +1,11 @@
 /* Budget calculators. Load after course.js.
  *
- *   <div class="widget powerbudget"></div>   duty-cycled average current and battery life (lesson 75)
- *   <div class="widget dmaring"></div>       a UART into a circular DMA buffer with HT and TC interrupts (lesson 74)
+ *   <div class="widget powerbudget"></div>   duty-cycled average current and battery life (lesson 77)
+ *   <div class="widget dmaring"></div>       a UART into a circular DMA buffer with HT and TC interrupts (lesson 76)
  *
- * Lesson 75: awake 50 ms of 1000 ms at 10 mA, asleep at 0.005 mA, 2000 mAh:
+ * Lesson 77: awake 50 ms of 1000 ms at 10 mA, asleep at 0.005 mA, 2000 mAh:
  *   I_avg = 0.05 × 10 + 0.95 × 0.005 = 0.50475 mA, life 3962.4 h = 165.1 days.
- * Lesson 74: 115200 baud, 10 bits a byte: 86.8 µs a byte; a 256-byte buffer has 128-byte halves,
+ * Lesson 76: 115200 baud, 10 bits a byte: 86.8 µs a byte; a 256-byte buffer has 128-byte halves,
  *   11.11 ms each. A half-transfer handler must finish its half before the DMA comes back to it.
  */
 (function () {
@@ -68,7 +68,7 @@
     const num = (k, label, min, max, step) => { const i = E("input", { type: "number", min, max, step, value: st[k], "aria-label": label }); i.addEventListener("change", () => { let v = +i.value; if (!Number.isFinite(v)) v = min; st[k] = Math.min(max, Math.max(min, v)); i.value = st[k]; render(); }); return E("label", {}, [label, i]); };
     box.append(E("div", { class: "dr-row" }, [sel("baud", "baud", [9600, 19200, 57600, 115200, 460800, 921600]), sel("n", "buffer (bytes)", [16, 32, 64, 128, 256, 512, 1024]), num("lat", "delay before the handler starts (ms)", 0, 100, 0.1), num("proc", "handler time per half (ms)", 0, 200, 0.5)]));
     const svgBox = E("div"), res = E("div", { class: "dr-res" }), cmp = E("div");
-    box.append(svgBox, res, E("h4", { text: "Against one interrupt per byte (lesson 70)", style: "margin:.8rem 0 .2rem;font-size:.9rem" }), E("div", { class: "dr-row" }, [num("isr", "cost of one interrupt, entry to exit (µs)", 0.5, 50, 0.5)]), cmp);
+    box.append(svgBox, res, E("h4", { text: "Against one interrupt per byte (lesson 72)", style: "margin:.8rem 0 .2rem;font-size:.9rem" }), E("div", { class: "dr-row" }, [num("isr", "cost of one interrupt, entry to exit (µs)", 0.5, 50, 0.5)]), cmp);
     function render() {
       const tb = 10 / st.baud * 1000, half = st.n / 2 * tb; // ms
       const ev = []; let cpu = 0, over = null;

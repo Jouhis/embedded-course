@@ -1,6 +1,6 @@
 /* sensor_ntc.c: Lab 3's sensor interface (sensor.h), implemented with an NTC thermistor.
  *
- * The MYS-1 of lesson 63 and Lab 3 is a custom Wokwi chip: it exists only in the simulator.
+ * The MYS-1 of lesson 64 and Lab 3 is a custom Wokwi chip: it exists only in the simulator.
  * On the bench the same interface is served by a 10 kohm NTC thermistor in a divider on ADC0
  * (GP26): 10 kohm from 3V3 to GP26, the NTC from GP26 to GND (the wiring of Wokwi's
  * wokwi-ntc-temperature-sensor, so lesson 58's conversion applies).

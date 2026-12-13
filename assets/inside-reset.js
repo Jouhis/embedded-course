@@ -177,7 +177,7 @@
     const co = I.callouts(s, [
       ["vec", 8, 52, 158, "Vector table", ["Word 0 becomes SP,", "word 1 the address of", "the first code to run."], [42, 34], [FL.x, fr[0x08000000].y]],
       ["thumb", 8, 150, 158, "Bit 0 set", ["0x080002F1 is Reset_", "Handler at ...2F0 with", "bit 0 set: Thumb code.", "The PC gets ...2F0."], [42], [FL.x, fr[0x08000004].y]],
-      ["sidata", 8, 290, 158, "_sidata", ["Where .data's starting", "values are stored. The", "linker script defines it."], [41, 68], [FL.x, fr[SIDATA].y]],
+      ["sidata", 8, 290, 158, "_sidata", ["Where .data's starting", "values are stored. The", "linker script defines it."], [41, 70], [FL.x, fr[SIDATA].y]],
       ["sysinit", 8, 560, 205, "SystemInit first", ["It runs before the copy, so", ".data is not there yet. In this", "ST file it leaves the clock at", "HSI 8 MHz (lesson 40)."], [42, 40], [CPU.x, 348]],
       ["copy", 222, 560, 205, "Copy .data", ["r3 steps 0, 4, 8: each pass reads", "_sidata + r3 into r4 and writes", "it to _sdata + r3, until", "_sdata + r3 reaches _edata."], [42, 41], [RM.x, rr[0x20000004].y]],
       ["zero", 436, 560, 205, "Zero .bss", ["r2 walks _sbss to _ebss, 8 words,", "writing r3 = 0 each time, so", "globals with no initial value", "start at 0 as C requires."], [42, 46], [RM.x, rr[0x20000018].y]],

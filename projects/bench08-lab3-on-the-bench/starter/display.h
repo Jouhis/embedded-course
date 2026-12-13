@@ -1,4 +1,4 @@
-/* display.h: the OLED interface for Lab 3. A thin wrapper over the lesson 61 driver.
+/* display.h: the OLED interface for Lab 3. A thin wrapper over the lesson 62 driver.
  *
  * Drawing happens in RAM: display_clear() and display_text() change the
  * framebuffer only. display_flush() sends the whole framebuffer over I2C. */

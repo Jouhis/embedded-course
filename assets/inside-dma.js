@@ -7,13 +7,13 @@
  *     sample arrives before the ISR has read DR, the old value is overwritten (an overrun, lost_isr).
  *   DMA: the DMA controller moves each sample over the bus into a 16-cell ring buffer. It raises a half-transfer
  *     (HT) interrupt when half A is full and a transfer-complete (TC) interrupt when half B is full, then starts
- *     again at A (lesson 74; lesson 65 for the peripheral side). The CPU processes one half in the main loop while
+ *     again at A (lesson 76; lesson 67 for the peripheral side). The CPU processes one half in the main loop while
  *     the DMA fills the other. If the CPU is still on a half when the DMA comes back to it, the DMA overwrites
  *     data nobody has read yet (lost_dma).
  * Illustrative: the sample rates (kS/s, which is samples per simulated ms), the ISR cost (0.07 ms), the HT/TC
  *   interrupt cost (0.01 ms), the cost of processing one sample at light, normal and heavy work, and the 3 ms
  *   period of the input sine. Time is in simulated ms. None of these are measured values from a real part.
- * The DMA box shows the channel registers lesson 74 names: CPAR (the peripheral address), CMAR (the buffer),
+ * The DMA box shows the channel registers lesson 76 names: CPAR (the peripheral address), CMAR (the buffer),
  *   CNDTR (items left, counting down and reloaded in circular mode), CCR's CIRC, MINC, HTIE and TCIE bits, and
  *   the HTIF and TCIF flags, which the interrupt handler clears.
  * Speed: 1/5000× to 1/170× of real time; the analyzer's window follows it.
@@ -125,11 +125,11 @@
     // ---- callouts (free space above the scene and in the strip under the RAM)
     const co = I.callouts(s, [
       ["adc", 20, 10, 200, "Data register", ["The ADC writes each sample to DR", "and raises DATA_READY."], [58], [140, 121]],
-      ["dma", 240, 10, 190, "DMA controller", ["Copies each DR value into RAM,", "then raises HT and TC."], [65, 74], [400, 121]],
+      ["dma", 240, 10, 190, "DMA controller", ["Copies each DR value into RAM,", "then raises HT and TC."], [67, 76], [400, 121]],
       ["irq", 450, 10, 250, "Interrupt", ["CPU mode: one ISR per sample", "copies DR to RAM. If the next", "sample comes first: overrun."], [57, 34], [560, 100]],
       ["bus", 20, 528, 200, "Shared bus", ["DMA and CPU share the bus.", "Each transfer takes a turn."], [37], [150, 340]],
-      ["ring", 240, 528, 250, "Ring buffer", ["Sixteen cells: DMA fills half A,", "then half B, then wraps to A."], [74], [400, 508]],
-      ["over", 500, 528, 240, "Overwrite", ["Half A is ready and the CPU reads", "it while DMA fills B. If the CPU", "is slower than a half, DMA starts", "A again before it was read."], [74], [600, 508]]]);
+      ["ring", 240, 528, 250, "Ring buffer", ["Sixteen cells: DMA fills half A,", "then half B, then wraps to A."], [76], [400, 508]],
+      ["over", 500, 528, 240, "Overwrite", ["Half A is ready and the CPU reads", "it while DMA fills B. If the CPU", "is slower than a half, DMA starts", "A again before it was read."], [76], [600, 508]]]);
     s.append(
       co.hot(I.hotspot({ x: 60, y: 120, width: 160, height: 110 }), "adc"),
       co.hot(I.hotspot({ x: 330, y: 120, width: 140, height: 110 }), "dma"),

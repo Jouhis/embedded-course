@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Timers: PWM, input capture, encoder mode · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0073">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Timers</h1>
+  <p class="subtitle">Hardware counters for PWM, input capture and encoders</p>
+
+  <div class="goal">
+    By the end of this lesson you can compute a timer's prescaler and reload value for a target frequency, configure PWM output and input capture on the Blue Pill's TIM2 to TIM4 through CMSIS registers, and read a rotary encoder in encoder mode.
+  </div>
+
+  <h2>Counting in hardware beside the CPU</h2>
+  <p>
+    Lesson 40 set up the clock tree from which this lesson's timer runs, lesson 47 showed how a C struct can be laid over a block of registers, which is how <code>TIM2-&gt;ARR</code> and the other timer names work, and lesson 72 used the USART and the EXTI interrupt. This lesson adds the last common peripheral block met on the way to real hardware, the timer.
+  </p>
+  <p>
+    A timer solves three recurring problems: a motor driver or a heater needs a square wave with an adjustable on-time, which is PWM, a servo needs a pulse of an exact width, which means measuring time, and a rotary knob needs its rotation counted without a missed step, which is an encoder. A delay loop does none of these reliably, because the CPU is busy during every instruction it runs, whereas the timer counts in hardware and leaves the CPU free between events.
+  </p>
+
+  <h2>The timer counter and the update event</h2>
+  <p>
+    A <a href="../reference/glossary.html#counter">counter</a> is a register whose next value is its current value plus one on each tick of a clock, and a <a href="../reference/glossary.html#timer-hardware">timer</a> is a counter plus logic that does something useful with its value, driving a pin, recording the time of an edge on a pin or raising an interrupt when the count reaches a limit.
+  </p>
+  <p>
+    The count lives in a register, <code>CNT</code>, in the peripheral's address block, which the CPU reads with an ordinary load while the hardware increments it on its own clock without the CPU taking part. A timer therefore times events more precisely than a loop can, because the loop's speed depends on what the CPU is doing and the counter's only on its clock.
+  </p>
+  <p>
+    The counter counts from zero up to a limit held in the auto-reload register <code>ARR</code>, then wraps back to zero and raises an <em>update event</em>, the hardware's signal that the period has ended. The clock driving the counter is not the raw system clock either, because it first passes a <a href="../reference/glossary.html#prescaler-psc">prescaler</a>, <code>PSC</code>, a divider the hardware applies before counting.
+  </p>
+
+  <h2>Prescaler, reload and the plus-one rule</h2>
+  <p>
+    The counter ticks at f<sub>clk</sub> ÷ (PSC + 1) and a period lasts ARR + 1 ticks, because the counter goes from zero up to <code>ARR</code> inclusive, so the update rate is
+  </p>
+  <p class="eq"><span>f = f<sub>clk</sub> ÷ ((PSC + 1) × (ARR + 1))</span><span class="eq-n">(1)</span></p>
+  <p>
+    where f<sub>clk</sub> is the timer's input clock. The two <code>+ 1</code> terms are the most common source of off-by-one errors in this lesson, and both have the same cause, a register that stores a count minus one.
+  </p>
+  <p>
+    A prescaler of 0 makes the counter tick at the full clock and a prescaler of 7 once every eight clock cycles, because the register stores the divider minus one, so writing 7 gives a divide-by-8. The reload follows the same convention: <code>ARR = 999</code> does not mean counting to 999 and stopping, but counting 0, 1, 2 and so on up to 999, which is 1 000 values, before wrapping, so the period is 1 000 ticks, a pattern that every timer shares, including the SysTick timer of lesson 75.
+  </p>
+  <p>
+    In these projects the Blue Pill runs from the 8 MHz HSI oscillator (lesson 40) without the PLL, so with <code>PSC = 7</code> the counter ticks at 8 MHz ÷ 8 = 1 MHz, one count per microsecond, and every number in this lesson is a count of microseconds, which keeps the arithmetic easy to check on paper.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 580 230" role="img" aria-label="A counter counts from 0 to ARR. Output compare toggles at CCR, and an update event at ARR." style="max-width:754px">
+      <defs><marker id="ah49" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor" stroke="none"/></marker></defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M60 20 V150 H520"/>
+        <path d="M60 30 H520" stroke-dasharray="4 4"/>
+        <path d="M60 90 H520" stroke-dasharray="4 4"/>
+        <path d="M60 150 L175 30 V150 L290 30 V150 L405 30 V150 L520 30"/>
+        <path d="M60 180 H117.5 V200 H175 V180 H232.5 V200 H290 V180 H347.5 V200 H405 V180 H462.5 V200 H520"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace">
+        <text x="50" y="34" text-anchor="end" font-size="12">ARR</text>
+        <text x="50" y="94" text-anchor="end" font-size="12">CCR</text>
+        <text x="66" y="16" text-anchor="start" font-size="12">CNT</text>
+        <text x="44" y="154" text-anchor="end" font-size="12">0</text>
+        <text x="530" y="184" text-anchor="start" font-size="12">output</text>
+        <text x="520" y="222" text-anchor="end" font-size="12">time</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. In PWM mode 1 the output is high while CNT is below CCR, and low after that. The period is set by ARR, and the high time by CCR.</figcaption>
+  </figure>
+
+  <h2>Output compare and PWM</h2>
+  <p>
+    The timer can also drive a pin. Each channel has a <em>capture/compare register</em>, <code>CCRx</code>, which the hardware compares with <code>CNT</code> continuously, changing the channel's output pin when the two are equal or the count crosses the value, a mode called <em>output compare</em>, in which the <code>OCxM</code> bits of <code>CCMRx</code> decide exactly how the pin reacts.
+  </p>
+  <p>
+    The most useful output compare mode is <a href="../reference/glossary.html#pwm-pulse-width-modulation">PWM</a>, a square wave whose high time is a chosen fraction of each period. In PWM mode 1 the pin is active while <code>CNT &lt; CCR</code>, so the high time is <code>CCR</code> ticks, the period ARR + 1 ticks and the <a href="../reference/glossary.html#duty-cycle">duty cycle</a>
+  </p>
+  <p class="eq"><span>D = CCR ÷ (ARR + 1)</span><span class="eq-n">(2)</span></p>
+  <p>
+    where CCR is the channel's compare value, so for the LED in this lesson <code>ARR = 999</code> and <code>CCR = 250</code> give a 1 kHz signal at 25 % duty
+    (<a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21, section 15.3.9, PWM mode</a>).
+  </p>
+  <p>
+    The bit pattern for PWM mode 1 is <code>OC1M = 110</code> in binary (RM0008 Rev 21, section 15.4.7). The CMSIS header names the two set bits <code>TIM_CCMR1_OC1M_1</code> and <code>TIM_CCMR1_OC1M_2</code>, and the HAL names the whole mode <code>TIM_OCMODE_PWM1</code>, the two bits together (<code>stm32f1xx_hal_tim.h</code>), so writing the pattern with both names in one expression reads more clearly than a raw hex number.
+  </p>
+  <p>
+    A hobby servo expects a frame of about 20 ms containing a pulse of about 1 to 2 ms that sets its position, the centre lying near 1.5 ms. This is the usual convention for hobby servos rather than a figure from this course's sources, so the servo's datasheet should be checked before relying on the end points. With <code>PSC = 7</code> and <code>ARR = 19999</code> the frame is 20 000 µs, so the frequency is 50 Hz, and <code>CCR = 1500</code> gives a high time of 1.5 ms.
+  </p>
+
+  <div class="warning">Setting the preload bit (OC1PE) and the auto-reload preload bit (ARPE) makes a new ARR or CCR take effect at the next update event. Without them, a write during a period can give one short or long cycle. Always set the preload bits before you start the counter (RM0008 Rev 21, sections 15.3.1, 15.3.9 and 15.4.7).</div>
+
+  <h2>Input capture of edge times</h2>
+  <p>
+    A timer can also work the other way round, an <a href="../reference/glossary.html#input-capture">input capture</a> channel watching a pin and copying the current value of <code>CNT</code> into its <code>CCRx</code> register when an edge arrives. The copy happens in hardware at the moment of the edge, so the value is accurate even while the CPU is busy elsewhere, and the CPU reads it later.
+  </p>
+
+  <div class="example">
+    <p>A bicycle computer measures speed this way. A magnet on the wheel passes a sensor once per turn, and the timer captures the count at each pulse. The difference between two captures is the time for one turn, and the wheel's circumference divided by that time is the speed. The CPU only reads two numbers; the timer did the timing in hardware.</p>
+  </div>
+  <p>
+    One capture gives the time of one edge, while two captures, one on the rising edge and one on the falling edge, give the width of the pulse between them through a subtraction done in the counter's width. With a 16-bit counter, <code>(uint16_t)(fall - rise)</code> is correct even if the counter wrapped between the edges, because the unsigned 16-bit result is taken modulo 65 536, the rule for unsigned types explained in lesson 45.
+  </p>
+  <p>
+    Channels 3 and 4 of a timer can both capture the same input, one on the rising and one on the falling edge, and the solution does this on TIM3, CH3 taking the rising edge and CH4 the falling edge of the signal on PB0. The same timer's CH1 already drives the servo output, so using CH1 for the input would conflict with it.
+  </p>
+
+  <h2>Encoder mode for quadrature signals</h2>
+  <p>
+    A <a href="../reference/glossary.html#encoder-mode">quadrature encoder</a> has two outputs, A and B, 90 degrees out of phase, so when the shaft turns one way A changes before B, and when it turns the other way B changes before A. The order of the edges therefore gives the direction and their number the distance.
+  </p>
+
+  <div class="analogy">
+    <p>A quadrature encoder resembles two people clapping the same rhythm, one a quarter beat behind the other: if A claps first the shaft turns one way, if B claps first it turns the other, and counting the claps gives the distance. Real clappers can drift apart, however, whereas the encoder's two signals are fixed by the disc's geometry, so a change in their order always means a change in direction rather than a timing error.</p>
+  </div>
+  <p>
+    Encoder mode makes the counter do this work itself, the slave mode select bits <code>SMS</code> in <code>SMCR</code> setting the mode. The HAL names the value <code>TIM_ENCODERMODE_TI12</code>, which is <code>SMS = 011</code> (RM0008 Rev 21, section 15.3.12), and its comment calls it "quadrature encoder mode 3, x4 mode, counts up/down on both TI1FP1 and TI2FP2 edges" (<code>stm32f1xx_hal_tim.h</code>), so mode 3 counts every edge of both signals, four counts per full cycle, and the CPU reads only <code>CNT</code> without watching the pins.
+  </p>
+  <p>
+    The Wokwi <code>wokwi-ky-040</code> part has pins CLK (A), DT (B), SW (push button) and the supply pins VCC and GND, and its docs say that the module has 20 steps per revolution, each producing a LOW signal on both DT and CLK, CLK going low first for clockwise rotation and DT first for counter-clockwise, so the first pin to fall sets the direction (<a href="https://docs.wokwi.com/parts/wokwi-ky-040" target="_blank" rel="noopener">Wokwi part: KY-040 rotary encoder</a>).
+  </p>
+  <p>
+    If each of the 20 steps gives one full cycle, mode 3 counts four per step, 80 counts per revolution, but since the solution does not print a full revolution, the count should be checked with the encoder in use before relying on that figure.
+  </p>
+
+  <h2>Timer channels and their pins</h2>
+  <p>
+    Each timer channel has a fixed pin in the default mapping, the only mapping this lesson uses: TIM2 CH1 on PA0, TIM3 CH1 on PA6, TIM3 CH3 on PB0 and TIM4 CH1 and CH2 on PB6 and PB7. Remapping through the alternate-function block (AFIO) would move them, and the course does not remap
+    (<a href="https://www.st.com/resource/en/datasheet/stm32f103c8.pdf" target="_blank" rel="noopener">STM32F103x8/xB datasheet, "Pinouts and pin description" table, alternate-function column</a>).
+  </p>
+  <p>
+    <em>Verification note:</em> the pin table above is taken from the course's source list, and the datasheet itself could not be opened when this lesson was revised. Check each pin in the table against your copy of the datasheet before you wire a real board.
+  </p>
+  <div class="note">Wokwi simulates TIM1 to TIM4 on the Blue Pill, but only partly. PWM output works. Input capture and encoder mode do not: in the simulator CCR3 and CCR4 stay 0, and TIM4 counts up on its own whatever SMCR says, so the <code>ENC count</code> value is meaningless there. The register setup in the solution is the reference for a real board; test the capture and the encoder on hardware when you can.</div>
+
+  <h2>Worked example: a 1 kHz LED at 25 % duty</h2>
+  <p>
+    The target is a 1 kHz PWM at 25 % duty from an 8 MHz clock, and the steps below are the arithmetic the solution uses, written out so that it can be repeated for any target. Before starting, predict the reload value for a 1 µs tick.
+  </p>
+  <ol class="steps">
+    <li><strong>Choose the prescaler.</strong> A convenient tick comes from <code>PSC = 7</code>, giving 8 000 000 ÷ 8 = 1 000 000 Hz, one tick per microsecond.</li>
+    <li><strong>Find the period in ticks.</strong> A 1 kHz frequency has a 1 ms period, which is 1 000 ticks of 1 µs.</li>
+    <li><strong>Set the reload.</strong> The period is ARR + 1 ticks, so <code>ARR = 1 000 − 1 = 999</code>, and equation (1) confirms 1 000 000 ÷ (999 + 1) = 1 000 Hz.</li>
+    <li><strong>Set the duty.</strong> 25 % of 1 000 ticks is 250 ticks, so <code>CCR1 = 250</code>, and equation (2) gives 250 ÷ 1 000 = 25 %.</li>
+  </ol>
+  <p>
+    The steps show why the plus-one rule matters, because <code>ARR = 1000</code> would make the period 1 001 ticks and the frequency 999.0 Hz, an error a scope would show and the LED would not, and the duty would drift as well, since 250 of 1 001 is not exactly 25 %.
+  </p>
+
+  <p>
+    The configurator below confirms this worked example. Then load the plus-one bug and compare the frequencies, and type a target frequency and duty to find the register values.
+  </p>
+  <div class="widget pwmcalc" data-chip="stm32"></div>
+
+  <h2>Worked example: a servo pulse measured by capture</h2>
+  <p>
+    The servo signal is generated on TIM3 CH1 and fed back into TIM3 CH3 and CH4 through a wire from PA6 to PB0, with the same arithmetic over a longer period. Before reading the steps, predict what the two capture registers hold for a 1.5 ms pulse whose rising edge lands at count 1 000.
+  </p>
+  <ol class="steps">
+    <li><strong>Keep the tick.</strong> The clock and prescaler are as before, 1 MHz or one tick per microsecond.</li>
+    <li><strong>Set the frame.</strong> A 20 ms frame is 20 000 ticks, so <code>ARR = 19 999</code>, and the frequency is 1 000 000 ÷ 20 000 = 50 Hz.</li>
+    <li><strong>Set the pulse.</strong> The pulse is 1 500 ticks, so <code>CCR1 = 1500</code> and the high time is 1.5 ms.</li>
+    <li><strong>Capture the edges.</strong> If the rising edge is captured at <code>CCR3 = 1000</code>, the falling edge comes 1 500 ticks later, at <code>CCR4 = 2500</code>.</li>
+    <li><strong>Subtract.</strong> The width is 2 500 − 1 000 = 1 500 µs, which matches the output, so the wiring and the registers are both right.</li>
+  </ol>
+  <p>
+    If the counter wraps during the pulse, for example with the rising edge captured at 65 000 and the falling edge at 500 after the 16-bit counter passed 65 535 and restarted at zero, the plain subtraction <code>500 − 65 000</code> is negative, while the unsigned 16-bit form <code>(uint16_t)(500 − 65 000)</code> gives 1 036, the correct width of 500 + (65 536 − 65 000). The wrap cancels out as long as the pulse is shorter than the counter's full range.
+  </p>
+
+  <h2>The timer setup code line by line</h2>
+  <p>
+    The solution is in <code>projects/0073-timers/solution/main.c</code>, and its three functions set up the three uses of the timer. Each starts by setting pin modes, the port's configuration registers being <code>CRL</code> (pins 0 to 7) and <code>CRH</code> (pins 8 to 15), with a 4-bit field per pin made of a 2-bit CNF and a 2-bit MODE. The helper <code>gpio_set_pin()</code> picks the right register, clears the field with a mask and writes the new value, <code>0xB</code> meaning CNF=10 and MODE=11, an alternate-function push-pull output at 50 MHz, since the timer drives the pin and the pin must therefore be in alternate-function mode rather than plain output mode.
+  </p>
+  <pre><code class="language-c">/* PA0 is TIM2 CH1: the LED output. */
+RCC-&gt;APB1ENR |= RCC_APB1ENR_TIM2EN;
+gpio_set_pin(GPIOA, 0U, CFG_AF_PUSHPULL_50);
+
+TIM2-&gt;PSC = TIM_PSC;            /* divide 8 MHz by 8: 1 MHz tick */
+TIM2-&gt;ARR = LED_PWM_ARR;       /* period = 1000 ticks: 1 kHz */
+TIM2-&gt;CCMR1 = TIM_CCMR1_OC1M_1 | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1PE;
+TIM2-&gt;CCR1  = LED_DUTY_CCR;    /* high for 250 of 1000 ticks */
+TIM2-&gt;CCER  = TIM_CCER_CC1E;   /* turn the channel 1 output on */
+TIM2-&gt;CR1   = TIM_CR1_ARPE;    /* preload ARR at each update */
+TIM2-&gt;EGR   = TIM_EGR_UG;      /* load PSC and ARR now */
+TIM2-&gt;CR1  |= TIM_CR1_CEN;     /* start the counter */</code></pre>
+  <p>
+    The first line turns on the clock to TIM2 in the RCC, because a peripheral without a clock ignores its register writes, and the second makes PA0 an alternate-function output so that the timer drives it. <code>PSC</code> and <code>ARR</code> set the 1 kHz period, <code>CCMR1</code> sets channel 1 to PWM mode 1 with the preload bit, <code>CCR1</code> sets the high time and <code>CCER</code> turns the channel's output on. <code>ARPE</code> in <code>CR1</code> preloads the period register, so a later change takes effect at the next update event, and <code>UG</code> in <code>EGR</code> forces an update now, copying the prescaler and reload into the active registers (RM0008 Rev 21, sections 15.3.1 and 15.4.6), without which the first period would use the reset values. The last line sets the counter enable bit and starts the timer.
+  </p>
+  <pre><code class="language-c">/* Input capture on TIM3: CH3 at the rising edge, CH4 at the falling edge of TI3. */
+TIM3-&gt;CCMR2 = TIM_CCMR2_CC3S_0 | TIM_CCMR2_CC4S_1;
+TIM3-&gt;CCER  = TIM_CCER_CC1E | TIM_CCER_CC3E | TIM_CCER_CC4E | TIM_CCER_CC4P;
+
+static uint32_t capture_pulse_us(void) {
+    uint16_t rise = (uint16_t)TIM3-&gt;CCR3;
+    uint16_t fall = (uint16_t)TIM3-&gt;CCR4;
+    return (uint16_t)(fall - rise);   /* wrap-safe, see worked example 2 */
+}</code></pre>
+  <p>
+    <code>CC3S_0</code> sets the channel 3 input to TI3, the direct input, so CH3 captures the edge on PB0, while <code>CC4S_1</code> sets the channel 4 input to TI3 from the other side, the value <code>10</code> in the field selecting the signal of the other channel in the pair, so both channels see the same pin. <code>CC4P</code> in <code>CCER</code> makes channel 4 capture on the falling edge, so <code>CCR4</code> holds the fall time and <code>CCR3</code> the rise time (RM0008 Rev 21, sections 15.4.8 and 15.4.9), and the function reads both as 16-bit numbers and subtracts them as 16-bit unsigned values, as in the worked example.
+  </p>
+  <pre><code class="language-c">/* Encoder mode on TIM4: CH1 is CLK on PB6, CH2 is DT on PB7. */
+TIM4-&gt;CCMR1 = TIM_CCMR1_CC1S_0 | TIM_CCMR1_CC2S_0;
+TIM4-&gt;SMCR  = TIM_SMCR_SMS_0 | TIM_SMCR_SMS_1;   /* SMS = 011: encoder mode 3 */
+TIM4-&gt;ARR   = 0xFFFFU;                         /* full 16-bit range */
+TIM4-&gt;CR1   = TIM_CR1_CEN;
+
+static int32_t encoder_count(void) {
+    return (int16_t)TIM4-&gt;CNT;     /* signed, so a backward turn reads -1 */
+}</code></pre>
+  <p>
+    <code>CC1S_0</code> and <code>CC2S_0</code> map channels 1 and 2 to their own input pins, TI1 and TI2 (RM0008 Rev 21, section 15.4.7), and the <code>SMS</code> field is set to three, <code>SMS_0</code> and <code>SMS_1</code> together, selecting encoder mode 3 as the HAL comment describes. The reload spans the full 16 bits, so the count wraps at 65 536 rather than at a small number that would clip a long run, and the read function casts the 16-bit <code>CNT</code> to <code>int16_t</code>, so that a backward turn, which takes the unsigned count from 0 to 65 535, reads as −1, as a person expects.
+  </p>
+
+  <h2>Try it in Wokwi</h2>
+  <ol class="steps">
+    <li>Open <code>projects/0073-timers/starter</code> in VS Code, build with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> and start the simulator with <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>.</li>
+    <li>Fill in the three <code>TODO(learner)</code> blocks, setting TIM2 to 1 kHz PWM, TIM3 to the 50 Hz servo signal with input capture on TI3 and TIM4 to encoder mode 3, taking the numbers from the two worked examples.</li>
+    <li>The program works when the serial monitor prints <code>POLL pulse_us=1500 SERVO OK</code> and the LED is dimmed to about a quarter of its full brightness. <code>POLL</code> measures the servo pulse a second way, polling PB0 and reading TIM3's counter at each edge, which works in the simulator, while on a real board the next line, repeated every 500 ms, reads <code>CAPTURE pulse_us=1500 ENC count=0</code>.</li>
+  </ol>
+  <div class="note">In the simulator the <code>CAPTURE</code> line prints <code>pulse_us=0</code> even for the solution, because Wokwi does not simulate input capture (see the note above). The <code>POLL</code> line is the one the simulator can check.</div>
+  <details>
+    <summary>Hint for the LED timer</summary>
+    <p>With <code>PSC = 7</code>, choose <code>ARR</code> so that <code>1 MHz ÷ (ARR + 1) = 1000 Hz</code>, then select PWM mode 1 in <code>OC1M</code>, <code>110</code> in binary, and set the preload bit.</p>
+  </details>
+  <details>
+    <summary>Hint for the capture</summary>
+    <p>Channel 3 captures the rising edge and channel 4 the falling edge of the same input, <code>CCMR2</code> choosing the input of each channel and <code>CCER</code> the edge, with channel 4 using the falling-edge polarity bit <code>CC4P</code>.</p>
+  </details>
+  <p>The reference solution is in <code>projects/0073-timers/solution</code>, with the wire from PA6 to PB0 and the encoder on PB6 and PB7, so try first and compare afterwards.</p>
+
+  <div class="win">You turned one kind of counter into a 1 kHz PWM output, a 50 Hz servo signal, a microsecond pulse measurement and a rotary encoder, computing every frequency from the prescaler and the reload value.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>The plus-one rule forgotten</h3>
+  <p>
+    The frequency comes out close to the target but not equal to it, a scope showing a 1 001 µs period for a 1 kHz target or the servo jittering because its frame is 20.001 ms, because the reload was written as the tick count rather than the count minus one. Compute <code>ARR = (f_clk ÷ ((PSC + 1) × f)) − 1</code>, and check the answer by recomputing the frequency with equation (1).
+  </p>
+  <h3>No update event after changing PSC or ARR</h3>
+  <p>
+    The first cycle is too long or too short and the timing is correct afterwards, because the written value sits in the preload buffer and the first period still uses the old one. Write <code>UG</code> to <code>EGR</code> right after the timer setup and before <code>CEN</code>, as the solution does.
+  </p>
+  <h3>The capture on the wrong channel</h3>
+  <p>
+    A capture register stays at zero, or the reading does not change when the pulse changes, because a pin driven by an output channel cannot also be read as an input on the same channel, and in this lesson TIM3 CH1 is the servo output, so the capture must use CH3 and CH4. Check the channel and the pin in the datasheet table, and confirm that the output channel is not the one being read.
+  </p>
+  <h3>Captures subtracted in the wrong type</h3>
+  <p>
+    The pulse width reads around −64 500 µs, or a huge positive number once the sign is lost, because <code>int32_t width = fall − rise</code> with 16-bit values goes negative across a wrap. Use the 16-bit unsigned form of <code>capture_pulse_us()</code>.
+  </p>
+  <h3>The encoder count read as unsigned</h3>
+  <p>
+    The count jumps to about 65 000 when the knob turns the other way, because a backward turn takes <code>CNT</code> from 0 to 65 535 and a plain read shows that large number. Read it through the signed cast <code>(int16_t)TIM4-&gt;CNT</code>, which turns the same bit pattern into −1.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Timers in products and code review</h2></summary>
+  <p>
+    In a product the timer is often the first peripheral a team configures after the clock. PWM sets the brightness of an LED and, through a driver, the speed of a motor, and it is the usual way a microcontroller controls the average power of a heater, while input capture measures the period of a sensor pulse, such as a radio-control receiver or a tachometer, and encoder mode reads a rotary control, such as a knob, a jog wheel or a motor shaft. Each use depends on the arithmetic of this lesson.
+  </p>
+  <p>
+    A senior engineer reviewing timer code expects the prescaler and reload as named constants with a comment on the resulting frequency, so that a clock change stays visible, a stated reason after every write to a preloaded register, usually the update event, and counter reads made in the counter's width, with the code saying so.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A timer is a counter that the hardware advances, so the CPU sets the registers once and reads the result later.</li>
+    <li>The counter ticks at f<sub>clk</sub> ÷ (PSC + 1) and a period lasts ARR + 1 ticks, both terms carrying a plus one.</li>
+    <li>PWM mode 1 (<code>OC1M = 110</code>) is high while <code>CNT &lt; CCR</code>, giving a duty of CCR ÷ (ARR + 1).</li>
+    <li>Input capture copies <code>CNT</code> into a <code>CCRx</code> register at an edge, and the difference of two captures, computed in the counter's unsigned width, is the pulse width.</li>
+    <li>Encoder mode 3 (<code>SMS = 011</code>) counts every edge of both channels, so the CPU reads only <code>CNT</code>.</li>
+    <li>An update event (<code>EGR UG</code>) after changes to the preloaded registers makes the first period use the new values.</li>
+    <li>In Wokwi, PWM and the polled pulse measurement work while input capture and encoder mode are not simulated, so those are checked against the arithmetic here and tested on a real board.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "A colleague's LED timer uses PSC = 7 and ARR = 1000 on the 8 MHz clock, and says the LED blinks at 1 kHz. What frequency does the output really have, in Hz?",
+        "answer": 999, "tolerance": 0.001, "unit": "Hz",
+        "wrong": [
+          { "answer": 1000, "feedback": "That is the target. ARR = 1000 gives 1001 ticks per period, not 1000, so the frequency is a little lower." }
+        ],
+        "hint": "The period is ARR + 1 ticks, and the tick rate is 8 MHz ÷ (PSC + 1).",
+        "why": "1 000 000 ÷ 1001 ≈ 999 Hz, about 0.1 % low. An LED will not show that, but a servo pulse or a measured frame will drift from the target. Every period needs the plus-one on ARR, and it is the first thing to check when a frequency is slightly off."
+      },
+      { "type": "mc",
+        "prompt": "The servo frame must be 20 ms, with PSC = 7 on the 8 MHz clock. Which ARR gives that?",
+        "options": [
+          "ARR = 19999",
+          "ARR = 20000",
+          "ARR = 2000",
+          "ARR = 1999"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. 19999 + 1 = 20 000 ticks, and each tick is 1 µs, so the frame is exactly 20 ms.",
+          "That forgets the plus-one. 20 000 + 1 = 20 001 ticks, so every frame is 1 µs too long.",
+          "That gives 2001 ticks, about 2 ms. The frame is ten times too short.",
+          "That gives 2000 ticks, which is 2 ms. Again the frame is ten times too short."
+        ],
+        "hint": "The period is ARR + 1 ticks. Count the ticks you need, then subtract one.",
+        "why": "Reload values are one less than the count, because the counter runs from zero up to ARR. The same rule gives 999 for a 1 kHz timer at 1 MHz ticks, and 19 999 for 20 ms. Check the period with the formula before you trust a number."
+      },
+      { "type": "mc",
+        "prompt": "You need to measure the width of a servo pulse arriving on PB0, as in this lesson's wiring. Which setup does that?",
+        "options": [
+          "Input capture on CH3 (rising) and CH4 (falling) of TIM3",
+          "PWM mode 1 on CH3, so the pulse is made for you",
+          "Encoder mode on TIM4, so the edges are counted",
+          "Read CNT in a loop and compare it at each edge"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Each capture copies CNT at the edge in hardware, so the two saved values give the width, however busy the CPU is.",
+          "PWM mode generates a pulse. It does not measure one that arrives from outside.",
+          "Encoder mode counts edges of two signals to find direction and distance. It does not record when each edge happened.",
+          "Reading CNT in a loop is polling. The loop's speed sets the timing, so an edge can be read late or missed."
+        ],
+        "hint": "Which block records the counter's value at the moment an edge arrives?",
+        "why": "Capture is the timer's way to time events without the CPU. A pulse width is two captures and one subtraction, so the CPU can be busy between the edges and the width is still exact."
+      },
+      { "type": "number",
+        "prompt": "On TIM3, the capture registers hold CCR3 = 65000 at the rising edge and CCR4 = 500 at the falling edge, because the counter wrapped between them. What is the pulse width, in µs, computed in 16-bit unsigned arithmetic?",
+        "answer": 1036, "tolerance": 0, "unit": "µs",
+        "wrong": [
+          { "answer": -64500, "feedback": "That is the plain subtraction, 500 − 65 000, with no wrap. A 16-bit unsigned result wraps by 65 536, so the width is 1036 µs." }
+        ],
+        "hint": "The counter goes past 65 535 and starts again at 0. Add 65 536 to the falling-edge value before you subtract.",
+        "why": "500 + 65 536 − 65 000 = 1036 µs. The subtraction is correct in 16 bits even when the counter wrapped, which is why capture_pulse_us() casts both values to uint16_t."
+      },
+      { "type": "mc",
+        "prompt": "After you set up TIM2, the PWM output runs at the reset frequency for one cycle and then becomes correct. Which missing or misplaced line causes that?",
+        "options": [
+          "TIM2->EGR = TIM_EGR_UG; after the setup",
+          "TIM2->CR1 |= TIM_CR1_CEN; before the PSC write",
+          "RCC->APB1ENR |= RCC_APB1ENR_TIM2EN; is missing",
+          "gpio_set_pin(GPIOA, 0U, CFG_AF_PUSHPULL_50); is missing"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. PSC and ARR are preloaded, so the first period uses the old values until an update event copies them in. The UG write forces that update.",
+          "Starting the counter early does not load the new values. Only an update event does that, so this line is not the fix.",
+          "Without the timer clock the output would not run at all, so you would see no waveform, not one wrong cycle.",
+          "Without the pin mode the timer's signal never reaches the pin, so you would see no waveform, not one wrong cycle."
+        ],
+        "hint": "The register you wrote is a preload buffer. What copies it into the active register?",
+        "why": "The first period is wrong, and then it is right, because the update event loads the buffer once. The fix is the EGR write with UG, right after setup and before the counter starts, as the solution does."
+      },
+      { "type": "formula",
+        "prompt": "The counter ticks at <em>f_clk</em> ÷ (PSC + 1), and the period is ARR + 1 ticks. Write the update frequency <em>f</em> using <em>f_clk</em>, PSC and ARR.",
+        "vars": ["f_clk", "PSC", "ARR"],
+        "answer": "f_clk/((PSC+1)*(ARR+1))",
+        "display": "f = f_clk ÷ ((PSC + 1) × (ARR + 1))",
+        "examples": ["f_clk/((ARR+1)*(PSC+1))", "f_clk/(PSC+1)/(ARR+1)", "f_clk*(PSC+1)^-1*(ARR+1)^-1"],
+        "wrong": [
+          { "answer": "f_clk/((PSC+1)+(ARR+1))", "feedback": "That adds the two divisors. The prescaler divides the clock, and the period then divides the tick rate, so the divisors multiply." },
+          { "answer": "f_clk/(PSC*ARR)", "feedback": "That leaves out the plus-one on both registers. Each register holds one less than the divisor or the count, so both need +1." }
+        ],
+        "hint": "Divide by the prescaler first, then by the period in ticks.",
+        "why": "This is the whole timing calculation in one line. Every worked example in the lesson is this formula with different numbers, and the two plus-one terms are where the off-by-one errors come from."
+      },
+      { "type": "mc",
+        "prompt": "A PWM output has ARR = 999 and CCR1 = 750, in PWM mode 1. What duty cycle does it give?",
+        "options": [
+          "75 %",
+          "75.1 %",
+          "25 %",
+          "0.75 %"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The pin is active while CNT is below CCR1, so it is high for 750 of the 1000 ticks in a period, which is 75 %.",
+          "That divides by ARR instead of ARR + 1. The period is 1000 ticks, so the duty is exactly 75 %.",
+          "That is the low time: the pin is low for the remaining 250 ticks, which is 25 %, the opposite of what was asked.",
+          "The duty is a fraction of the period, not a fraction of a percentage. 750 out of 1000 is 75 %."
+        ],
+        "hint": "Duty is CCR ÷ (ARR + 1). Which part of the period is the pin high?",
+        "why": "The high time is CCR ticks, the period is ARR + 1 ticks, and the duty is the ratio. Confusing the high and low parts is a common slip, and the scope shows it at once as a waveform with the wrong shape."
+      },
+      { "type": "reflect",
+        "prompt": "A colleague changes <code>CCR1</code> in the middle of a PWM period to speed up a motor. Explain what the preload bit <code>OC1PE</code> does here, what happens without it, and why it is safe to set before the counter starts.",
+        "hint": "When does a write to a preloaded register become active?",
+        "answer": "With OC1PE set, a write to CCR1 goes to a buffer and becomes active only at the next update event, so the current period finishes with its old value and the next one is complete. Without the bit, the write takes effect at once, and the period in progress can end early or late, which is the single short or long cycle the warning describes. Setting the bit before the counter starts is safe because the first period then uses the preloaded values too, so the whole output is consistent from the first cycle."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "A colleague copies this lesson's timer setup onto a board where the system clock is the 72 MHz PLL output that lesson 40 builds. With PSC = 7, what counter tick rate do they get, in MHz?",
+        "answer": 9, "tolerance": 0, "unit": "MHz",
+        "wrong": [
+          { "answer": 1, "feedback": "1 MHz is the 8 MHz case. The same prescaler on 72 MHz gives 9 MHz, so every count is nine times shorter in time and the ARR values change." }
+        ],
+        "hint": "The tick rate is the clock divided by PSC + 1.",
+        "why": "72 MHz ÷ 8 = 9 MHz. A timer setup copied from another board is only right if the clock is the same, and lesson 40's clock tree is the place to check it. The prescaler and the reload both have to be recomputed from the real clock."
+      },
+      { "type": "mc",
+        "prompt": "You want to stop TIM2's counter but keep ARPE set in <code>TIM2-&gt;CR1</code>. CEN is bit 0 and ARPE is bit 7. Which statement does that (the masks from lesson 20)?",
+        "options": [
+          "TIM2->CR1 &= ~TIM_CR1_CEN;",
+          "TIM2->CR1 = 0x00000000U;",
+          "TIM2->CR1 &= TIM_CR1_CEN;",
+          "TIM2->CR1 |= TIM_CR1_CEN;"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The inverted mask has every bit set except CEN, so the AND clears CEN and leaves ARPE and the other bits as they were.",
+          "Writing zero clears every bit, including ARPE, so the preload setting is lost along with the counter enable.",
+          "The AND keeps CEN as it was and clears everything else, including ARPE. The counter keeps running, and the preload setting is lost.",
+          "The OR sets CEN, which starts the counter. That is the opposite of what was asked."
+        ],
+        "hint": "To clear one bit and keep the rest, AND with a mask that is zero only in that bit.",
+        "why": "Read-modify-write with an inverted mask changes one bit and nothing else. The same rule applies to every control register in this lesson, and it is why the code uses &= ~ and |= rather than assigning a whole value."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21, STM32F101/102/103 reference manual</a>: read section 15.3.1 for the counter and the prescaler, 15.3.5 for input capture, 15.3.9 for PWM mode and 15.3.12 for encoder interface mode, and the register descriptions in section 15.4. The register names and bits in this lesson are checked against <code>third_party/cmsis-device-f1/Include/stm32f103xb.h</code>, and the encoder and PWM mode names against <code>third_party/stm32f1xx-hal-driver/Inc/stm32f1xx_hal_tim.h</code>.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Walk me through the register writes that start a PWM output on TIM2 CH1, and explain why the preload bits come first."
+    Related: <a href="0040-clock-tree-and-plls.html">Lesson 40: Clock tree and PLLs</a>, <a href="0047-pointers-to-registers-and-struct.html">Lesson 47: Pointers to registers</a>, and <a href="../reference/glossary.html#interrupt">Glossary: Interrupt</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+<script src="../assets/plot.js"></script>
+<script src="../assets/timing.js"></script>
+</body>
+</html>

@@ -6,7 +6,7 @@ typedef struct {
     uint8_t cols[5];
 } glyph_t;
 
-// Generated from 5x7 ASCII-art bitmaps (lesson 61 explains how a column byte is built).
+// Generated from 5x7 ASCII-art bitmaps (lesson 62 explains how a column byte is built).
 static const glyph_t GLYPHS[] = {
     { ' ', {0x00, 0x00, 0x00, 0x00, 0x00} },
     { '>', {0x41, 0x22, 0x14, 0x08, 0x00} },

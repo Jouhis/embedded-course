@@ -4,19 +4,19 @@
  *
  * Hardware: a push button on PA0 (active low, pulled up) through EXTI line 0, and the TIM2 timer, both wired to
  *   the NVIC of an STM32F103's Cortex-M3. Each source has an enable bit, a pending bit and a priority; a lower
- *   number is more urgent and an equal priority waits (lesson 72). EXTI0 is IRQ 6 and TIM2 is IRQ 28
+ *   number is more urgent and an equal priority waits (lesson 74). EXTI0 is IRQ 6 and TIM2 is IRQ 28
  *   (stm32f103xb.h), so their exception numbers are 22 and 44 (16 + IRQ number, lesson 34).
  * Entry, as lesson 34 describes it: the core pushes an eight-word frame (R0-R3, R12, LR, PC, xPSR), reads the
  *   handler's address from the vector table, loads LR with EXC_RETURN (0xFFFFFFF9 back to thread mode on the main
  *   stack, 0xFFFFFFF1 back to an interrupted handler) and sets IPSR to the exception number. Return pops the frame.
- *   Tail-chaining (lesson 72): when a handler ends while another one is pending and would run next, the core skips
+ *   Tail-chaining (lesson 74): when a handler ends while another one is pending and would run next, the core skips
  *   the pop and the push and goes straight to the next vector.
  * Firmware: the main loop does work() each pass. In Interrupt mode the EXTI0 handler sets a volatile flag and the
  *   loop counts the press at its next pass. In Polling mode the loop reads the pin at the top of each pass and
  *   EXTI0 is disabled. The timer handler counts ticks.
  * Illustrative numbers: a press lasts 80 ms, the work per pass is 20 or 400 ms, the timer period is 200 ms, a
  *   handler body is 1 or 30 ms, and each step of entry and return takes 1 ms here. A real Cortex-M3 enters a
- *   handler in about 12 cycles (lesson 72), well under a microsecond. The SP values are illustrative.
+ *   handler in about 12 cycles (lesson 74), well under a microsecond. The SP values are illustrative.
  * Time is milliseconds of simulated time, one step per millisecond.
  */
 (function () {
@@ -105,7 +105,7 @@
     const codePoll = I.code(s, { x: SX, y: 68, w: 312, lh: 16, lines: [
       "while (1) {", "  int down = !(GPIOA->IDR & 1u);", "  if (down && !was_down) presses++;",
       "  was_down = down;", "  work();               /* 20 or 400 ms */", "}"] });
-    I.section(s, { x: SX, x2: RX, y: 200, title: "HANDLERS", lessons: [34, 70], sep: true });
+    I.section(s, { x: SX, x2: RX, y: 200, title: "HANDLERS", lessons: [34, 72], sep: true });
     const codeISR = I.code(s, { x: SX, y: 222, w: 312, lh: 15, lines: [
       "void EXTI0_IRQHandler(void) {", "  EXTI->PR = EXTI_PR_PR0;  /* clear pending */", "  flag = 1;", "}",
       "void TIM2_IRQHandler(void) {", "  TIM2->SR &= ~TIM_SR_UIF;", "  ticks++;", "}"] });
@@ -117,12 +117,12 @@
 
     // ---- callouts, then the button last so the hover areas do not swallow its clicks
     const co = I.callouts(s, [
-      ["timer", 8, 36, 225, "Timer interrupt", ["TIM2 counts to its period, then", "sets its pending bit. No pin:", "the source is inside the chip."], [71], [270, 106]],
-      ["nvic", 8, 120, 225, "NVIC", ["Enable, pending and priority per", "source. The lower number wins,", "and only a lower one preempts."], [72], [270, 200]],
-      ["edge", 8, 404, 225, "Edge on PA0", ["Pressed, the pin falls 1 to 0.", "EXTI latches the edge in its", "pending bit, even while busy."], [52, 70], [240, 226]],
-      ["entry", 250, 480, 190, "Entry", ["Push 8 words, read the vector,", "LR = EXC_RETURN, IPSR = the", "exception number. 12 cycles."], [34, 72], [600, 196]],
+      ["timer", 8, 36, 225, "Timer interrupt", ["TIM2 counts to its period, then", "sets its pending bit. No pin:", "the source is inside the chip."], [73], [270, 106]],
+      ["nvic", 8, 120, 225, "NVIC", ["Enable, pending and priority per", "source. The lower number wins,", "and only a lower one preempts."], [74], [270, 200]],
+      ["edge", 8, 404, 225, "Edge on PA0", ["Pressed, the pin falls 1 to 0.", "EXTI latches the edge in its", "pending bit, even while busy."], [52, 72], [240, 226]],
+      ["entry", 250, 480, 190, "Entry", ["Push 8 words, read the vector,", "LR = EXC_RETURN, IPSR = the", "exception number. 12 cycles."], [34, 74], [600, 196]],
       ["vt", 450, 480, 190, "Vector table", ["One address per exception.", "The core reads the handler's", "address here and jumps."], [42], [500, 404]],
-      ["tail", 650, 480, 180, "Tail-chaining", ["Another IRQ is waiting: skip", "the pop and the push, go", "straight to its vector."], [72], [700, 196]]]);
+      ["tail", 650, 480, 180, "Tail-chaining", ["Another IRQ is waiting: skip", "the pop and the push, go", "straight to its vector."], [74], [700, 196]]]);
     s.append(co.hot(I.hotspot({ x: 270, y: 160, width: 290, height: 170 }), "nvic"),
       co.hot(I.hotspot({ x: 270, y: 76, width: 200, height: 60 }), "timer"),
       co.hot(I.hotspot({ x: 270, y: 350, width: 524, height: 104 }), "vt"),

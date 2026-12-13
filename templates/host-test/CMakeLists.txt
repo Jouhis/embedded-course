@@ -1,4 +1,4 @@
-# Host unit tests (lesson 80 onward): compiled with the PC's gcc (MinGW), not the ARM toolchain.
+# Host unit tests (lesson 82 onward): compiled with the PC's gcc (MinGW), not the ARM toolchain.
 # Build and run:  python tools/build.py <this folder>   then   build/test_ring.exe
 #           or:   ctest --test-dir build --output-on-failure
 cmake_minimum_required(VERSION 3.13)

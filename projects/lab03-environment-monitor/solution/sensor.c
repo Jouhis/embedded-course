@@ -1,6 +1,6 @@
-/* sensor.c: MYS-1 driver for Lab 3, reused from lesson 63 and made non-blocking.
+/* sensor.c: MYS-1 driver for Lab 3, reused from lesson 64 and made non-blocking.
  *
- * The register map is in projects/0063-mystery-sensor/MYSTERY-SENSOR-DATASHEET.html.
+ * The register map is in projects/0064-mystery-sensor/MYSTERY-SENSOR-DATASHEET.html.
  * The bus is I2C0 on GP4 (SDA) and GP5 (SCL), shared with the SSD1306 OLED. */
 #include <stddef.h>
 

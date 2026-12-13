@@ -1,4 +1,4 @@
-/* display.c: the OLED wrapper for Lab 3. It sits on the lesson 61 driver (ssd1306.c, font.c).
+/* display.c: the OLED wrapper for Lab 3. It sits on the lesson 62 driver (ssd1306.c, font.c).
  *
  * display_clear and display_text are done for you. The two TODO functions are the
  * bus-level steps: the init sequence and the flush. The driver has the functions you need. */
@@ -8,7 +8,7 @@
 
 #define DISPLAY_BUS    i2c0
 
-/* TODO(learner): initialise the panel. Lesson 61's ssd1306_init(bus) sends the init
+/* TODO(learner): initialise the panel. Lesson 62's ssd1306_init(bus) sends the init
  * sequence. Call it with DISPLAY_BUS, then return true. */
 bool display_init(void) {
     return false;

@@ -56,7 +56,7 @@ verdict:
 file_upload      ref=<stand-in>, paths=[<abs dir>/diagram.json, <abs dir>/build/blink.hex]
 javascript_tool  const r = await __fwWait('EXPECT TEXT', 10); JSON.stringify({s: r.started, p: r.passed})
 ```
-Ask for `r.tail` only when a run fails. A lab that waits for a button (0072, 0098, 0099):
+Ask for `r.tail` only when a run fails. A lab that waits for a button (0074, 0100, 0101):
 before the wait, in the same call:
 ```js
 setTimeout(() => { const b = document.querySelector('wokwi-pushbutton');
@@ -109,7 +109,7 @@ Steps:
    when it leaves that wire out). Check on paper that each lane clears the parts' boxes.
 3. Preview once: `file_upload` the diagram.json alone to the firmware stand-in (or
    `__setDiagram`), then one zoom on the circuit. Zoom again only to check a fix. Labs that
-   share a layout (0115 for 0117–0119) need one preview.
+   share a layout (0121 for 0123–0125) need one preview.
 4. Re-run the solution (section 2 or 3): a layout change must not change results.
 
 ## Rules

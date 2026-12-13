@@ -4,8 +4,8 @@
  *
  * The same byte (0x4B by default) sent three ways between a microcontroller and a peripheral:
  *   UART: 2 wires (TX, RX), no clock. 8N1: a low start bit, 8 data bits LSB first, a high stop bit (lesson 53).
- *   I2C: 2 open-drain wires (SCL, SDA) with pull-ups. START, 7-bit address + R/W, ACK, data, ACK, STOP (lesson 60).
- *   SPI: 4 wires (SCK, MOSI, MISO, CS). CS low, 8 clocks, MSB first, the device samples MOSI on the rising edge (lesson 62).
+ *   I2C: 2 open-drain wires (SCL, SDA) with pull-ups. START, 7-bit address + R/W, ACK, data, ACK, STOP (lesson 61).
+ *   SPI: 4 wires (SCK, MOSI, MISO, CS). CS low, 8 clocks, MSB first, the device samples MOSI on the rising edge (lesson 63).
  * Time is sim seconds. Slow motion: one UART bit, or one I2C/SPI clock half-period, is 0.1 s at 1x. Real 9600 baud
  *   is 104 µs a bit, I2C at 100 kbit/s is 5 µs a half-period, and SPI clocks run at MHz.
  * The peripheral answers only to address 0x50 (illustrative). The UART receiver is simulated: it samples the
@@ -199,7 +199,7 @@
 
     // ---- firmware card
     I.card(s, { ...CARD, from: MCU });
-    I.section(s, { x: SX, x2: RX, y: 46, title: "SDK CALLS", lessons: [53, 60, 62] });
+    I.section(s, { x: SX, x2: RX, y: 46, title: "SDK CALLS", lessons: [53, 61, 63] });
     const codes = {};
     for (const b of ["uart", "i2c", "spi"]) codes[b] = I.code(s, { x: SX, y: 88, w: 306, lh: 18, lines: CODE[b] });
     I.section(s, { x: SX, x2: RX, y: 170, title: "RAM", lessons: [20], sep: true });
@@ -213,8 +213,8 @@
 
     // ---- callouts and hover areas
     const co = I.callouts(s, [
-      ["wires", 250, 20, 300, "Wires", ["UART: 2 wires, TX and RX, no clock.", "I2C: 2 wires, SDA and SCL, shared by", "every device. SPI: 4 wires, and one CS", "wire per device."], [53, 60, 62], () => [400, 270]],
-      ["pullup", 8, 40, 225, "Pull-up resistors", ["I2C lines are open-drain: a device", "can only pull a wire low. The", "resistor lets it go high again."], [16, 60], () => [294, 190]]]);
+      ["wires", 250, 20, 300, "Wires", ["UART: 2 wires, TX and RX, no clock.", "I2C: 2 wires, SDA and SCL, shared by", "every device. SPI: 4 wires, and one CS", "wire per device."], [53, 61, 63], () => [400, 270]],
+      ["pullup", 8, 40, 225, "Pull-up resistors", ["I2C lines are open-drain: a device", "can only pull a wire low. The", "resistor lets it go high again."], [16, 61], () => [294, 190]]]);
     s.append(co.hot(I.hotspot({ x: 200, y: 236, width: 400, height: 150 }), "wires"));
     pu.append(co.hot(I.hotspot({ x: 292, y: 166, width: 16, height: 44 }), "pullup"), co.hot(I.hotspot({ x: 332, y: 372, width: 16, height: 52 }), "pullup"));
     co.raise();

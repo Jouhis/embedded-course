@@ -40,7 +40,7 @@ int hal_i2c_write(uint8_t addr7, const uint8_t *data, size_t len);
 int hal_i2c_read(uint8_t addr7, uint8_t *data, size_t len);
 
 /* Milliseconds since hal_init(). It wraps after about 49.7 days, so compare with unsigned
- * subtraction, never with a raw "<" (lesson 73). */
+ * subtraction, never with a raw "<" (lesson 75). */
 uint32_t hal_millis(void);
 
 /* Write one line to the serial log. The implementation adds the line ending. */

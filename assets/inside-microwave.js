@@ -5,8 +5,8 @@
  * A keypad and a door switch in; relays out for the magnetron, the turntable motor and the lamp, plus a buzzer.
  * The firmware is a switch-based state machine run every 10 ms: IDLE, COOKING, PAUSED, DONE. Half power is
  * slow PWM of the magnetron relay: on 2 s of every 4 s. The magnetron's supply also runs through a second door
- * switch in hardware, so an open door stops it whatever the firmware does (the idea of lesson 114).
- * Watchdog (lesson 84): every pass of the loop kicks it; if the kicks stop for 100 ms it resets the chip, and
+ * switch in hardware, so an open door stops it whatever the firmware does (the idea of lesson 120).
+ * Watchdog (lesson 86): every pass of the loop kicks it; if the kicks stop for 100 ms it resets the chip, and
  * after a reset every output starts off. "Freeze" simulates a bug that hangs the loop with the outputs as they
  * were. Illustrative: the 100 ms timeout, the 0.3 s boot, the 4 s PWM period, the heating rate of the food.
  * Time is in seconds.
@@ -110,11 +110,11 @@
     // ---- callouts
     const co = I.callouts(s, [
       ["door", 60, 124, 150, "Door switch", ["A GPIO input. Opened while", "cooking: PAUSED and every", "output off."], [52, 56], [366, 112]],
-      ["lock", 215, 124, 150, "Hardware interlock", ["A second switch sits in the", "magnetron's supply: an open", "door stops it, bug or not."], [114], [105, 460]],
+      ["lock", 215, 124, 150, "Hardware interlock", ["A second switch sits in the", "magnetron's supply: an open", "door stops it, bug or not."], [120], [105, 460]],
       ["mag", 60, 224, 150, "Magnetron relay", ["Half power is slow PWM:", "on 2 s of every 4 s. The", "relay cannot switch faster."], [59, 14], [105, 470]],
       ["out", 215, 224, 150, "Other outputs", ["Turntable and lamp relays,", "and a buzzer driven with", "PWM for the beep."], [51, 59], [325, 470]],
       ["keys", 386, 8, 170, "Keypad", ["Four keys, scanned and", "debounced in the loop."], [52], [470, 116]],
-      ["wdt", 630, 8, 170, "Watchdog", ["Kicked every 10 ms. No kick", "for 100 ms: chip reset."], [84], [660, 395]]]);
+      ["wdt", 630, 8, 170, "Watchdog", ["Kicked every 10 ms. No kick", "for 100 ms: chip reset."], [86], [660, 395]]]);
     s.append(co.hot(I.hotspot({ x: 350, y: 98, width: 30, height: 20 }), "door"), co.hot(I.hotspot({ x: 90, y: 448, width: 90, height: 22 }), "lock"),
              co.hot(I.hotspot({ x: CHIP.x, y: 370, width: CHIP.w, height: 60 }), "wdt"), co.hot(I.hotspot({ x: 400, y: 108, width: 150, height: 60 }), "keys"));
     PARTS.forEach(([, , x], i) => s.append(co.hot(I.hotspot({ x, y: 470, width: 90, height: 60 }), i === 0 ? "mag" : "out")));

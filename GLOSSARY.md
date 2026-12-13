@@ -1123,7 +1123,7 @@ The code that turns the operations of one device (start measuring, read a temper
 _Avoid_: HAL (a portable API layer, not one device), library (too broad)
 
 **Custom chip (Wokwi)**:
-A simulated part written in C and compiled to WebAssembly, which Wokwi runs on the simulated bus. This course uses one for the mystery sensor in lesson 63. Its files are a `.chip.c`, a `.chip.json` and a `.chip.wasm`.
+A simulated part written in C and compiled to WebAssembly, which Wokwi runs on the simulated bus. This course uses one for the mystery sensor in lesson 64. Its files are a `.chip.c`, a `.chip.json` and a `.chip.wasm`.
 _Avoid_: Virtual part (a built-in Wokwi part), emulator (not used in this course)
 
 **Register pointer**:
@@ -1280,7 +1280,7 @@ _Avoid_: Test runner (generic; use Twister for the tool)
 
 **ztest**:
 Zephyr's unit test framework. A `ZTEST_SUITE` groups `ZTEST` cases, and `zassert_*` macros check the results.
-_Avoid_: Unity (a different framework, used in lessons 80 and 81)
+_Avoid_: Unity (a different framework, used in lessons 82 and 83)
 
 **UF2**:
 A file format that carries a program plus its flash addresses in blocks. A board in BOOTSEL mode shows as a drive, and copying a UF2 file onto it programs the chip.
@@ -1463,7 +1463,7 @@ A signal or LED that is asserted, or lit, when its pin is at logic 0. An LED on 
 _Avoid_: Inverted (ambiguous: says the logic is flipped, not which level is the active one)
 
 **Active high**:
-A signal or LED that is asserted, or lit, when its pin is at logic 1. The external LED on PB0 in lesson 67 is active high.
+A signal or LED that is asserted, or lit, when its pin is at logic 1. The external LED on PB0 in lesson 69 is active high.
 _Avoid_: Non-inverted (says what the level is not)
 
 **HAL MSP function**:
@@ -2640,7 +2640,7 @@ _Avoid_: Thermal runaway (the general failure of a device that heats itself, whi
 
 **Hysteresis (control)**:
 A dead band in a switching controller: it turns on below the setpoint minus a band and off above the setpoint plus a band, so it does not chatter at the setpoint.
-_Avoid_: Deadband (the same idea in filters means something else, lesson 109)
+_Avoid_: Deadband (the same idea in filters means something else, lesson 113)
 
 **Derivative on measurement**:
 A PID derivative term computed from the measured value, not the error. A setpoint step then does not kick the output.

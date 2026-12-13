@@ -115,7 +115,7 @@
     const ram = I.ram(s, SX, 248);
     I.section(s, { x: SX, x2: RX, y: 392, title: "UART LOG", lessons: [53], sep: true });
     const uart = I.uart(s, { x: SX, y: 414, empty: "waiting for a press or a find…" });
-    I.section(s, { x: SX, x2: RX, y: 532, title: "POWER BUDGET · average", lessons: [6, 75], sep: true });
+    I.section(s, { x: SX, x2: RX, y: 532, title: "POWER BUDGET · average", lessons: [6, 77], sep: true });
     const budget = I.ram(s, SX, 554);
 
     // ---- callouts and hover areas
@@ -123,7 +123,7 @@
       ["find", 8, 40, 220, "Precise finding", ["The phone asks the UWB radio", "for a round trip. Time of flight", "gives the distance."], [], () => [px(), 100]],
       ["bat", 8, 486, 215, "Coin cell and ADC", ["Powers everything. The ADC", "reads its voltage, for a", "charge estimate."], [6, 58], [100, 340]],
       ["buz", 262, 486, 170, "Buzzer", ["A PWM tone drives it.", "Press the tag's button, or", "use the toolbar button."], [59, 52], [205, 290]],
-      ["sleep", 446, 486, 190, "Sleep between events", ["The CPU and radios are off.", "A timer wakes the tag for", "each advert and each range."], [75, 73], [510, 430]],
+      ["sleep", 446, 486, 190, "Sleep between events", ["The CPU and radios are off.", "A timer wakes the tag for", "each advert and each range."], [77, 75], [510, 430]],
       ["radio", 656, 486, 180, "Radios", ["BLE: a short advertising", "packet on a timer. UWB:", "two-way ranging for distance."], [], [725, 413]]]);
     s.append(co.hot(hotTag, "bat"), co.hot(hotChip, "sleep"), co.hot(hotBle, "radio"), co.hot(hotUwb, "radio"), co.hot(hotBz, "buz"));
     s.append(pb);                                   // clickable: after the hover areas

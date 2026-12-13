@@ -1,8 +1,8 @@
-/* The bootloader's slot check (lesson 106). Load after course.js.
+/* The bootloader's slot check (lesson 110). Load after course.js.
  *
  *   <div class="widget bootcheck"></div>
  *
- * The checks of slot_is_valid() in projects/0106-bootloader-and-app/solution/main.c, in its order:
+ * The checks of slot_is_valid() in projects/0110-bootloader-and-app/solution/main.c, in its order:
  * magic 0x41505031 ("APP1"), vector offset 0x200, image_end inside the 48 KiB slot and past the vector
  * table, the initial SP in (0x20000000, 0x20005000], bit 0 of the reset handler set (Thumb), and the reset
  * handler inside the image. The first failure stops the check and the bootloader stays put.

@@ -2,12 +2,12 @@
  *
  *   <div class="widget buswave" data-bus="i2c"></div>      data-bus: i2c | uart | spi (without data-bus, tabs let the learner switch)
  *
- * I2C (lesson 60): START, address + R/W, ACK, register, repeated START, data, NACK, STOP; who drives SDA
+ * I2C (lesson 61): START, address + R/W, ACK, register, repeated START, data, NACK, STOP; who drives SDA
  *   in each bit; what changes when no device answers, or when a STOP replaces the repeated START.
  * UART (lesson 53): idle high, start bit, 8 data bits LSB first, optional parity, stop bits. A receiver
  *   at a different baud rate samples in the middle of its own bit times: the sample points and the
  *   byte it decodes are shown.
- * SPI (lesson 62): CS, SCK, MOSI for one byte, MSB first, in modes 0 to 3. A device that samples on the
+ * SPI (lesson 63): CS, SCK, MOSI for one byte, MSB first, in modes 0 to 3. A device that samples on the
  *   other edge reads what is on MOSI at its own edges, which is how a mode mismatch corrupts data.
  * Click a field in the drawing to see what it means.
  */

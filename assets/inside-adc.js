@@ -103,7 +103,7 @@
       "}"] });
     I.section(s, { x: SX, x2: RX, y: 196, title: "RAM", lessons: [20], sep: true });
     const ram = I.ram(s, SX, 220, 19);
-    I.section(s, { x: SX, x2: RX, y: 352, title: "SAMPLING", lessons: [109, 58], sep: true });
+    I.section(s, { x: SX, x2: RX, y: 352, title: "SAMPLING", lessons: [113, 58], sep: true });
     const sg = [0, 1, 2, 3].map(i => { const t = S("text", { class: "t", x: SX, y: 376 + i * 18, "xml:space": "preserve" }); s.append(t); return t; });
     I.section(s, { x: SX, x2: RX, y: 458, title: "UART LOG", lessons: [53], sep: true });
     const uart = I.uart(s, { x: SX, y: 480, n: 6, lh: 17, empty: "waiting for the first sample…" });
@@ -114,7 +114,7 @@
       ["src", 8, 60, 170, "Analog input", ["A voltage from 0 to Vref.", "A sensor, a pot or a sine", "from a generator."], [58], [200, 70]],
       ["conv", 8, 200, 170, "Hold, then convert", ["The input is held still while", "the ADC finds the code one", "bit at a time, top bit first."], [58], [SG.x, 200]],
       ["avg", 8, 360, 170, "Averaging", ["Mean of the last N codes.", "It helps while noise is above", "one step. A wrong Vref is not", "noise, so it stays."], [58], () => [X1, Y(m.avgV)]],
-      ["alias", 660, 280, 170, "Aliasing", ["Above half the sample rate", "the dots form a slower wave.", "No filter can undo it."], [109], lastPoint]]);
+      ["alias", 660, 280, 170, "Aliasing", ["Above half the sample rate", "the dots form a slower wave.", "No filter can undo it."], [113], lastPoint]]);
     s.append(co.hot(I.hotspot({ x: 190, y: 60, width: 190, height: 100 }), "src"),
              co.hot(I.hotspot({ x: CHIP.x, y: CHIP.y, width: CHIP.w, height: CHIP.h }), "conv"));
     co.raise();

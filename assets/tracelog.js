@@ -1,4 +1,4 @@
-/* Trace explorer (lesson 95): draws an event trace as a timeline and measures it. Load after course.js.
+/* Trace explorer (lesson 97): draws an event trace as a timeline and measures it. Load after course.js.
  *
  *   <div class="widget tracelog" data-presets="blocked storm inversion" data-title="..."></div>
  *
@@ -6,15 +6,15 @@
  *   1023 +sample        a start: a bar on the lane "sample" begins
  *   1182 -sample        an end: the bar ends
  *   20100 !high:wait    an instant: a marker on the lane "high", labelled "wait"
- * Other lines (headers, "TRACE OK") are ignored, so the serial output of projects/0095-trace-buffer
+ * Other lines (headers, "TRACE OK") are ignored, so the serial output of projects/0097-trace-buffer
  * can be pasted as it is. Lanes appear in the order of their first event; names that start with
  * "tick" or "isr" are drawn as interrupts.
  *
  * Presets (data-presets picks them, in order):
- *   blocked    the lesson 95 project: a 6 ms display job delays the 2 ms sample job. The timings are
+ *   blocked    the lesson 97 project: a 6 ms display job delays the 2 ms sample job. The timings are
  *              those measured in Wokwi (tick 7 us, sample 159 us, control 409 us, display 1 or 6 ms).
  *   storm      a bouncing button interrupt fires 18 times in 1.4 ms and stretches a 1 ms motor step.
- *   inversion  three RTOS tasks: low holds a lock, medium runs for 6 ms, high waits (lesson 92).
+ *   inversion  three RTOS tasks: low holds a lock, medium runs for 6 ms, high waits (lesson 94).
  * The presets are generated from these models, not recorded, and the widget says so.
  *
  * The table lists, per lane, the runs, the longest run and the shortest and longest gap between
@@ -70,7 +70,7 @@
 
   /* ---------- Presets (generated from simple models) ---------- */
 
-  // The lesson 95 project, modelled with the times measured in Wokwi.
+  // The lesson 97 project, modelled with the times measured in Wokwi.
   function genBlocked() {
     const out = [], TICK = 7, PASS = 11, RUN = 120;
     let t = 0, ms = 0, nextTick = 1000;
@@ -136,8 +136,8 @@
   }
 
   const PRESETS = {
-    blocked: { label: "Late samples (lesson 95 project)", gen: genBlocked,
-      note: "Modelled on the Wokwi run of projects/0095-trace-buffer, the first 120 ms.",
+    blocked: { label: "Late samples (lesson 97 project)", gen: genBlocked,
+      note: "Modelled on the Wokwi run of projects/0097-trace-buffer, the first 120 ms.",
       hint: "sample should start every 2 ms. Press Show on its longest gap and read which job runs inside it." },
     storm: { label: "Interrupt storm", gen: genStorm,
       note: "A generated example: a motor step every 1 ms should end within 500 µs.",

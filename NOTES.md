@@ -21,9 +21,9 @@
 ## Wokwi simulation limits (verified 2026-10-31)
 - Pico: single core only (no multicore); DMA only in combination with PIO; I2C and SPI in master mode only; USB CDC partial; the ADC temperature sensor reads 0.
 - Blue Pill (STM32F103C8): DMA, IWDG, PWR and RTC are not simulated; ADC has basic ADC1 conversion only. TIM1–4, EXTI, I2C, SPI, USART, CRC and WWDG all work.
-- No CAN or USB device on STM32. Lessons 64, 74, 75, 102 and 104 are concept-only.
-- Pico flash writes (`flash_range_erase`/`flash_range_program`) work in the Wokwi browser editor (verified 2026-11-07: a record read back byte-exact). No reset keeps the flash: `watchdog_reboot()`, `watchdog_enable()` and AIRCR SYSRESETREQ do not reset the simulated Pico (RP2040), and Restart reloads the firmware. So a power-cut test can't run in Wokwi; lesson 107 tests it on the host with a fake flash, and `0107-flash-settings-pico` checks the store within one run. (Upstream rp2040js 1.4.1 has no flash erase or program at all; Wokwi adds it.)
-- Custom chips (C compiled to WASM) are supported. Used for the "mystery sensor" in lesson 63.
+- No CAN or USB device on STM32. Lessons 66, 76, 77, 104 and 106 are concept-only.
+- Pico flash writes (`flash_range_erase`/`flash_range_program`) work in the Wokwi browser editor (verified 2026-11-07: a record read back byte-exact). No reset keeps the flash: `watchdog_reboot()`, `watchdog_enable()` and AIRCR SYSRESETREQ do not reset the simulated Pico (RP2040), and Restart reloads the firmware. So a power-cut test can't run in Wokwi; lesson 111 tests it on the host with a fake flash, and `0111-flash-settings-pico` checks the store within one run. (Upstream rp2040js 1.4.1 has no flash erase or program at all; Wokwi adds it.)
+- Custom chips (C compiled to WASM) are supported. Used for the "mystery sensor" in lesson 64.
 - Wokwi is a digital simulator with only basic analog support, and its resistors don't combine with analog parts. Analog electronics hands-on uses Falstad CircuitJS instead (see LESSON-SPEC section 7.1).
 - A logic analyzer capture (`.vcd`) can be viewed in PulseView, which decodes I2C and UART.
 
@@ -52,10 +52,10 @@
 - Zephyr board names: `rpi_pico` and `stm32_min_dev` (Blue Pill, "blue" revision, HSE plus PLL at 72 MHz).
 - Pico SDK 2.3.1 at `~/.pico-sdk/sdk/2.3.1`. Templates set `PICO_NO_PICOTOOL=1` because Wokwi runs the `.elf` directly.
 - Bench labs use `templates/pico2-sdk` (`PICO_BOARD pico2`, stdio on UART0 and USB, `pico_add_uf2_output`). The UF2 needs picotool: without an installed one the SDK fetches and builds it, and `tools/build.py` sets `PICOTOOL_FETCH_FROM_GIT_PATH=~/.pico-sdk/picotool-build` so this happens once. The first bench build needs the internet.
-- Rust (lesson 113): set up and building; see "Embedded Rust (verified 2026-10-31)" below.
+- Rust (lesson 119): set up and building; see "Embedded Rust (verified 2026-10-31)" below.
 
 ## Shared components (verified with Node tests)
-- `assets/cpusim.js`: a teaching CPU with MSP/PSP, CONTROL, MRS/MSR, SVC, IRQ entry and return (EXC_RETURN F9/FD) and a pipeline view. A working two-task context switch via SVC (each task on its own PSP stack, the handler swaps PSPs) was verified; lesson 89 should build on it. Not modelled: nested exceptions, PendSV priority, real instruction encodings (all instructions are 2 bytes; MOV accepts 32-bit constants).
+- `assets/cpusim.js`: a teaching CPU with MSP/PSP, CONTROL, MRS/MSR, SVC, IRQ entry and return (EXC_RETURN F9/FD) and a pipeline view. A working two-task context switch via SVC (each task on its own PSP stack, the handler swaps PSPs) was verified; lesson 91 should build on it. Not modelled: nested exceptions, PendSV priority, real instruction encodings (all instructions are 2 bytes; MOV accepts 32-bit constants).
 - `assets/bits.js` (bit register, bit drill), `assets/circuit-calc.js` (Ohm, power, divider, LED with E12 rounding): tested.
 - Portable Node for JS tests: system Node LTS is installed (`node`); a scratchpad copy was used during the build.
 
@@ -70,7 +70,7 @@
 
 ## Host tools (verified 2026-10-31)
 - MinGW-w64 GCC 16.2 (winget BrechtSanders.WinLibs.POSIX.UCRT). tools/build.py puts it on PATH, and `build.py --check` reports it.
-- With it, the Pico SDK builds pioasm: `pico_generate_pio_header()` works (lesson 65 uses a real .pio file; its output matched the hand-decoded words 0x80a0 and 0x7f04).
+- With it, the Pico SDK builds pioasm: `pico_generate_pio_header()` works (lesson 67 uses a real .pio file; its output matched the hand-decoded words 0x80a0 and 0x7f04).
 - Unity (third_party/Unity) and FFF (third_party/fff) cloned. A host test with gcc + Unity + FFF passed 3/3.
 - cppcheck 2.22 at C:\Program Files\Cppcheck\cppcheck.exe (not on PATH by default). `--enable=warning,style` found a real shadowVariable issue in a test file.
 - CMock needs Ruby (not installed): teach it conceptually, and do the hands-on mocking with FFF.

@@ -1,7 +1,7 @@
 /* Byte-level widgets. Load after course.js.
  *
- *   <div class="widget cobs"></div>     COBS framing (lesson 105), with an optional CRC-16/CCITT-FALSE
- *   <div class="widget glyph"></div>    a 5 by 7 font glyph and SSD1306 page addressing (lesson 61)
+ *   <div class="widget cobs"></div>     COBS framing (lesson 107), with an optional CRC-16/CCITT-FALSE
+ *   <div class="widget glyph"></div>    a 5 by 7 font glyph and SSD1306 page addressing (lesson 62)
  *
  * COBS follows Cheshire and Baker: a code byte gives the distance to the next zero, counting itself;
  * 0xFF means 254 data bytes with no zero after them. 11 22 00 33 encodes to 03 11 22 02 33.
@@ -73,7 +73,7 @@
   .glyph .gl-wire{font-family:var(--mono);font-size:.78rem;overflow-x:auto;white-space:pre;background:var(--code-bg);border-radius:4px;padding:.35rem .5rem}`;
 
   // ---------------- COBS ----------------
-  const CB_PRE = [["Lesson 105: 11 22 00 33", "11 22 00 33", false], ["The sensor frame 00 21 CA 08, with its CRC", "00 21 CA 08", true], ["Two zeros: 11 00 00 22", "11 00 00 22", false], ["254 nonzero bytes", "*254", false]];
+  const CB_PRE = [["Lesson 107: 11 22 00 33", "11 22 00 33", false], ["The sensor frame 00 21 CA 08, with its CRC", "00 21 CA 08", true], ["Two zeros: 11 00 00 22", "11 00 00 22", false], ["254 nonzero bytes", "*254", false]];
   function mountCobs(box) {
     const E = window.Course.el;
     const st = { text: "11 22 00 33", crc: false, rx: null, hl: -1 };

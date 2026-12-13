@@ -1,4 +1,4 @@
-/* buttons.c: debounced button events (lesson 118). The debounce is the lesson 80 module. */
+/* buttons.c: debounced button events (lesson 124). The debounce is the lesson 82 module. */
 #include "buttons.h"
 #include "hal.h"
 

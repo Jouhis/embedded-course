@@ -2,7 +2,7 @@
  *
  * A device in the field resets, and nobody saw why. This program leaves itself a note before
  * it dies and reads it after the reset. It crashes on purpose, twice:
- *   run 1: a task gets stuck in a loop; the watchdog (lesson 84) resets the chip after 2 s;
+ *   run 1: a task gets stuck in a loop; the watchdog (lesson 86) resets the chip after 2 s;
  *   run 2: code calls a NULL callback; the core takes a HardFault, the handler writes the note
  *          and asks the watchdog for an immediate reset;
  *   run 3: both notes have been read back; the program reports and stops crashing.
@@ -64,7 +64,7 @@ static bool note_valid(void) {
     return note.magic == NOTE_MAGIC && note.crc == crc32(&note, offsetof(crash_note_t, crc));
 }
 
-/* HardFault: the naked stub finds the stacked frame (lesson 84) and passes it to C. */
+/* HardFault: the naked stub finds the stacked frame (lesson 86) and passes it to C. */
 void __attribute__((used, noreturn)) hardfault_note(uint32_t *frame) {
     note_write(CAUSE_HARDFAULT, frame[6], frame[5]);   // stacked PC and LR
     watchdog_reboot(0, 0, 0);                          // reset now; the note survives

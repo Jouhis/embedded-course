@@ -1,4 +1,4 @@
-/* Bench lab 9: bring up the Nucleo-U5. Lesson 67's blink, half-ported from the Blue Pill
+/* Bench lab 9: bring up the Nucleo-U5. Lesson 69's blink, half-ported from the Blue Pill
  * (STM32F103, Cortex-M3) to the NUCLEO-U545RE-Q (STM32U545, Cortex-M33).
  *
  * It builds, it flashes, and nothing happens: no LED, no serial output. Each TODO(learner) is a

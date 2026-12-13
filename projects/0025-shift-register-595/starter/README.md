@@ -13,7 +13,7 @@ The project in `projects/0025-shift-register-595` wires DS to GP2, SHCP to GP3 a
 3. In `latch_outputs()`, make one rising edge on STCP: high, a short delay, low, a short delay.
 4. Rebuild and restart the simulator. It works when the LEDs chase from Q0 to Q7, then show 0xA5 with alternate LEDs on, then go all off. Only then replace the last `TODO(learner)` comment in `main()` with `printf("SHIFT OK\n");` and rebuild, after which the serial monitor prints `LEDS=0x01` through `LEDS=0x80`, then `LEDS=0xA5`, `LEDS=0x00` and `SHIFT OK`.
 
-Shifting a byte out on two GPIOs plus a latch is the same idea as SPI, with the clock and the data each on one pin. Lesson 62 uses the Pico's SPI peripheral to do this in hardware, so that the CPU does not toggle each pin by hand.
+Shifting a byte out on two GPIOs plus a latch is the same idea as SPI, with the clock and the data each on one pin. Lesson 63 uses the Pico's SPI peripheral to do this in hardware, so that the CPU does not toggle each pin by hand.
 
 ## Files you work on
 

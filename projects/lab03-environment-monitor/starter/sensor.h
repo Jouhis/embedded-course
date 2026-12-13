@@ -1,4 +1,4 @@
-/* sensor.h: the environment sensor for Lab 3 (the MYS-1 from lesson 63).
+/* sensor.h: the environment sensor for Lab 3 (the MYS-1 from lesson 64).
  *
  * The sensor is read without blocking. sensor_poll() looks at the data-ready
  * flag once and returns at once, so the main loop never waits for a sample. */

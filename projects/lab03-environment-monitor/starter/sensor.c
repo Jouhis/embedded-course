@@ -1,8 +1,8 @@
-/* sensor.c: MYS-1 driver for Lab 3, reused from lesson 63 and made non-blocking.
+/* sensor.c: MYS-1 driver for Lab 3, reused from lesson 64 and made non-blocking.
  *
- * The register map is in projects/0063-mystery-sensor/MYSTERY-SENSOR-DATASHEET.html.
+ * The register map is in projects/0064-mystery-sensor/MYSTERY-SENSOR-DATASHEET.html.
  * The bus is I2C0 on GP4 (SDA) and GP5 (SCL), shared with the SSD1306 OLED.
- * reg_write and reg_read are done for you (lesson 60 plumbing). */
+ * reg_write and reg_read are done for you (lesson 61 plumbing). */
 #include <stddef.h>
 
 #include "hardware/gpio.h"
@@ -48,7 +48,7 @@ bool sensor_init(void) {
  *  1. reg_read(REG_STATUS, &status, 1). If that fails, return SENSOR_ERROR.
  *  2. If DRDY (bit 0) is clear, return SENSOR_IDLE. The loop will ask again later.
  *  3. If DRDY is set, read TEMP_L and TEMP_H in one burst, convert the value as in
- *     lesson 63 (signed, divided by TEMP_LSB_PER_C), and return SENSOR_NEW_SAMPLE. */
+ *     lesson 64 (signed, divided by TEMP_LSB_PER_C), and return SENSOR_NEW_SAMPLE. */
 sensor_status_t sensor_poll(float *celsius) {
     (void)celsius;
     return SENSOR_IDLE;

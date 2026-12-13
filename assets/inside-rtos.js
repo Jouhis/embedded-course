@@ -3,7 +3,7 @@
  *
  *   <div class="widget rtos"></div>
  *
- * One core runs four tasks and the idle task under a FreeRTOS-style priority scheduler (lessons 87 to 92):
+ * One core runs four tasks and the idle task under a FreeRTOS-style priority scheduler (lessons 89 to 94):
  *   sensor_task   pri 3, "High": waits for a data-ready interrupt, then reads for 1 ms (and takes the shared mutex)
  *   display_task  pri 2, "Med": redraws every 25 ms, 4 ms of work (16 ms with Display load Heavy)
  *   comm_task     pri 2, "Med": sends every 20 ms, 3 ms of work, the same priority as display_task
@@ -14,10 +14,10 @@
  * when Time slice is On, switching at each tick; otherwise the first ready task runs until it blocks.
  * Mutex: when Shared mutex is on, sensor_task and log_task hold one mutex for the whole of their jobs. With
  * Inheritance On, the owner runs at the priority of a task that blocks on the mutex, and gets its own priority back
- * when it gives the mutex (lesson 92).
+ * when it gives the mutex (lesson 94).
  * Simplifications: a given mutex passes straight to its highest-priority waiter; the stack sizes and the amount of
  * saved context are made up; the log shows only switches, interrupts and mutex events, not every tick.
- * Illustrative: every time and size here (the 1 ms tick, which lesson 88 uses, and the work times, periods, stack
+ * Illustrative: every time and size here (the 1 ms tick, which lesson 90 uses, and the work times, periods, stack
  * sizes and saved-context size). They are not measurements from any board.
  */
 (function () {
@@ -223,16 +223,16 @@
 
     // ---- callouts and hover areas
     const co = I.callouts(s, [
-      ["tick", 20, 120, 200, "SysTick tick", ["Every 1 ms the tick runs", "xTaskIncrementTick(), which", "wakes the delayed tasks and", "asks for a switch if needed."], [87, 88], [200, 78]],
-      ["irq", 20, 330, 200, "Data-ready IRQ", ["The interrupt gives the", "semaphore that sensor_task", "waits on. From the ISR, a", "switch can follow at once."], [91], [200, 270]],
-      ["mutex", 610, 440, 210, "Mutex", ["The mutex records its owner.", "A waiter lends its priority", "to the owner (if Inheritance", "is On), given back on give."], [92], [590, 474]]]);
+      ["tick", 20, 120, 200, "SysTick tick", ["Every 1 ms the tick runs", "xTaskIncrementTick(), which", "wakes the delayed tasks and", "asks for a switch if needed."], [89, 90], [200, 78]],
+      ["irq", 20, 330, 200, "Data-ready IRQ", ["The interrupt gives the", "semaphore that sensor_task", "waits on. From the ISR, a", "switch can follow at once."], [93], [200, 270]],
+      ["mutex", 610, 440, 210, "Mutex", ["The mutex records its owner.", "A waiter lends its priority", "to the owner (if Inheritance", "is On), given back on give."], [94], [590, 474]]]);
     s.append(co.hot(I.hotspot({ x: 30, y: 60, width: 170, height: 36 }), "tick"));
     s.append(co.hot(I.hotspot({ x: 30, y: 250, width: 170, height: 40 }), "irq"));
     s.append(co.hot(I.hotspot({ x: ROW.x, y: 450, width: ROW.w, height: 48 }), "mutex"));
 
     // ---- firmware card: the kernel code, its variables and the UART log
     I.card(s, { ...CARD, from: CHIP_LIKE });
-    I.section(s, { x: SX, x2: RX, y: 46, title: "KERNEL · tick and interrupt", lessons: [88, 91] });
+    I.section(s, { x: SX, x2: RX, y: 46, title: "KERNEL · tick and interrupt", lessons: [90, 93] });
     const code = I.code(s, { x: SX, y: 72, w: 300, lines: [
       "void SysTick_Handler(void) {",
       "  if (xTaskIncrementTick() != pdFALSE)",

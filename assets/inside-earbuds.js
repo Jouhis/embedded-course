@@ -104,7 +104,7 @@
 
     // ---- the firmware card
     I.card(s, { ...CARD, from: CHIP });
-    I.section(s, { x: SX, x2: RX, y: 46, title: "FIRMWARE · radio and DMA", lessons: [70, 74] });
+    I.section(s, { x: SX, x2: RX, y: 46, title: "FIRMWARE · radio and DMA", lessons: [72, 76] });
     const code = I.code(s, { x: SX, y: 70, w: 320, lines: [
       "// radio interrupt: packet arrived",
       "void radio_irq(void) {",
@@ -127,8 +127,8 @@
       ["air", 8, 330, 157, "Radio packets", ["Packets arrive by radio.", "Each raises an interrupt.", "Lost ones never arrive."], [57], [215, AIR_Y]],
       ["batt", 8, 420, 157, "Battery", ["The ADC reads cell voltage.", "Charging raises it."], [58], [335, 263]],
       ["i2s", 8, 510, 157, "Serial audio (I2S)", ["Clock, word select and data", "go out to the DAC."], [], [680, 400]],
-      ["rx", 290, 20, 230, "RX ring buffer", ["Packets wait here until the", "decoder takes them. Full = drop."], [70], [600, 242]],
-      ["dma", 560, 20, 230, "DMA ping-pong", ["The DMA plays one half while", "the CPU fills the other."], [74], [640, 300]]]);
+      ["rx", 290, 20, 230, "RX ring buffer", ["Packets wait here until the", "decoder takes them. Full = drop."], [72], [600, 242]],
+      ["dma", 560, 20, 230, "DMA ping-pong", ["The DMA plays one half while", "the CPU fills the other."], [76], [640, 300]]]);
     s.append(
       co.hot(I.hotspot({ x: 130, y: 196, width: 170, height: 38 }), "air"),
       co.hot(I.hotspot({ x: 560, y: 150, width: 220, height: 210 }), "rx"),

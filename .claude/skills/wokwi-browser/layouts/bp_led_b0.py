@@ -1,4 +1,4 @@
-# Blue Pill: LED on PB0 through a resistor, right of the board (shared by 0067, 0069).
+# Blue Pill: LED on PB0 through a resistor, right of the board (shared by 0069, 0071).
 # B0 is on the board's right edge; the resistor runs straight out of it, the LED stands
 # above the resistor's far end, and the cathode returns to GND.3 (right edge, near the top)
 # in a lane left of the LED, above the resistor wire.

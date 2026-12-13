@@ -1,6 +1,6 @@
 /* Bench lab 6: the OLED that doesn't answer.
  *
- * This is lesson 61's way of starting the panel: a fixed address, and no check of whether the
+ * This is lesson 62's way of starting the panel: a fixed address, and no check of whether the
  * panel acknowledged anything. It works in Wokwi. On the bench the screen may stay black, and
  * the program gives you no clue why. Your tasks (see the lab):
  *   1. TODO(learner): scan the bus and print every address that acknowledges;
@@ -26,7 +26,7 @@ int main(void) {
     gpio_pull_up(SDA_PIN);
     gpio_pull_up(SCL_PIN);
 
-    ssd1306_init(I2C_PORT, SSD1306_ADDR_SA0_LOW);   // result ignored, as in lesson 61
+    ssd1306_init(I2C_PORT, SSD1306_ADDR_SA0_LOW);   // result ignored, as in lesson 62
     ssd1306_clear();
     ssd1306_draw_text(0, 0, "BENCH LAB 6");
     ssd1306_flush();

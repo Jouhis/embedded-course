@@ -1,4 +1,4 @@
-/* sensor.h: the environment sensor for Lab 3. In Wokwi it was the MYS-1 (lesson 63); on the
+/* sensor.h: the environment sensor for Lab 3. In Wokwi it was the MYS-1 (lesson 64); on the
  * bench (bench lab 8) sensor_ntc.c implements the same interface with an NTC thermistor.
  *
  * The sensor is read without blocking. sensor_poll() checks once whether a new

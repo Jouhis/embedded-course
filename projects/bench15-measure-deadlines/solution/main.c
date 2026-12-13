@@ -8,7 +8,7 @@
  *   (idle)                                                     PC6  CN10 pin 19, toggled by the idle loop
  *
  * Utilization: 1/5 + 4/20 + 8/50 = 0.56, and 0.72 under load. Both are below the rate-monotonic
- * bound for three tasks, 3 x (2^(1/3) - 1) = 0.780 (lesson 94), so with rate-monotonic priorities
+ * bound for three tasks, 3 x (2^(1/3) - 1) = 0.780 (lesson 96), so with rate-monotonic priorities
  * (shorter period, higher priority) every deadline is met. Each task's deadline is its period:
  * xTaskDelayUntil() returns pdFALSE when the next release time has already passed, which this
  * program counts as a miss. Once a second the report on the ST-LINK's VCP prints the counts.

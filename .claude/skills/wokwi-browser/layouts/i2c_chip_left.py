@@ -1,4 +1,4 @@
-# Shared by 0063 and 0100: the mystery chip stands upright (rotate 270, label reads up the
+# Shared by 0064 and 0102: the mystery chip stands upright (rotate 270, label reads up the
 # page; at 180 it would read upside down) above-left of the Pico. SDA/SCL are at its bottom,
 # so GP4 and GP5 rise into them. SDA is the left pin but GP4 is the upper Pico pin, so the
 # SDA wire crosses SCL once: forced by the pin order.

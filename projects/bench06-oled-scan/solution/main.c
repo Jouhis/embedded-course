@@ -1,6 +1,6 @@
 /* Bench lab 6: the OLED that doesn't answer.
  *
- * Lesson 61's driver sends to address 0x3C and ignores the result. That works in Wokwi, where
+ * Lesson 62's driver sends to address 0x3C and ignores the result. That works in Wokwi, where
  * the panel is set to 0x3C in diagram.json. A real module may be strapped to 0x3D (its SA0
  * pin, SSD1306 datasheet section 8.1.5), its silkscreen may print the 8-bit forms 0x78 or 0x7A,
  * and after a reset in the middle of a transfer a device can be left holding SDA low.
