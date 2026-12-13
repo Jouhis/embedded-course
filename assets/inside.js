@@ -363,7 +363,8 @@
      tick(t) formats an axis label for "t units ago". */
   function analyzer(o) {
     let W = o.width || 1200, x1 = W - 12;
-    const x0 = 150, lh = 28, n = o.lanes.length, secs = o.secs;
+    const x0 = 150, lh = 28, n = o.lanes.length;
+    let secs = o.secs, steps0 = o.steps || 8;
     const svg = S("svg", { viewBox: `0 0 ${W} ${n * lh + 26}`, role: "img", "aria-label": "Logic analyzer" });
     const gridG = S("g");
     svg.append(gridG);
@@ -387,12 +388,15 @@
       els: [head, E("div", { class: "pane" }, [svg])],
       push(t, sig) { hist.push([t, sig]); while (hist.length && hist[0][0] < t - secs * 1.1) hist.shift(); },
       clear() { hist.length = 0; },
+      /* A new window length (a demo whose speed spans decades keeps the window a few wall seconds long). */
+      setSecs(sx) { if (sx === secs) return; secs = sx; if (W < 900) grid(4, 2); else grid(steps0); },
+      get secs() { return secs; },
       /* Narrow screens: a smaller coordinate width, so the lane names stay readable. */
       resize(w) {
         if (w === W) return;
         W = w; x1 = W - 12;
         svg.setAttribute("viewBox", `0 0 ${W} ${n * lh + 26}`);
-        if (W < 900) grid(4, 2); else grid(o.steps || 8);
+        if (W < 900) grid(4, 2); else grid(steps0);
       },
       draw(now) {
         const X = t => x1 - (now - t) / secs * (x1 - x0);
