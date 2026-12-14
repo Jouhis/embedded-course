@@ -243,12 +243,12 @@ An input circuit with two thresholds, one for rising and one for falling edges. 
 _Avoid_: Hysteresis input (say Schmitt trigger for the circuit and hysteresis for the gap)
 
 **Thermal resistance**:
-The temperature rise per watt of power on a heat path, written R<sub>θ</sub> in °C/W. A datasheet gives junction to case (for sizing a heatsink) and junction to ambient (the part on its own).
-_Avoid_: Heat resistance (informal)
+The temperature rise per watt dissipated on a heat path, written R<sub>θ</sub> in °C/W. A datasheet gives junction to ambient, R<sub>θJA</sub>, for the part on its own with no heatsink, and junction to case, R<sub>θJC</sub>, for sizing a heatsink.
+_Avoid_: Heat resistance (informal), heatsink resistance (the heatsink has its own value)
 
 **Gate charge**:
-The total charge, Q<sub>g</sub> in nanocoulombs, that the gate driver must move to switch a MOSFET. A driver's current sets how long the switch takes: t = Q<sub>g</sub> ÷ I.
-_Avoid_: Gate capacitance (a different, smaller quantity, C<sub>iss</sub>)
+The total charge, Q<sub>g</sub> in nanocoulombs, that the gate driver must move to take a MOSFET's gate to a stated gate voltage, given on the datasheet. The driver's current sets how long the switch takes: t = Q<sub>g</sub> ÷ I.
+_Avoid_: Gate capacitance (a different, smaller quantity, C<sub>iss</sub> in picofarads)
 
 **Buck-boost converter**:
 A switching regulator that steps the voltage down or up, depending on its input, while holding a fixed output. The Pico's 3.3 V regulator is one.
@@ -321,14 +321,6 @@ _Avoid_: Loading (which describes a voltmeter or a load drawing current from a n
 **Overdrive**:
 The gate-source voltage above a MOSFET's threshold, V_GS − V_GS(th). The drain current in saturation rises with the square of the overdrive.
 _Avoid_: Gate voltage (which is the full V_GS, not the amount above threshold)
-
-**Gate charge (Q_G)**:
-The charge a MOSFET gate must receive to take it to a stated gate voltage, given on the datasheet in nanocoulombs. Switching time is about Q_G ÷ the drive current.
-_Avoid_: Gate capacitance (a different measure, given as Ciss in picofarads)
-
-**Thermal resistance (R_θJA)**:
-The temperature rise of a device's junction above the ambient air per watt dissipated, in °C/W, with no heatsink. The junction-to-case value, R_θJC, applies when the case is held by a heatsink.
-_Avoid_: Heat sink resistance (the heatsink has its own value)
 
 **Forced gain**:
 The ratio I_C ÷ I_B that a base current is designed to give, usually about 10 for a switch. It is below the transistor's real gain, so the switch stays saturated when the gain varies.
@@ -780,10 +772,6 @@ _Avoid_: System timer (the name is SysTick)
 A timeout check that subtracts the start time in unsigned arithmetic, so it stays correct when the counter wraps.
 _Avoid_: Deadline comparison (a raw comparison of times fails at the wrap)
 
-**HAL (hardware abstraction layer)**:
-A header and one implementation file per board, so that the application calls logical functions and never names a register or a pin.
-_Avoid_: Driver (a driver talks to one device, the HAL talks to the board)
-
 **Circular mode (DMA)**:
 A DMA mode in which the count and the address reload at the end of the buffer, so the transfer runs forever into a ring buffer.
 _Avoid_: Ring mode (informal)
@@ -861,8 +849,8 @@ A compiler that runs on one kind of processor (the host) and produces machine co
 _Avoid_: Cross toolchain (acceptable in conversation)
 
 **Object file**:
-The output of the compiler for one source file: machine code and a symbol table, with calls to other files left unresolved. It cannot run until the linker joins it into an ELF file. Usually named `.o`.
-_Avoid_: Binary (too vague)
+The output of the compiler or assembler for one source file: machine code, data and a symbol table, with calls to other files left unresolved and no final addresses yet. It cannot run until the linker joins it into an ELF file. Usually named `.o`.
+_Avoid_: Binary (too vague: an object file is not a runnable image)
 
 **Symbol table**:
 The list in an object or ELF file of the names it defines and the names it needs, with their addresses once the linker has placed them.
@@ -993,8 +981,8 @@ Bit 0 of a function address in C, set to mark Thumb code. The code itself starts
 _Avoid_: Odd address (the bit is a marker, not the location)
 
 **Deadline**:
-A stored time at which an action must happen next. The loop compares the current time with it, and after the action it advances the stored value from its old value, not from the current time.
-_Avoid_: Timeout (when the check repeats)
+A stored time at which an action must happen next. A super-loop compares the current time with it on every pass and runs the action once it has passed, instead of waiting; after the action it advances the stored value from its old value, not from the current time.
+_Avoid_: Timeout (acceptable only when a wait is actually bounded)
 
 **Imprecise fault**:
 A bus fault reported after the core has already run later instructions, typically from a buffered store. On the Cortex-M3 it sets IMPRECISERR in the CFSR, writes no address to BFAR, and the stacked PC belongs to a later instruction.
@@ -1035,8 +1023,8 @@ Code that waits, stopping the CPU core from doing anything else until a conditio
 _Avoid_: Synchronous
 
 **Hardware abstraction layer (HAL)**:
-A software layer that exposes hardware through a portable API so that higher layers don't touch peripheral registers. "STM32 HAL" is ST's specific library.
-_Avoid_: Driver (a driver sits on top of, or is part of, a HAL)
+A software layer that exposes the hardware through a portable API, so that the application calls logical functions and never names a register or a pin. In the course's own projects it is a header and one implementation file per board; "STM32 HAL" is ST's library of the same kind.
+_Avoid_: Driver (a driver talks to one device and sits on top of, or is part of, a HAL)
 
 **Wokwi**:
 The simulator used in this course. It runs real firmware against virtual MCUs and parts, described in `diagram.json` and configured by `wokwi.toml`.
@@ -1075,8 +1063,8 @@ A pin the CPU can drive high or low, or read as an input. On the RP2040 its leve
 _Avoid_: IO (too vague on its own)
 
 **SIO (single-cycle IO)**:
-The RP2040 block at 0xD0000000 that holds the GPIO registers and FIFOs. Each core reaches it through its IOPORT in one cycle, and it is not on the main bus.
-_Avoid_: GPIO block (the SIO also holds FIFOs and spinlocks)
+The RP2040 block at 0xD0000000 that holds the GPIO output, output-enable and input registers, the inter-core FIFOs and the spinlocks. Each core reaches it through its IOPORT in one cycle, unlike the two-cycle system bus, and its set, clear and XOR aliases change only the bits named in a write.
+_Avoid_: GPIO block or GPIO registers (the SIO also holds FIFOs and spinlocks)
 
 **Atomic alias (SET, CLR, XOR)**:
 A write-only register address that changes only the bits named in the written value. It sets, clears or toggles the bits of its partner register in one store, so no read is needed.
@@ -1095,8 +1083,8 @@ A debounce that keeps a counter, which rises while the input reads pressed and f
 _Avoid_: Averaging (an integrator counts steps; it does not average values)
 
 **UART (universal asynchronous receiver-transmitter)**:
-A serial port with no shared clock line. Each byte is a start bit, the data bits and a stop bit, sent at a fixed baud rate.
-_Avoid_: Serial (too broad: USB and SPI are serial too)
+A peripheral that sends and receives bytes as serial frames over a pair of wires with no shared clock line. Each frame is a start bit, the data bits and a stop bit, sent at an agreed baud rate.
+_Avoid_: Serial (too broad: USB and SPI are serial too; "serial port" is fine for the PC side)
 
 **Baud rate**:
 The number of signal symbols per second on a serial line. For the UART, one symbol is one bit, so 115200 baud carries 115200 bits per second.
@@ -1125,10 +1113,6 @@ _Avoid_: Flowchart (a diagram, not the running code)
 **Transition table**:
 A two-dimensional table indexed by state and event, giving the next state for each pair. A cell that keeps the current state means the event is ignored in that state.
 _Avoid_: Lookup table (too general)
-
-**Deadline (timer)**:
-A stored timer value at which an action should happen. A super-loop checks it on every pass and runs the action once it has passed, instead of waiting.
-_Avoid_: Timeout (acceptable when a wait is actually bounded)
 
 **Wraparound (timer)**:
 The return of a counter to zero after its maximum value. A 32-bit microsecond counter wraps every 2³² µs, about 71.6 minutes. Comparisons must subtract first, so they stay correct across the wrap.
@@ -1386,10 +1370,6 @@ _Avoid_: Zero-initialised data (acceptable in prose, but use .bss for the sectio
 The first build stage. It expands #include lines and macros as text, before the compiler runs, and it knows nothing about types or registers.
 _Avoid_: Compiler (the compiler is the next stage)
 
-**Object file (.o)**:
-The assembler's output: machine code and data for one source file, with symbols whose final addresses the linker has not yet set.
-_Avoid_: Binary (an object file is not a runnable image)
-
 **Map file**:
 The text file the linker writes, which lists each section and symbol with its address and load address. The STM32 template writes it as blink.map.
 _Avoid_: Symbol table (the ELF file holds the symbol table; the map file is a report)
@@ -1479,8 +1459,8 @@ A counter that increases on every tick and wraps at its maximum value, and that 
 _Avoid_: Wrapping index (a masked counter is an index, the counter itself is not)
 
 **Overrun error (ORE)**:
-A USART status flag set when a new byte arrives before the previous one has been read, so the older byte is lost. Clearing it needs a read of the status register followed by a read of the data register.
-_Avoid_: Buffer overflow (that is a software ring buffer condition, which is a different event)
+The receiver's error, and the USART status flag for it, when a new byte arrives before the previous one was read, so the older byte is lost. Clearing it needs a read of the status register followed by a read of the data register, and the receiver accepts no more bytes until then.
+_Avoid_: Buffer overflow (a software ring buffer condition, a different event)
 
 **Active low**:
 A signal or LED that is asserted, or lit, when its pin is at logic 0. An LED on the Blue Pill's PC13 is active low, because it lights when the pin is driven low.
@@ -1954,10 +1934,6 @@ _Avoid_: Screen buffer (informal)
 The first 256 kB of RP2040 SRAM, where consecutive words go to four different 64 kB banks, so parallel accesses rarely collide.
 _Avoid_: Interleaved (a near synonym, but the datasheet says striped)
 
-**Single-cycle IO (SIO)**:
-The RP2040 block that holds the GPIO output, output-enable and input registers. Each core reaches it through its IOPORT, so every access takes one cycle, unlike the two-cycle system bus. Its set, clear and XOR aliases change only the bits named in a write.
-_Avoid_: GPIO registers (too vague)
-
 **Pad**:
 The electrical interface between a chip's internal logic and a package pin. It sets drive strength, pull-up or pull-down, input enable and schmitt trigger.
 _Avoid_: Pin (for the electrical circuit only)
@@ -1965,10 +1941,6 @@ _Avoid_: Pin (for the electrical circuit only)
 **Function select**:
 The field in a GPIO's control register that routes the pin to the SIO or to a peripheral such as a UART or PWM. Function 5 is SIO on the RP2040.
 _Avoid_: Mux (informal)
-
-**UART**:
-A universal asynchronous receiver/transmitter: a peripheral that sends and receives bytes as serial frames, with a start bit, data bits and a stop bit, over a pair of wires at an agreed baud rate.
-_Avoid_: Serial port (acceptable for the PC side)
 
 **FIFO**:
 A first-in, first-out hardware buffer between the CPU and a peripheral, such as the UART's 32-entry transmit and receive queues.
@@ -2033,10 +2005,6 @@ _Avoid_: DMA trigger (informal)
 **Polling**:
 Checking a device's status or a pin's level in a loop, instead of waiting for an interrupt. Simple and deterministic, but the check costs CPU time on every pass, and a short event can be missed between passes.
 _Avoid_: Busy-wait (a polling loop that waits for a condition with nothing else to do)
-
-**Overrun error (UART)**:
-The receiver's error when a new byte arrives before the previous one was read. The overrun flag must be cleared, here by reading the status register and then the data register, before the receiver accepts more bytes.
-_Avoid_: Buffer overflow (the hardware has no software buffer in this sense)
 
 ## STM32 and CMSIS
 
@@ -2793,10 +2761,6 @@ _Avoid_: Old data (too vague to test for)
 **RFC 2217**:
 A standard for serial ports over TCP. The Wokwi simulator serves its serial line on a TCP port with it, so a host script can talk to the simulated board. The port is set with rfc2217ServerPort in wokwi.toml.
 _Avoid_: Serial over IP (the general idea, not the protocol)
-
-**STAR method**:
-A four-part answer to a behavioural question: Situation, Task, Action and Result. The Action should say what you did, and the Result should be measured.
-_Avoid_: Storytelling (too loose; STAR is a checklist for the answer)
 
 **Metacognition**:
 Thinking about your own thinking: noticing whether you actually know something before you assume you do.
