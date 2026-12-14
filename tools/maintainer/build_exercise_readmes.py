@@ -34,8 +34,8 @@ SECTION = {
                             ("0092", "Try it in the FreeRTOS project")],
     "0096-stack-and-timing": [("0095", "Try it: measure the stacks"),
                               ("0096", "Try it: time the tasks and check the bound")],
-    "0126-dryer-modbus-bootloader": [("0126", "Try it: the register that starts the dryer"),
-                                     ("0127", "Try it: the bootloader in the simulator")],
+    "0127-dryer-modbus-bootloader": [("0127", "Try it: the register that starts the dryer"),
+                                     ("0128", "Try it: the bootloader in the simulator")],
 }
 
 
@@ -43,11 +43,11 @@ SECTION = {
 # firmware's application files), or that continue a previous lesson's work in the same folder.
 # project -> [(path from the starter folder, note)]
 FILES = {
-    "0123-dryer-host-tests": [("../../0124-dryer-drivers/starter/app/ntc.c",
+    "0124-dryer-host-tests": [("../../0125-dryer-drivers/starter/app/ntc.c",
                                "the tests here compile this file")],
-    "0124-dryer-drivers": [("app/safety.c", "and `app/ntc.c` from lesson 123, if you haven't "
+    "0125-dryer-drivers": [("app/safety.c", "and `app/ntc.c` from lesson 124, if you haven't "
                                             "done it yet")],
-    "0125-dryer-host-tests": [("../../0125-dryer-rtos-pid/starter/app/controller.c",
+    "0126-dryer-host-tests": [("../../0126-dryer-rtos-pid/starter/app/controller.c",
                                "the tests here compile this file")],
 }
 SCENARIO = re.compile(r"\.ya?ml$")   # Wokwi CI scenarios (press-button.yaml), not learner work

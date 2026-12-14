@@ -3,7 +3,7 @@
 **Mission (draft):** Learn embedded development from the electronics up, and finish with a complete, tested capstone project.
 **Learner:** Already programs; new to electronics.
 **Platforms:** Raspberry Pi Pico (RP2040, Pico SDK, C) and STM32 Blue Pill (STM32F103, CMSIS + HAL), simulated with Wokwi in VS Code.
-**Size:** 129 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 116 and 117 to 120, Lab 6 and Checkpoint 7.
+**Size:** 130 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 117 and 118 to 121, Lab 6 and Checkpoint 7.
 
 **Legend**
 - 🔧 lab
@@ -199,28 +199,29 @@
 113. Digital filtering: moving average and IIR filters
 114. ⭐ IMU and sensor fusion: gyro drift and a complementary filter
 115. PID control
-116. ⭐ The FPU, CMSIS-DSP and an FFT
+116. Closed-loop motor control: encoder speed, cascaded loops and motion profiles
+117. ⭐ The FPU, CMSIS-DSP and an FFT
 
 > 🔬 Bench labs you can do now (optional, real board): 17 (Mains hum on the ADC).
 
 ## Part 10: Electives
 These four lessons are optional: each opens a field the course only touches, so take the ones that match where you are going.
 
-117. ⭐ PCB design in KiCad: from schematic to board
-118. ⭐ Embedded Linux: when to use it instead of an MCU
-119. ⭐ Embedded Rust on the Pico (including setup)
-120. ⭐ Functional safety: IEC 61508 and ISO 26262
+118. ⭐ PCB design in KiCad: from schematic to board
+119. ⭐ Embedded Linux: when to use it instead of an MCU
+120. ⭐ Embedded Rust on the Pico (including setup)
+121. ⭐ Functional safety: IEC 61508 and ISO 26262
 
 ## Part 11: Capstone
-121. Capstone 1: requirements and the state machine for a filament-dryer controller
-122. Capstone 2: layered architecture, tasks, and the pin map
-123. Capstone 3: the NTC driver and unit tests
-124. Capstone 4: heater PWM, buttons, display, and safety checks
-125. Capstone 5: RTOS threads and PID heater control
-126. Capstone 6: Modbus RTU interface and the host master
-127. Capstone 7: the bootloader and the image layout
-128. Capstone 8: CI and the finished capstone
-129. Next steps: real hardware to buy, communities
+122. Capstone 1: requirements and the state machine for a filament-dryer controller
+123. Capstone 2: layered architecture, tasks, and the pin map
+124. Capstone 3: the NTC driver and unit tests
+125. Capstone 4: heater PWM, buttons, display, and safety checks
+126. Capstone 5: RTOS threads and PID heater control
+127. Capstone 6: Modbus RTU interface and the host master
+128. Capstone 7: the bootloader and the image layout
+129. Capstone 8: CI and the finished capstone
+130. Next steps: real hardware to buy, communities
 
 > 🔬 Bench labs you can do now (optional, real board): 18 (The capstone on the bench).
 
@@ -337,7 +338,7 @@ Part 9
   - Parts: 30 cm jumper wire, 1 MΩ resistor
 
 Part 11
-- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 128). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
+- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 129). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: heat-resistant tape
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors, two pushbuttons, 10 kΩ NTC, 10 kΩ, 22 Ω 5 W resistor, logic-level N-MOSFET, 100 Ω, LED and 330 Ω

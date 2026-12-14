@@ -1,4 +1,4 @@
-/* safety.c: the safety checks (lesson 124). */
+/* safety.c: the safety checks (lesson 125). */
 #include "safety.h"
 
 void runaway_reset(runaway_t *r) {

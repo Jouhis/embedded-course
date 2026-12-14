@@ -5,7 +5,7 @@
  * A keypad and a door switch in; relays out for the magnetron, the turntable motor and the lamp, plus a buzzer.
  * The firmware is a switch-based state machine run every 10 ms: IDLE, COOKING, PAUSED, DONE. Half power is
  * slow PWM of the magnetron relay: on 2 s of every 4 s. The magnetron's supply also runs through a second door
- * switch in hardware, so an open door stops it whatever the firmware does (the idea of lesson 120).
+ * switch in hardware, so an open door stops it whatever the firmware does (the idea of lesson 121).
  * Watchdog (lesson 86): every pass of the loop kicks it; if the kicks stop for 100 ms it resets the chip, and
  * after a reset every output starts off. "Freeze" simulates a bug that hangs the loop with the outputs as they
  * were. Illustrative: the 100 ms timeout, the 0.3 s boot, the 4 s PWM period, the heating rate of the food.
@@ -110,7 +110,7 @@
     // ---- callouts
     const co = I.callouts(s, [
       ["door", 60, 124, 150, "Door switch", ["A GPIO input. Opened while", "cooking: PAUSED and every", "output off."], [52, 56], [366, 112]],
-      ["lock", 215, 124, 150, "Hardware interlock", ["A second switch sits in the", "magnetron's supply: an open", "door stops it, bug or not."], [120], [105, 460]],
+      ["lock", 215, 124, 150, "Hardware interlock", ["A second switch sits in the", "magnetron's supply: an open", "door stops it, bug or not."], [121], [105, 460]],
       ["mag", 60, 224, 150, "Magnetron relay", ["Half power is slow PWM:", "on 2 s of every 4 s. The", "relay cannot switch faster."], [59, 14], [105, 470]],
       ["out", 215, 224, 150, "Other outputs", ["Turntable and lamp relays,", "and a buzzer driven with", "PWM for the beep."], [51, 59], [325, 470]],
       ["keys", 386, 8, 170, "Keypad", ["Four keys, scanned and", "debounced in the loop."], [52], [470, 116]],

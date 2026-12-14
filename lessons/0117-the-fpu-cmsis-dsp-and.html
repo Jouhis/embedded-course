@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The FPU, CMSIS-DSP and an FFT · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0117">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>The FPU, CMSIS-DSP and an FFT</h1>
+  <p class="subtitle">Floating-point hardware and a spectrum on the chip</p>
+
+  <div class="goal">
+    By the end of this lesson you can tell from a disassembly whether float code runs on an FPU or in software, explain what the discrete Fourier transform computes and how the FFT computes it in (N ÷ 2)·log<sub>2</sub>N butterflies, choose the sample rate, length and window of a spectrum, read a frequency and an amplitude from its bins, and know when to use Arm's CMSIS-DSP library instead of your own transform.
+  </div>
+
+  <h2>Finding the frequency in a sensor signal</h2>
+  <p>
+    The filters of <a href="0113-digital-filtering.html">lesson 113</a> removed noise whose character we already knew. Sometimes the question comes first: a pressure reading wobbles, and before choosing a filter we need to know at what frequency. If it is 50 Hz, it is hum from the mains wiring; if it follows the motor's speed, it is vibration; if it is a single tone that grows over the weeks, it may be a bearing wearing out. A spectrum answers that question by splitting a block of samples into the frequencies it contains.
+  </p>
+  <p>
+    Computing a spectrum takes thousands of multiplications of fractional numbers, so it is also a good test of the hardware that does floating-point arithmetic. We start there, with the difference between the Pico's RP2040 and the Pico 2's RP2350, then build the transform from its definition, make it fast with the FFT, and run it in Wokwi on a signal with hum in it.
+  </p>
+
+  <h2>Floating point with and without an FPU</h2>
+  <p>
+    <a href="0021-fixed-point-vs-floating-point.html">Lesson 21</a> showed what a <code>float</code> stores: a sign, an exponent and a fraction. Adding two of them means aligning the exponents, adding the fractions and rounding, which an integer-only core does with dozens of shifts and adds. A <strong><a href="../reference/glossary.html#fpu-floating-point-unit">floating-point unit</a></strong>, or FPU, is hardware that does the same work in one instruction.
+  </p>
+  <p>
+    The RP2040's Cortex-M0+ cores have no FPU. The SDK's <code>pico_float</code> library replaces the compiler's float routines with optimized ones in the chip's boot ROM, and the RP2040 datasheet lists their average cost: 71 cycles for an addition and 58 for a multiplication in the V2 and V3 ROMs <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet, section 2.8.3.2, Table 170</a>. The RP2350's Cortex-M33 cores "are configured with the standard Arm single-precision floating point unit", and calculations with <code>float</code> in C use it automatically, while <code>double</code> goes to a smaller double-precision coprocessor (DCP) that RP2350 adds to each core <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet, sections 3.6.2 and 3.6.4</a>.
+  </p>
+  <p>
+    The difference is visible in the disassembly (<a href="0032-reading-arm-assembly.html">lesson 32</a>). The same line of C, <code>re[bot] * wr</code>, compiles for the Pico 2 to one instruction, and for the Pico to a call:
+  </p>
+  <pre><code class="language-armasm">@ Pico 2 (RP2350, Cortex-M33 with FPU): an FPU instruction on registers s0 to s31
+vmul.f32  s14, s15, s12
+@ Pico (RP2040, Cortex-M0+): a call to the SDK's wrapper around the boot ROM routine
+bl        100029c6 &lt;__wrap___aeabi_fmul&gt;</code></pre>
+  <p>
+    The FPU has its own 32 single-precision registers, which an interrupt handler would have to save as well. The Cortex-M33 saves them lazily: it delays stacking them, on top of the registers that <a href="0034-exceptions-and-interrupt-entry.html">lesson 34</a> showed being stacked on entry, until the handler executes its first floating-point instruction, so an ISR that uses only integers keeps its short entry <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet, section 3.7.2.4.1</a>.
+  </p>
+
+  <h2>The discrete Fourier transform</h2>
+  <p>
+    A block of N samples, taken at a sample rate f<sub>s</sub>, can be written exactly as a sum of N ÷ 2 + 1 sine waves at evenly spaced frequencies, each with its own amplitude and phase. The <strong><a href="../reference/glossary.html#discrete-fourier-transform">discrete Fourier transform</a></strong> (DFT) finds them. For each frequency index k it multiplies the samples by a cosine and a sine at that frequency and sums the products, which is large when the signal contains that frequency and averages out to near zero when it does not:
+  </p>
+  <p class="eq"><span>X[k] = Σ<sub>i = 0…N−1</sub> x[i] × (cos(2πki ÷ N) − j sin(2πki ÷ N))</span><span class="eq-n">(1)</span></p>
+  <p>
+    where x[i] is sample i, X[k] a complex number, and j the imaginary unit. The cosine part ends up in the real part of X[k] and the sine part in the imaginary part; the magnitude √(re² + im²) says how much of frequency k there is, whatever its phase. Each k is called a <strong><a href="../reference/glossary.html#frequency-bin">frequency bin</a></strong>, and bin k stands for
+  </p>
+  <p class="eq"><span>f<sub>k</sub> = k × f<sub>s</sub> ÷ N</span><span class="eq-n">(2)</span></p>
+  <p>
+    where f<sub>k</sub> is in hertz. The bins are f<sub>s</sub> ÷ N apart, so the resolution is set by how long the block lasts, N ÷ f<sub>s</sub> seconds, and not by the sample rate alone. Bin N ÷ 2 is the Nyquist frequency of lesson 113, f<sub>s</sub> ÷ 2. For a real signal the bins above it are a mirror image of those below, so only bins 0 to N ÷ 2 carry information, and bin 0 is the average of the block. A tone of amplitude A that lands exactly on a bin gives a magnitude of A × N ÷ 2 there.
+  </p>
+
+  <h2>The FFT and its butterflies</h2>
+  <p>
+    Equation 1 costs N complex multiplications for each of the N bins, N² in all: 65&nbsp;536 for a block of 256 samples. The <strong><a href="../reference/glossary.html#fft-fast-fourier-transform">fast Fourier transform</a></strong> (FFT) gets exactly the same result with far fewer, by splitting the work. A DFT of N points equals two DFTs of N ÷ 2 points, one of the even-numbered samples and one of the odd-numbered ones, combined with one multiplication per pair. Each half splits again in the same way, down to single samples, so a block whose length is a power of two needs log<sub>2</sub>N stages.
+  </p>
+  <p>
+    Each stage combines pairs of values with a <strong>butterfly</strong>, named after the shape of its diagram in Figure 1:
+  </p>
+  <p class="eq"><span>a′ = a + w × b, &nbsp; b′ = a − w × b</span><span class="eq-n">(3)</span></p>
+  <p>
+    where a and b are the two complex values, w = cos(2πm ÷ N) − j sin(2πm ÷ N) a <em>twiddle factor</em> that depends on the pair's position m, and a′ and b′ replace a and b in the same array. A stage has N ÷ 2 butterflies, so the whole transform takes (N ÷ 2) × log<sub>2</sub>N: 1024 for 256 samples instead of 65&nbsp;536. Because the splitting takes the even samples first, the input has to be reordered before the first stage, so that sample i sits at the index whose binary digits are i's in reverse order, <em>bit reversal</em>: with N = 8, sample 1 (001) moves to index 4 (100).
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 520 180" role="img" aria-label="An FFT butterfly. Input a runs straight to the top output and also diagonally to the bottom output. Input b is multiplied by the twiddle factor w, then runs straight to the bottom output, where it is subtracted, and diagonally to the top output, where it is added. The top output is a plus w b and the bottom output is a minus w b." style="max-width:600px">
+      <g fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="M60 50H360M60 130H138M166 130H360"/>
+        <circle cx="152" cy="130" r="14"/>
+        <path d="M220 50L360 130M220 130L360 50"/>
+        <circle cx="360" cy="50" r="4" fill="currentColor"/>
+        <circle cx="360" cy="130" r="4" fill="currentColor"/>
+        <path d="M364 50H410M364 130H410"/>
+        <path d="M403 45L411 50L403 55M403 125L411 130L403 135"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="13">
+        <text x="20" y="55">a</text>
+        <text x="20" y="135">b</text>
+        <text x="152" y="135" text-anchor="middle" font-size="12">×w</text>
+        <text x="338" y="152" font-size="16">−</text>
+        <text x="338" y="38" font-size="16">+</text>
+        <text x="418" y="55">a + w·b</text>
+        <text x="418" y="135">a − w·b</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. One butterfly of equation 3. The bottom input is multiplied by the twiddle factor w once, and the product is added to the top input for one output and subtracted from it for the other. In C this is four real multiplications and six additions or subtractions.</figcaption>
+  </figure>
+
+  <h2>Leakage and the Hann window</h2>
+  <p>
+    A tone that lands exactly on a bin gives one clean peak. Real tones rarely do: at f<sub>s</sub> = 1000 Hz and N = 256 the bins are 3.906 Hz apart, and 50 Hz falls at bin 12.8. The DFT treats the block as if it repeated forever, so a tone that does not complete a whole number of cycles in the block has a jump where the end meets the start, and that jump spreads energy into every bin. This is <strong><a href="../reference/glossary.html#spectral-leakage">spectral leakage</a></strong>, and it can bury a weak tone under the skirt of a strong one.
+  </p>
+  <p>
+    The usual cure is to multiply the block by a window that fades both ends to zero before the transform, so the ends always meet smoothly. The Hann window is a common choice:
+  </p>
+  <p class="eq"><span>w[i] = 0.5 − 0.5 cos(2πi ÷ N)</span><span class="eq-n">(4)</span></p>
+  <p>
+    where w[i] multiplies sample i. The price is a peak a few bins wide instead of one, and half the amplitude: a tone of amplitude A on a bin now gives A × N ÷ 4. Figure 2 shows the trade on the project's signal. Before the window, the samples also need their average removed, because a sensor reading of 2000 codes puts 2000 × 256 = 512&nbsp;000 into bin 0, which is far larger than any hum and would leak into the neighbouring bins as well.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 640 270" role="img" aria-label="Magnitude spectrum in decibels from 0 to 500 hertz. Both curves peak at 50 and 120 hertz. The unwindowed spectrum stays between minus 25 and minus 38 decibels between the two peaks and has a raised floor; the Hann-windowed spectrum drops to about minus 45 to minus 50 decibels within three bins of each peak." style="max-width:700px">
+      <g fill="none" stroke="currentColor" stroke-width="0.6" opacity="0.35"><path d="M60 74H600"/><path d="M60 118H600"/><path d="M60 162H600"/><path d="M60 206H600"/></g>
+      <g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M60 30V228H600"/></g>
+      <g fill="none" stroke="currentColor" stroke-linejoin="round">
+        <path d="M60.0 228.0L64.2 96.5L68.4 96.6L72.7 98.4L76.9 97.7L81.1 97.7L85.3 94.0L89.5 89.6L93.8 87.1L98.0 85.8L102.2 78.9L106.4 70.2L110.6 55.8L114.8 30.0L119.1 64.4L123.3 76.5L127.5 84.7L131.7 89.5L135.9 94.0L140.2 100.4L144.4 103.8L148.6 102.9L152.8 106.5L157.0 105.0L161.2 113.5L165.5 109.0L169.7 110.1L173.9 106.4L178.1 98.7L182.3 89.1L186.6 70.8L190.8 51.5L195.0 79.0L199.2 89.9L203.4 95.2L207.7 100.3L211.9 102.6L216.1 110.0L220.3 106.3L224.5 107.4L228.8 113.2L233.0 113.8L237.2 115.8L241.4 111.9L245.6 109.9L249.8 115.7L254.1 121.8L258.3 113.4L262.5 114.2L266.7 111.6L270.9 121.8L275.2 127.7L279.4 122.7L283.6 127.0L287.8 133.1L292.0 123.5L296.2 117.5L300.5 129.2L304.7 113.7L308.9 123.8L313.1 131.6L317.3 131.5L321.6 134.8L325.8 114.0L330.0 124.6L334.2 114.2L338.4 125.1L342.7 116.4L346.9 118.5L351.1 125.9L355.3 120.3L359.5 127.4L363.8 148.8L368.0 123.5L372.2 122.6L376.4 119.6L380.6 120.9L384.8 121.1L389.1 125.3L393.3 126.9L397.5 136.1L401.7 123.8L405.9 127.5L410.2 128.8L414.4 132.3L418.6 131.3L422.8 128.0L427.0 119.3L431.2 119.6L435.5 120.7L439.7 142.1L443.9 130.1L448.1 135.7L452.3 124.4L456.6 127.6L460.8 121.0L465.0 126.9L469.2 126.0L473.4 127.6L477.7 131.3L481.9 125.3L486.1 147.2L490.3 123.6L494.5 131.1L498.8 139.6L503.0 119.9L507.2 130.5L511.4 138.2L515.6 137.3L519.8 124.7L524.1 127.5L528.3 125.3L532.5 126.4L536.7 135.9L540.9 127.4L545.2 130.2L549.4 139.7L553.6 128.5L557.8 118.9L562.0 118.3L566.2 115.8L570.5 133.5L574.7 132.3L578.9 124.8L583.1 136.3L587.3 121.7L591.6 113.6L595.8 125.3L600.0 148.0" stroke-width="1.3" stroke-dasharray="5 3" opacity="0.8"/>
+        <path d="M60.0 97.9L64.2 108.7L68.4 114.8L72.7 118.5L76.9 144.4L81.1 139.8L85.3 147.8L89.5 150.0L93.8 154.2L98.0 119.2L102.2 117.5L106.4 89.6L110.6 37.7L114.8 30.0L119.1 49.4L123.3 102.7L127.5 122.0L131.7 137.2L135.9 150.3L140.2 133.3L144.4 150.6L148.6 137.5L152.8 139.7L157.0 131.6L161.2 131.0L165.5 145.2L169.7 138.9L173.9 133.8L178.1 127.7L182.3 99.9L186.6 56.8L190.8 51.2L195.0 73.6L199.2 116.5L203.4 148.2L207.7 146.8L211.9 142.4L216.1 129.9L220.3 126.5L224.5 137.6L228.8 147.0L233.0 133.9L237.2 137.0L241.4 158.0L245.6 142.6L249.8 160.2L254.1 125.4L258.3 117.6L262.5 116.8L266.7 126.8L270.9 124.2L275.2 134.3L279.4 140.4L283.6 137.0L287.8 139.1L292.0 127.5L296.2 123.3L300.5 124.2L304.7 125.5L308.9 138.3L313.1 134.7L317.3 144.2L321.6 135.9L325.8 126.0L330.0 131.5L334.2 131.0L338.4 133.6L342.7 134.3L346.9 132.4L351.1 135.6L355.3 142.5L359.5 146.5L363.8 129.1L368.0 141.9L372.2 156.0L376.4 149.3L380.6 185.8L384.8 154.8L389.1 177.7L393.3 157.4L397.5 142.8L401.7 135.8L405.9 128.5L410.2 135.9L414.4 181.9L418.6 139.7L422.8 161.9L427.0 138.5L431.2 149.0L435.5 132.5L439.7 125.7L443.9 139.6L448.1 143.5L452.3 143.0L456.6 140.0L460.8 135.4L465.0 136.3L469.2 148.8L473.4 154.7L477.7 127.7L481.9 125.1L486.1 127.5L490.3 128.0L494.5 148.2L498.8 133.8L503.0 125.9L507.2 134.5L511.4 150.2L515.6 151.6L519.8 136.3L524.1 138.0L528.3 159.9L532.5 159.4L536.7 142.6L540.9 137.2L545.2 137.2L549.4 137.7L553.6 132.1L557.8 116.3L562.0 119.2L566.2 129.9L570.5 145.6L574.7 127.5L578.9 127.5L583.1 143.0L587.3 163.6L591.6 131.9L595.8 184.8L600.0 137.5" stroke-width="1.8"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M330 12h26" stroke-dasharray="5 3"/><path d="M470 12h26" stroke-width="1.8"/></g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="11"><text x="54" y="34" text-anchor="end">0</text><text x="54" y="78" text-anchor="end">-20</text><text x="54" y="122" text-anchor="end">-40</text><text x="54" y="166" text-anchor="end">-60</text><text x="54" y="210" text-anchor="end">-80</text><text x="60" y="246" text-anchor="middle">0</text><text x="168" y="246" text-anchor="middle">100</text><text x="276" y="246" text-anchor="middle">200</text><text x="384" y="246" text-anchor="middle">300</text><text x="492" y="246" text-anchor="middle">400</text><text x="600" y="246" text-anchor="middle">500</text>
+        <text x="330" y="264" text-anchor="middle">frequency (Hz)</text>
+        <text x="8" y="22">dB</text>
+        <text x="362" y="16">no window</text>
+        <text x="502" y="16">Hann</text>
+        <text x="121" y="44">50.8 Hz</text>
+        <text x="197" y="66">121.1 Hz</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. The spectrum of the project's 256 samples at 1 kHz, after removing the average, in decibels below the strongest bin. Dashed: no window. Solid: Hann window. Both find the 50 Hz hum at bin 13 and the 120 Hz tone at bin 31. Without the window, the hum's leakage stays above −40 dB all the way to the 120 Hz tone; with it, the skirt falls to the noise floor within three bins of each peak. That floor, near −48 dB, comes from the ±16 codes of noise in the samples.</figcaption>
+  </figure>
+
+  <h2>Worked example: the hum in 256 samples</h2>
+  <p>
+    The Pico 2 project samples a reading of 2000 ADC codes with 300 codes of 50 Hz hum, 100 codes at 120 Hz and a little noise, at f<sub>s</sub> = 1000 Hz, and takes a 256-point FFT. Predict which bins the two tones land in, and how long the transform would take on the RP2040.
+  </p>
+  <ol class="steps">
+    <li><strong>The bin width</strong> by equation 2: 1000 ÷ 256 = 3.906 Hz. The block lasts 256 ms, and two tones closer than about two bins, 8 Hz, would merge.</li>
+    <li><strong>The hum:</strong> 50 ÷ 3.906 = 12.8, so the peak is in bin 13, which stands for 13 × 3.906 = 50.78 Hz. The 120 Hz tone: 120 ÷ 3.906 = 30.72, bin 31, 121.1 Hz.</li>
+    <li><strong>The highest frequency</strong> the spectrum shows is bin 128, 500 Hz. A 700 Hz tone would alias to 300 Hz before the FFT ever sees it, so the ADC's anti-aliasing filter of lesson 113 has to remove it first.</li>
+    <li><strong>The hum's amplitude</strong> from the magnitude. The board prints 18&nbsp;620 for bin 13, and with the Hann window A = 4 × 18&nbsp;620 ÷ 256 = 291 codes. That is 3 percent below the true 300, because 50 Hz lies 0.2 bins from the centre of bin 13 and the window's peak is slightly lower off centre.</li>
+    <li><strong>The work:</strong> (256 ÷ 2) × log<sub>2</sub>256 = 128 × 8 = 1024 butterflies, each four multiplications and six additions or subtractions: 4096 multiplications and 6144 additions.</li>
+    <li><strong>On the RP2040</strong>, with Table 170's averages: 4096 × 58 + 3072 × 71 + 3072 × 74 = 683&nbsp;008 cycles for the float operations alone, which is 5.5 ms at the SDK's default 125 MHz clock. On the RP2350 the same 10&nbsp;240 operations are 10&nbsp;240 FPU instructions.</li>
+  </ol>
+  <p>
+    In Wokwi the RP2040 build reports 7.2 ms, a little more than the estimate because the loads, stores and calls come on top, and the Pico 2 build reports 0.61 ms, twelve times faster. Wokwi's timing is a model of the chip rather than a measurement of it, so treat the ratio as a guide and measure on a real board before relying on a number.
+  </p>
+
+  <h2>The FFT in C</h2>
+  <p>
+    The project's <code>fft.c</code> is the same file on the PC and on the Pico 2. After bit reversal, three loops run the stages, the groups within a stage and the butterflies within a group:
+  </p>
+  <pre><code class="language-c">for (int len = 2; len &lt;= n; len &lt;&lt;= 1) {        // stages: groups of 2, 4, ... n
+    int half = len &gt;&gt; 1;
+    int step = n / len;                          // twiddle index stride for this stage
+    for (int start = 0; start &lt; n; start += len) {
+        for (int k = 0; k &lt; half; k++) {
+            float wr = cos_t[k * step], wi = sin_t[k * step];
+            int top = start + k, bot = top + half;
+            float tr = re[bot] * wr - im[bot] * wi;   // w * bottom, a complex multiply
+            float ti = re[bot] * wi + im[bot] * wr;
+            re[bot] = re[top] - tr;
+            im[bot] = im[top] - ti;
+            re[top] += tr;
+            im[top] += ti;
+        }
+    }
+}</code></pre>
+  <ul>
+    <li><code>len</code> is the size of the transforms being combined: the first stage joins single samples into pairs, the last joins two halves of n ÷ 2 into the whole.</li>
+    <li><code>cos_t</code> and <code>sin_t</code> hold the twiddle factors for k = 0 to n ÷ 2 − 1, computed once by <code>fft_init()</code>. Stage <code>len</code> needs every <code>step</code>-th entry, so one table serves all stages and the loop calls no <code>cosf</code>.</li>
+    <li>The six lines of the butterfly are equation 3 written out in real and imaginary parts, and they compile on the Pico 2 to the ten <code>.f32</code> instructions of the disassembly above.</li>
+    <li>The result replaces the input in <code>re</code> and <code>im</code>: an FFT needs no second buffer, which matters with 520 kB of RAM shared with everything else.</li>
+  </ul>
+
+  <h2>CMSIS-DSP, Arm's signal processing library</h2>
+  <p>
+    Writing an FFT once is the best way to understand one, but production firmware usually calls a library. Arm's CMSIS-DSP is "an optimized compute library for embedded systems" with kernels for Cortex-M and Cortex-A, covering filters, statistics, matrices and transforms including the FFT <a href="https://github.com/ARM-software/CMSIS-DSP" target="_blank" rel="noopener">CMSIS-DSP README</a>. Its functions come in versions for <code>float32_t</code> and for the fixed-point formats Q15 and Q31, and on cores with the Helium or Neon vector extensions most of them use vector instructions.
+  </p>
+  <p>
+    For a real signal like ours, the library offers <code>arm_rfft_fast_f32()</code>, which exploits the mirror symmetry to transform N real samples with an FFT of N ÷ 2 complex points. It is set up once per length with <code>arm_rfft_fast_init_f32(&amp;S, fftLen)</code>, which selects the tables for that size, and then called on each block <a href="https://github.com/ARM-software/CMSIS-DSP/blob/main/Include/dsp/transform_functions.h" target="_blank" rel="noopener">CMSIS-DSP, Include/dsp/transform_functions.h</a>. The workspace does not include CMSIS-DSP, so this lesson's project uses its own transform; the host tests that check ours against the DFT would check the library's output just as well.
+  </p>
+
+  <h2>Try it: the FFT host tests</h2>
+  <p>
+    The project <code>projects/0117-fft-host</code> tests the transform against the DFT of equation 1 and then the spectrum's behaviour. Build it from the workspace root.
+  </p>
+  <ol class="steps">
+    <li>Run <code>python -I tools/build.py projects/0117-fft-host/starter --test</code>. The summary reads <code>9 Tests 8 Failures</code>, because <code>fft_bit_reverse()</code> and the butterfly in <code>fft()</code> are placeholders.</li>
+    <li>Write <code>fft_bit_reverse()</code> in <code>src/fft.c</code> from the comment in the function. <code>test_bit_reverse_of_eight</code> passes when the order is 0, 4, 2, 6, 1, 5, 3, 7.</li>
+    <li>Write the butterfly from equation 3. All tests pass: <code>9 Tests 0 Failures 0 Ignored</code>. <code>test_fft_matches_the_dft</code> compares all 64 bins with the DFT to within 10<sup>−4</sup>.</li>
+    <li>Read <code>test_mean_left_in_hides_the_hum</code> and <code>test_window_cuts_the_leakage</code>: the first finds bin 0 as the peak when the average is left in, and the second checks that the window lowers the leakage at 156 Hz by more than 100 times.</li>
+  </ol>
+
+  <h2>Try it: the spectrum on the Pico 2</h2>
+  <p>
+    The project <code>projects/0117-fft-pico2</code> runs the same <code>fft.c</code> in Wokwi on a simulated Pico 2. To have a known signal with hum in it, the firmware makes the samples itself instead of reading the ADC, with the tones and the noise of the worked example.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0117-fft-pico2/starter</code>, build it with <code>python -I tools/build.py projects/0117-fft-pico2/starter</code> and start the simulation. It prints <code>FAILED: strongest peak at 332.0 Hz, expected the 50 Hz hum</code>, because the samples are never transformed and the peak search runs over the raw readings.</li>
+    <li>Follow the numbered comment in <code>main.c</code>: call <code>remove_mean()</code>, <code>hann()</code>, <code>fft_init()</code> and the timed <code>fft()</code>. The output reads <code>FFT OK: 256 points at 1000 Hz, 3.91 Hz per bin</code>, then peaks at 50.8 Hz and 121.1 Hz with magnitudes 18&nbsp;620.1 and 6126.3.</li>
+    <li>Remove the <code>hann()</code> call and run again. Predict first: the peaks stay in bins 13 and 31, and their magnitudes roughly double, because the window was halving them.</li>
+    <li>Run <code>arm-none-eabi-objdump -d --disassemble=fft build/blink.elf</code> and find the ten <code>vmul.f32</code>, <code>vadd.f32</code> and <code>vsub.f32</code> instructions of the butterfly.</li>
+    <li>To compare with the RP2040, set <code>PICO_BOARD</code> to <code>pico</code> in <code>CMakeLists.txt</code> and the board in <code>diagram.json</code> to <code>board-pi-pico</code>, delete the <code>build</code> folder and rebuild. The disassembly now shows calls to <code>__wrap___aeabi_fmul</code>, and the reported time grows from about 0.6 ms to about 7 ms.</li>
+  </ol>
+
+  <div class="win">You found two tones in a noisy signal with an FFT you wrote and tested against the DFT's definition, read their frequencies and amplitude from the bins, and saw the same C become FPU instructions on one chip and library calls on the other.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>A double constant in float code</h3>
+  <p>
+    The FFT on the Pico 2 is several times slower than expected, and the disassembly shows calls or coprocessor instructions in the middle of the butterflies. A constant written as <code>2.0</code> or <code>0.5</code> without the <code>f</code> suffix is a <code>double</code> in C, so the whole expression is promoted to double precision, which the RP2350's FPU does not do. Write <code>2.0f</code>, call <code>sinf</code> rather than <code>sin</code>, and build with <code>-Wdouble-promotion</code> to have the compiler point at each case.
+  </p>
+  <h3>The average left in the samples</h3>
+  <p>
+    The strongest peak is always in bin 0, or a weak tone near the bottom of the spectrum disappears. An ADC reading sits on an offset that is far larger than the signal of interest, and its leakage covers the low bins. Subtract the block's average before windowing, or skip bin 0 and its neighbours when searching for peaks.
+  </p>
+  <h3>A frequency that is not where it should be</h3>
+  <p>
+    A 50 Hz hum appears at 39 Hz, or a tone moves when the firmware changes. The bin frequency in equation 2 assumes the samples were taken at exactly f<sub>s</sub>; a sampling loop that runs slower than planned, or jitters, scales every frequency. Take the samples with a timer or DMA (<a href="0065-dma-on-the-rp2040.html">lesson 65</a>), and use the sample rate you actually configured in the calculation.
+  </p>
+  <h3>A tone above the Nyquist frequency</h3>
+  <p>
+    The spectrum shows a tone that the signal does not contain, at a frequency that changes in the opposite direction when the real one rises. A component above f<sub>s</sub> ÷ 2 has aliased into the band before the FFT saw it, and no processing after the ADC can tell it apart from a real one. Filter the analog signal before the ADC, or raise the sample rate, as lesson 113 describes.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: fixed point, single frequencies and averaged spectra</h2></summary>
+  <p>
+    On a core without an FPU, a Q15 or Q31 FFT is the usual way to keep the transform fast, at the cost of scaling. Each stage can double the values, so fixed-point FFTs shift the data right as they go, and the result comes out scaled by 1 ÷ N, with the precision lost at each shift. CMSIS-DSP's Q15 and Q31 transforms do this scaling internally, and their documentation says how the output format differs from the input's.
+  </p>
+  <p>
+    When only one frequency matters, such as checking for 50 Hz hum or detecting one tone of a keypad's DTMF signal, computing a single bin of equation 1 directly is cheaper than a whole FFT. The Goertzel algorithm does that with one multiplication and two additions per sample, as a small IIR filter of the kind lesson 113 built.
+  </p>
+  <p>
+    A single spectrum of a noisy signal is itself noisy. Vibration monitors average the magnitudes of many spectra, often from blocks that overlap by half, and compare the averaged spectrum against a stored reference to see when a peak grows. The FFT on the chip then sends a handful of numbers instead of every sample, which is what makes it worth running there.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>The RP2350's Cortex-M33 runs <code>float</code> arithmetic as single FPU instructions; the RP2040's Cortex-M0+ calls ROM routines that take 58 to 74 cycles per operation.</li>
+    <li>A <code>double</code> anywhere in a float expression, such as a constant without <code>f</code>, moves it off the single-precision FPU.</li>
+    <li>The DFT of N samples gives N ÷ 2 + 1 useful bins, k × f<sub>s</sub> ÷ N apart, up to the Nyquist frequency; the resolution is 1 ÷ (block duration).</li>
+    <li>The FFT computes the same result in (N ÷ 2)·log<sub>2</sub>N butterflies after reordering the input in bit-reversed order.</li>
+    <li>Remove the average and apply a window such as Hann before the transform, to keep the offset and leakage from hiding weaker tones.</li>
+    <li>With a Hann window, a tone of amplitude A near a bin gives a magnitude of about A × N ÷ 4.</li>
+    <li>CMSIS-DSP provides tested float and fixed-point FFTs for Cortex-M; check its output, like your own, against the DFT.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "A vibration sensor is sampled at 2000 Hz and transformed in blocks of 512 samples. How far apart are the frequency bins, in hertz?",
+        "answer": 3.90625, "tolerance": 0.01, "unit": "Hz",
+        "wrong": [
+          { "answer": 7.8125, "feedback": "That is 2000 ÷ 256, as if only the bins up to Nyquist counted. The spacing is f_s ÷ N with the full block length." },
+          { "answer": 0.256, "feedback": "That is the block's duration, 512 ÷ 2000 s, not the bin spacing. The spacing is its reciprocal." }
+        ],
+        "hint": "Equation 2 for k = 1.",
+        "why": "2000 ÷ 512 = 3.906 Hz, the same as the lesson's 1000 Hz and 256 points, because both blocks last 256 ms. Resolution comes from the block's duration."
+      },
+      { "type": "number",
+        "prompt": "With f_s = 1000 Hz and N = 256, which bin holds the peak of a 200 Hz tone?",
+        "answer": 51, "tolerance": 0.001, "unit": "",
+        "wrong": [
+          { "answer": 200, "feedback": "Bins are numbered, not in hertz. Divide the frequency by the bin width." },
+          { "answer": 52, "feedback": "200 ÷ 3.906 = 51.2, which is nearest to 51." }
+        ],
+        "hint": "k = f ÷ (f_s ÷ N), rounded to the nearest whole bin.",
+        "why": "200 × 256 ÷ 1000 = 51.2, so bin 51, which stands for 199.2 Hz. The peak's bin gives the frequency to within half a bin."
+      },
+      { "type": "number",
+        "prompt": "How many butterflies does a 1024-point radix-2 FFT compute?",
+        "answer": 5120, "tolerance": 0.001, "unit": "",
+        "wrong": [
+          { "answer": 1048576, "feedback": "That is N², the number of complex multiplications of the DFT itself." },
+          { "answer": 10240, "feedback": "That is N × log2 N. Each butterfly handles two points, so a stage has N ÷ 2 of them." }
+        ],
+        "hint": "(N ÷ 2) × log2 N.",
+        "why": "512 × 10 = 5120 butterflies against about a million multiplications for the DFT: the gap grows with N, which is why the FFT made spectra practical."
+      },
+      { "type": "mc",
+        "prompt": "A spectrum of a pressure sensor shows its strongest peak in bin 0 and nothing else stands out, although the signal visibly wobbles at about 30 Hz. What is the first thing to fix?",
+        "options": [
+          "Subtract the block's average before the FFT",
+          "Raise the sample rate to make bins narrower",
+          "Replace the float FFT with a Q15 version",
+          "Take a longer block, such as 4096 samples"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The sensor's offset is many times the wobble, so bin 0 dominates and its leakage covers the low bins.",
+          "A higher sample rate with the same N makes the bins wider, not narrower, and the offset stays.",
+          "Fixed point changes speed and precision, not the offset in bin 0.",
+          "A longer block narrows the bins, but bin 0 still dominates the search for the strongest peak."
+        ],
+        "hint": "What does bin 0 hold?",
+        "why": "Bin 0 is the sum of the samples. A sensor's operating point is almost always far larger than the variation of interest, so removing it is the first step of every spectrum."
+      },
+      { "type": "mc",
+        "prompt": "On a Pico 2, the line <code>y = 0.5 * x * w;</code> with float x and w appears in the disassembly as a call to a double routine. Why?",
+        "options": [
+          "0.5 is a double, so the product is computed as double",
+          "The FPU cannot multiply three values at once",
+          "The compiler is not allowed to use the FPU there",
+          "Multiplying by 0.5 needs a division routine"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Without the f suffix the constant is a double, the usual arithmetic conversions promote x and w to double, and the RP2350's FPU only does single precision. Write 0.5f.",
+          "Two multiplications in a row are two FPU instructions; the number of operands is not the problem.",
+          "Nothing in the code forbids the FPU; the types send the work elsewhere.",
+          "A multiplication by 0.5 is still a multiplication."
+        ],
+        "hint": "What type does C give the literal 0.5?",
+        "why": "One missing letter moves a whole expression off the FPU. -Wdouble-promotion makes GCC warn about every such promotion."
+      },
+      { "type": "mc",
+        "prompt": "A 51 Hz tone and a 54 Hz tone are both present, sampled at 1000 Hz with N = 256 and a Hann window. The spectrum shows one wide peak. What change separates them?",
+        "options": [
+          "Use a longer block, such as N = 1024",
+          "Raise the sample rate to 4000 Hz",
+          "Remove the Hann window entirely",
+          "Remove the average from the block"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. At N = 1024 the bins are 0.98 Hz apart, and tones 3 Hz apart fall three bins from each other.",
+          "With N unchanged, a higher rate makes the bins wider: 15.6 Hz.",
+          "Without the window each peak is narrower, but at 3.9 Hz per bin the tones are still less than a bin apart, and leakage gets worse.",
+          "The average affects bin 0, not tones at 51 and 54 Hz."
+        ],
+        "hint": "What sets the bin spacing, and how far apart are the tones in bins now?",
+        "why": "Separating close frequencies takes time: the block has to last longer than about two over their difference. No processing trick replaces the samples that were never taken."
+      },
+      { "type": "reflect",
+        "prompt": "A colleague's FFT finds the hum at 48.8 Hz instead of 50 Hz on the bench, though the host tests pass. List what you would check, in order, and what each check would show.",
+        "hint": "The host tests show the transform is right. What is different on the board?",
+        "answer": "First the bin arithmetic: 48.8 Hz could simply be the bin nearest to 50 Hz for that f_s and N, so compute k × f_s ÷ N for the neighbouring bins; with 1000 Hz and 256 points the nearest is 50.8 Hz, not 48.8. Next the real sample rate: time a block of samples with the timer or toggle a pin per sample and measure it; a loop that runs 2.4 percent slow scales every frequency by the same amount. Then how samples are taken: a timer or DMA trigger gives a steady rate, a sleep-based loop drifts with the work inside it. Finally whether the mains frequency itself is 50 Hz where the bench is: it is close, but compare with a known reference tone if precision matters."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "As in <a href=\"0113-digital-filtering.html\">lesson 113</a>, a 700 Hz vibration reaches an ADC sampled at 1000 Hz with no filter in front. Where does it appear in the FFT?",
+        "options": [
+          "At 300 Hz, as an alias",
+          "At 700 Hz, in bin 179",
+          "Nowhere, the FFT removes it",
+          "At 350 Hz, half its frequency"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Above the Nyquist frequency of 500 Hz it folds back to 1000 − 700 = 300 Hz, and the samples cannot tell it from a real 300 Hz tone.",
+          "Bin 179 is above N ÷ 2 and only mirrors the lower bins of a real signal; 700 Hz cannot be represented at 1000 samples per second.",
+          "The FFT only sees the samples; once aliased, the tone is in them.",
+          "Aliasing reflects about f_s ÷ 2; it does not halve the frequency."
+        ],
+        "hint": "Reflect 700 Hz about 500 Hz.",
+        "why": "Aliasing happens at the sampling, before any digital processing, which is why the filter has to be analog and in front of the ADC."
+      },
+      { "type": "mc",
+        "prompt": "<a href=\"0021-fixed-point-vs-floating-point.html\">Lesson 21</a> compared fixed and floating point. Why does a fixed-point FFT shift its values right at each stage?",
+        "options": [
+          "Each stage can double the values, which would overflow",
+          "Shifting rounds the result to the nearest integer",
+          "The twiddle factors are stored as negative values",
+          "Bit reversal needs the lowest bit to be zero"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. a + w·b can be twice as large as a, so without scaling a Q15 value overflows after one stage; floating point avoids this because its exponent moves.",
+          "Rounding is a side effect of the shift, not its purpose.",
+          "The sign of the twiddle factors does not change the range of the sum.",
+          "Bit reversal moves the data; it does not depend on the values."
+        ],
+        "hint": "How large can a + w·b be?",
+        "why": "Fixed point fixes the range in advance, so every operation that can grow the values needs its own scaling; floating point pays for not having to think about it with an exponent in every number."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet</a>, section 2.8.3.2 and Table 170, for the boot ROM float routines and their cycle counts. <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>, sections 3.6.2 (the double-precision coprocessor), 3.6.4 (the FPU) and 3.7.2.4 (the FPU's features and lazy context save). The 125 MHz RP2040 default clock is <code>SYS_CLK_HZ</code> in the Pico SDK 2.3.1's <code>platform_defs.h</code>. <a href="https://github.com/ARM-software/CMSIS-DSP" target="_blank" rel="noopener">CMSIS-DSP</a>, its README and <code>Include/dsp/transform_functions.h</code>. The disassembly, the magnitudes and the Wokwi timings come from <code>projects/0117-fft-pico2</code>, built with the workspace's toolchain.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Add the Goertzel algorithm for 50 Hz to the FFT project, and show me in a host test that it gives the same magnitude as bin 13 of the FFT."
+    Related: <a href="0021-fixed-point-vs-floating-point.html">Lesson 21: Fixed-point vs floating-point</a>, <a href="0032-reading-arm-assembly.html">Lesson 32: Reading ARM assembly</a>, <a href="0113-digital-filtering.html">Lesson 113: Digital filtering</a>, and <a href="../reference/glossary.html#fft-fast-fourier-transform">Glossary: FFT</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

@@ -2598,6 +2598,38 @@ _Avoid_: Recursive filter (acceptable in the DSP literature, but use IIR in this
 A first-order IIR filter, y += (x - y) × alpha, with alpha = 1 / 2 to the power k so that the update is a shift. Its time constant is about 2 to the power k samples.
 _Avoid_: Low-pass filter (the EMA is one low-pass filter; the term covers all of them)
 
+**IMU (inertial measurement unit)**:
+A sensor that combines an accelerometer and a gyroscope, often three axes of each, sometimes with a magnetometer. The MPU-6050 is one.
+_Avoid_: Gyro (the gyroscope is only one of its sensors), AHRS (a system that computes orientation from an IMU)
+
+**Sensor fusion**:
+Combining two or more sensors whose errors differ into one estimate that is better than any of them alone, such as tilt from an accelerometer and a gyroscope.
+_Avoid_: Averaging (fusion weights each sensor where it is reliable)
+
+**Gyroscope bias**:
+The rate a gyroscope reads when it is not turning. Integrated, a bias b gives an angle error of b × t; it is measured at rest and subtracted, and it changes with temperature.
+_Avoid_: Drift (the growing angle error that the bias causes), noise (the random part of the reading)
+
+**Cascade control**:
+Two control loops nested: an inner loop (such as motor speed) runs fast and follows a command set by a slower outer loop (such as position). Each loop handles the disturbances it sees first.
+_Avoid_: Multiloop (vague), PID chain
+
+**Feedforward**:
+Control action computed from the reference and a model of the plant, added to the feedback output so that most of the drive is applied before any error appears. In motion control, duty = (speed + τ × acceleration) ÷ k_v for a first-order motor.
+_Avoid_: Open loop (feedforward is used together with feedback)
+
+**Following error**:
+The difference between a motion profile's position and the measured position while the axis moves. It shows how well the controller tracks the plan, not only whether it arrives.
+_Avoid_: Steady-state error (the error after the motion has ended)
+
+**Motion profile**:
+The planned position, speed and acceleration of an axis over time. A trapezoidal profile accelerates at a constant rate, cruises and decelerates; a move too short to reach full speed becomes a triangle.
+_Avoid_: Ramp (only the accelerating part)
+
+**Complementary filter**:
+A fusion filter θ = α(θ + ωΔt) + (1 − α)θ_a that takes fast changes from a gyroscope and slow ones from an accelerometer. Its time constant is αΔt ÷ (1 − α), and a gyroscope bias b leaves an error of b times that.
+_Avoid_: Kalman filter (which chooses the weighting from noise models)
+
 **Median filter**:
 A filter whose output is the median of the last N samples. It removes single-sample spikes completely, but adds a delay of about half the window.
 _Avoid_: Mean filter (the mean of the same window spreads a spike instead of removing it)
@@ -2769,3 +2801,23 @@ _Avoid_: Storytelling (too loose; STAR is a checklist for the answer)
 **Metacognition**:
 Thinking about your own thinking: noticing whether you actually know something before you assume you do.
 _Avoid_: Self-awareness (broader)
+
+**FPU (floating-point unit)**:
+Hardware in a processor core that executes floating-point arithmetic as single instructions. The RP2350's Cortex-M33 has a single-precision FPU; the RP2040's Cortex-M0+ has none and calls software routines instead.
+_Avoid_: Math coprocessor (older term), DSP (a different kind of hardware)
+
+**Discrete Fourier transform**:
+The calculation that turns a block of N samples into N complex values, one per frequency bin, each saying how much of that frequency the block contains and at what phase.
+_Avoid_: Fourier transform (the continuous version), FFT (one way of computing it)
+
+**FFT (fast Fourier transform)**:
+An algorithm that computes the discrete Fourier transform in (N ÷ 2) × log2 N butterflies instead of N² multiplications, usually for N a power of two.
+_Avoid_: Spectrum (the result, not the algorithm)
+
+**Frequency bin**:
+One output of a discrete Fourier transform, standing for the frequency k × f_s ÷ N. The bins are f_s ÷ N apart, which sets the resolution.
+_Avoid_: Channel, band
+
+**Spectral leakage**:
+The spreading of a tone's energy into many frequency bins when the block does not hold a whole number of its cycles. A window such as Hann reduces it at the cost of wider peaks.
+_Avoid_: Aliasing (a different effect, from sampling too slowly)

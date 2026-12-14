@@ -11,7 +11,7 @@
  *   faster than an accelerometer on the controller says the car slows, plus 1 m/s² (so four locked wheels
  *   cannot drag it down); release above
  * 20 % slip, apply below 8 %, hold between. A wheel node silent for more than 50 ms is a fault: ABS off,
- * plain braking, warning lamp (the fail-safe idea of lesson 120).
+ * plain braking, warning lamp (the fail-safe idea of lesson 121).
  * Illustrative: identifiers, the 10 ms frame period, 0.25 ms per frame, 1500 kg car, 100 km/h start, grip
  * 0.9 / 0.5 / 0.15, a tyre that grips best near 10 % slip and 25 % less when locked, brake and valve rates.
  * Time is in seconds.
@@ -97,7 +97,7 @@
       ["sensor", 8, 110, 136, "Wheel-speed node", ["Each wheel's node sends", "its speed in a CAN", "frame every 10 ms."], [104], [216, 169]],
       ["pedal", 8, 218, 136, "Pedal node", ["ID 0x050: the lowest,", "so it wins every", "arbitration."], [104], [226, 241]],
       ["lock", 8, 326, 136, "Locked wheel", ["Brake harder than the", "grip: the wheel stops", "turning and skids."], [115], [180, 170]],
-      ["fault", 8, 450, 136, "Sensor timeout", ["No frame for 50 ms:", "ABS off, plain brakes,", "warning lamp on."], [120, 86], [216, 169]],
+      ["fault", 8, 450, 136, "Sensor timeout", ["No frame for 50 ms:", "ABS off, plain brakes,", "warning lamp on."], [121, 86], [216, 169]],
       ["can", 495, 76, 135, "CAN bus", ["Two wires, every node.", "Dominant 0 wins the", "wire, so IDs decide."], [104, 16], [600, 60]],
       ["abs", 495, 200, 135, "ABS in the MCU", ["Slip over 20 %: release", "that wheel. Under 8 %:", "apply again."], [56, 115], [CHIP.x, CHIP.y + 30]],
       ["valve", 190, 488, 250, "Valve block", ["Per wheel: apply, hold or release the", "brake pressure, 4 outputs."], [12, 14], [470, 420]]]);

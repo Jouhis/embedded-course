@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Closed-loop motor control · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0116">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Closed-loop motor control</h1>
+  <p class="subtitle">Encoder feedback, cascaded loops and feedforward</p>
+
+  <div class="goal">
+    By the end of this lesson you can turn a 16-bit encoder counter into a position and a speed that survive the wrap, generate a trapezoidal motion profile, control a DC motor along it with a position loop around a speed loop, tune the speed loop from a motor model, and add feedforward that cuts the following error by more than ten times.
+  </div>
+
+  <h2>From counting steps to measuring position</h2>
+  <p>
+    The stepper of <a href="0060-motors-and-motor-drivers.html">lesson 60</a> moved by counting pulses: the firmware assumed every step happened and had no way to notice one that did not. A DC motor has no steps to count, so its position has to be measured, usually with the quadrature encoder of <a href="0073-timers.html">lesson 73</a>, and the measurement fed back into the drive. <a href="0115-pid-control.html">Lesson 115</a> closed such a loop around a heater, where the temperature changed over tens of seconds and one PID was enough.
+  </p>
+  <p>
+    A machine axis, such as a printer carriage or a conveyor that stops at a station, asks for more. It must follow a planned path in time, not only arrive, and the error along the way, the following error, decides whether two axes stay coordinated. In this lesson we build that controller in plain C and test it on the PC against a simulated motor and encoder: the measurement first, then the motion profile, then two loops, one inside the other, and finally feedforward, which turns out to matter more than any gain.
+  </p>
+
+  <h2>Position and speed from a 16-bit counter</h2>
+  <p>
+    In encoder mode with <code>SMS</code> = 011 the STM32's timer counts every edge of both encoder channels, four counts per line, and counts down when the shaft turns backwards (lesson 73). The general-purpose timers have a "16-bit up, down, up/down auto-reload counter", and in encoder mode the counter "counts continuously between 0 and the auto-reload value" <a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21, sections 15.2 and 15.3.12</a>. With <code>ARR</code> set to 0xFFFF, a 512-line encoder gives 2048 counts per revolution and the 16-bit <code>CNT</code> register holds the count modulo 65 536, so it wraps every 32 revolutions. The firmware reads <code>CNT</code> once per control period and needs two things from it: a position that keeps growing past the wrap, and the speed.
+  </p>
+  <p>
+    Both come from the difference between this reading and the last. Lesson 73 subtracted two 16-bit capture values as <code>uint16_t</code>, which is correct across a wrap because the result is taken modulo 65 536. A motor can turn both ways, so we read the same 16-bit difference as <code>int16_t</code>: 4 after 65 530 gives +10, and 65 530 after 4 gives −10. This works as long as the shaft moves less than 32 768 counts in one period, 16 revolutions at 2048 counts, which no motor in this lesson comes near. Adding each difference to a 32-bit sum gives a position that does not wrap for a long time.
+  </p>
+  <p>
+    The speed is the difference divided by the period:
+  </p>
+  <p class="eq"><span>ω = Δn ÷ (N × Δt)</span><span class="eq-n">(1)</span></p>
+  <p>
+    where ω is the speed in revolutions per second, Δn the counts moved in one period, N the counts per revolution and Δt the period in seconds. The catch is resolution. One count in one period of 1 ms at 2048 counts per revolution is 1 ÷ 2.048 = 0.49 rev/s, so at 20 rev/s the reading jumps between 40 and 41 counts, about 2 percent, and at 1 rev/s it alternates between 0 and 1 counts, which is useless for control. Slow axes measure the time between edges instead, with input capture, or count over a longer window; this lesson's motor runs fast enough for equation 1.
+  </p>
+
+  <h2>A model of the motor</h2>
+  <p>
+    To control a motor well we need to know roughly how it responds. A small DC motor driven by PWM through an H-bridge is often described by a first-order model, the same shape as lesson 115's heater:
+  </p>
+  <p class="eq"><span>dω/dt = (k<sub>v</sub> × d − ω) ÷ τ</span><span class="eq-n">(2)</span></p>
+  <p>
+    where d is the duty cycle from −1 to 1, k<sub>v</sub> the speed the motor settles at with full duty and no load, and τ the mechanical time constant, the time it takes to cover 63 percent of a speed change. The model leaves out the winding's inductance and friction that depends on speed, so it is an approximation; it is good enough to choose gains and to compute feedforward. The project's simulated motor uses k<sub>v</sub> = 50 rev/s (3000 rpm) and τ = 50 ms, illustrative numbers for a small geared motor, and a load is added as a constant duty that it takes to overcome.
+  </p>
+
+  <h2>A trapezoidal motion profile</h2>
+  <p>
+    The controller needs a reference to follow, and a step from 0 to 10 revolutions would demand infinite acceleration. Lesson 60 timed a stepper's pulses with a trapezoid, and we use the same shape here as a function of time: accelerate at a<sub>max</sub> to v<sub>max</sub>, cruise, and decelerate to a stop on the target. The acceleration phase lasts
+  </p>
+  <p class="eq"><span>t<sub>a</sub> = v<sub>max</sub> ÷ a<sub>max</sub>, &nbsp; d<sub>a</sub> = a<sub>max</sub> × t<sub>a</sub><sup>2</sup> ÷ 2</span><span class="eq-n">(3)</span></p>
+  <p>
+    where t<sub>a</sub> is its duration and d<sub>a</sub> the distance it covers, the same again for deceleration. The cruise covers what is left, D − 2d<sub>a</sub> for a move of length D, at v<sub>max</sub>. If 2d<sub>a</sub> is longer than the move, the profile never reaches v<sub>max</sub>: it accelerates over half the distance and turns round, a triangle with t<sub>a</sub> = √(D ÷ a<sub>max</sub>). From the phase boundaries, <code>profile_at()</code> returns the reference position, speed and acceleration at any time, so the controller samples it at its own rate.
+  </p>
+
+  <h2>A position loop around a speed loop</h2>
+  <p>
+    A single PID from position to duty can work, but it mixes two jobs with different speeds. Motion controllers usually nest two loops instead, a <strong><a href="../reference/glossary.html#cascade-control">cascade</a></strong>. The inner loop controls speed: a PI compares the commanded speed with the measured one and sets the duty, so loads and the motor's lag are handled where they appear. The outer loop controls position: it turns the position error into a speed command for the inner loop.
+  </p>
+  <p class="eq"><span>ω<sub>cmd</sub> = ω<sub>ref</sub> + k<sub>pos</sub> × (x<sub>ref</sub> − x)</span><span class="eq-n">(4)</span></p>
+  <p>
+    where x<sub>ref</sub> and ω<sub>ref</sub> are the profile's position and speed, x the measured position and k<sub>pos</sub> the position gain in revolutions per second per revolution of error. Adding ω<sub>ref</sub> means the outer loop only has to correct errors, since the profile already says how fast to go. The inner PI then works on e = ω<sub>cmd</sub> − ω with lesson 115's clamped integral. The inner loop has to be several times faster than the outer one, so that from the outer loop's point of view a speed command is obeyed almost at once; in the project the speed loop answers in about 10 ms and the position loop is set five times slower.
+  </p>
+  <p>
+    Equation 2 gives the inner gains directly. Choosing k<sub>p</sub> = τ ÷ (k<sub>v</sub> × τ<sub>c</sub>) and k<sub>i</sub> = 1 ÷ (k<sub>v</sub> × τ<sub>c</sub>) cancels the motor's own time constant, and the closed speed loop then behaves like a first-order system with time constant τ<sub>c</sub>, the response we asked for. The cancellation is only as good as the model, but it gives sensible starting gains instead of a search.
+  </p>
+
+  <h2>Feedforward from the motor model</h2>
+  <p>
+    Feedback can only act on an error that has already appeared. At the start of the move the profile asks for speed, the motor has none, an error builds, and only then does the PI push. <strong><a href="../reference/glossary.html#feedforward">Feedforward</a></strong> supplies the duty the model says is needed before any error exists, by solving equation 2 for d:
+  </p>
+  <p class="eq"><span>d<sub>ff</sub> = (ω<sub>cmd</sub> + τ × α<sub>ref</sub>) ÷ k<sub>v</sub></span><span class="eq-n">(5)</span></p>
+  <p>
+    where α<sub>ref</sub> is the profile's acceleration in rev/s². The first term is the duty that holds a speed, the second the extra duty that accelerates the motor at the planned rate. The PI's output is added to d<sub>ff</sub>, so feedback now corrects only what the model gets wrong, such as a load or a k<sub>v</sub> that is a few percent off.
+  </p>
+  <p>
+    Figure 1 shows what each term is worth on the project's 10-revolution move. With feedback alone, the motor falls almost 100 counts behind while it accelerates and runs ahead by the same amount while it brakes. Speed feedforward removes most of the cruise error but leaves the acceleration to the integral, which builds up late and then overshoots. With both terms the error stays within about 6 counts for the whole move.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 640 270" role="img" aria-label="Following error in counts against time for three controllers: feedback only peaks near plus and minus 97 counts during acceleration and braking; speed feedforward peaks near 36 counts just after the ramps; speed and acceleration feedforward stays within about 6 counts." style="max-width:700px">
+      <g fill="none" stroke="currentColor" stroke-width="0.6" opacity="0.35"><path d="M60 220H600"/><path d="M60 175H600"/><path d="M60 85H600"/><path d="M60 40H600"/><path d="M168 30V230"/><path d="M330 30V230"/><path d="M438 30V230"/></g>
+      <g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M60 30V230M60 130H600"/></g>
+      <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M60.5 129.8 L63.2 126.7 L65.9 122.4 L68.6 116.4 L71.3 109.0 L74.0 102.7 L76.7 96.3 L79.4 90.7 L82.1 85.9 L84.8 80.8 L87.5 76.5 L90.2 72.3 L92.9 68.6 L95.6 66.0 L98.3 63.1 L101.0 60.3 L103.7 58.1 L106.4 56.8 L109.1 54.2 L111.8 53.7 L114.5 52.0 L117.2 51.1 L119.9 50.2 L122.6 49.1 L125.3 47.8 L128.0 47.4 L130.7 46.9 L133.4 46.3 L136.1 45.4 L138.8 45.6 L141.5 44.7 L144.2 44.5 L146.9 44.1 L149.6 43.9 L152.3 44.1 L155.0 43.7 L157.7 43.7 L160.4 43.0 L163.1 43.0 L165.8 42.8 L168.5 43.6 L171.2 45.6 L173.9 50.4 L176.6 56.8 L179.3 63.3 L182.0 69.7 L184.7 76.2 L187.4 81.7 L190.1 87.4 L192.8 92.0 L195.5 96.8 L198.2 100.5 L200.9 104.4 L203.6 107.1 L206.3 110.1 L209.0 112.1 L211.7 114.0 L214.4 116.0 L217.1 118.0 L219.8 119.1 L222.5 121.0 L225.2 122.1 L227.9 122.3 L230.6 123.4 L233.3 124.5 L236.0 124.7 L238.7 125.8 L241.4 125.9 L244.1 127.1 L246.8 127.2 L249.5 127.4 L252.2 127.6 L254.9 127.8 L257.6 127.8 L260.3 128.9 L263.0 128.2 L265.7 128.3 L268.4 128.5 L271.1 129.6 L273.8 128.9 L276.5 129.1 L279.2 129.3 L281.9 129.4 L284.6 129.6 L287.3 129.8 L290.0 130.0 L292.7 129.3 L295.4 129.4 L298.1 129.6 L300.8 129.8 L303.5 130.0 L306.2 130.2 L308.9 129.4 L311.6 129.6 L314.3 129.8 L317.0 130.0 L319.7 130.2 L322.4 129.4 L325.1 129.6 L327.8 129.8 L330.5 130.2 L333.2 132.6 L335.9 137.9 L338.6 143.5 L341.3 150.8 L344.0 157.3 L346.7 163.0 L349.4 168.9 L352.1 175.0 L354.8 179.0 L357.5 183.5 L360.2 187.9 L362.9 190.8 L365.6 194.5 L368.3 197.6 L371.0 199.7 L373.7 202.1 L376.4 203.5 L379.1 205.4 L381.8 207.0 L384.5 208.0 L387.2 209.1 L389.9 210.4 L392.6 211.5 L395.3 211.8 L398.0 212.6 L400.7 213.3 L403.4 214.0 L406.1 214.2 L408.8 214.2 L411.5 215.5 L414.2 215.7 L416.9 215.2 L419.6 215.9 L422.3 215.7 L425.0 216.4 L427.7 216.4 L430.4 216.4 L433.1 216.8 L435.8 217.0 L438.5 216.4 L441.2 214.6 L443.9 209.3 L446.6 203.0 L449.3 196.5 L452.0 190.3 L454.7 184.0 L457.4 177.7 L460.1 173.1 L462.8 167.8 L465.5 163.4 L468.2 159.7 L470.9 156.2 L473.6 153.4 L476.3 149.7 L479.0 148.1 L481.7 146.2 L484.4 143.5 L487.1 141.6 L489.8 140.9 L492.5 139.0 L495.2 138.1 L497.9 137.2 L500.6 136.3 L503.3 135.3 L506.0 135.3 L508.7 134.4 L511.4 133.7 L514.1 133.7 L516.8 132.8 L519.5 132.8 L522.2 132.8 L524.9 131.8 L527.6 131.8 L530.3 131.8 L533.0 130.9 L535.7 130.9 L538.4 130.9 L541.1 130.9 L543.8 130.9 L546.5 130.9 L549.2 130.9 L551.9 130.9 L554.6 130.0 L557.3 130.0 L560.0 130.9 L562.7 130.0 L565.4 130.9 L568.1 130.0 L570.8 130.0 L573.5 130.0 L576.2 130.9 L578.9 130.0 L581.6 130.0 L584.3 130.0 L587.0 130.0 L589.7 130.0 L592.4 130.0 L595.1 130.0 L597.8 130.0" stroke-dasharray="1.5 3"/>
+        <path d="M60.5 129.8 L63.2 126.7 L65.9 122.4 L68.6 118.0 L71.3 112.7 L74.0 109.2 L76.7 105.3 L79.4 102.4 L82.1 101.2 L84.8 99.8 L87.5 99.0 L90.2 98.3 L92.9 99.2 L95.6 99.4 L98.3 100.9 L101.0 101.6 L103.7 103.1 L106.4 104.6 L109.1 105.7 L111.8 106.8 L114.5 108.6 L117.2 109.7 L119.9 111.4 L122.6 113.0 L125.3 113.4 L128.0 114.9 L130.7 116.2 L133.4 117.5 L136.1 118.4 L138.8 119.5 L141.5 120.2 L144.2 121.0 L146.9 122.4 L149.6 123.0 L152.3 123.4 L155.0 124.7 L157.7 124.8 L160.4 125.8 L163.1 125.8 L165.8 126.5 L168.5 127.4 L171.2 130.2 L173.9 135.0 L176.6 140.5 L179.3 146.0 L182.0 150.6 L184.7 154.5 L187.4 157.5 L190.1 159.3 L192.8 161.3 L195.5 162.4 L198.2 162.6 L200.9 161.9 L203.6 162.1 L206.3 161.3 L209.0 160.6 L211.7 158.9 L214.4 158.4 L217.1 156.7 L219.8 155.1 L222.5 154.3 L225.2 152.7 L227.9 151.9 L230.6 150.5 L233.3 148.8 L236.0 148.1 L238.7 147.3 L241.4 145.7 L244.1 144.9 L246.8 144.2 L249.5 143.5 L252.2 142.0 L254.9 141.2 L257.6 140.5 L260.3 140.7 L263.0 140.0 L265.7 139.2 L268.4 138.5 L271.1 137.7 L273.8 137.0 L276.5 137.2 L279.2 136.5 L281.9 135.7 L284.6 135.9 L287.3 135.3 L290.0 134.6 L292.7 134.8 L295.4 134.1 L298.1 134.2 L300.8 133.5 L303.5 133.7 L306.2 132.9 L308.9 133.1 L311.6 133.3 L314.3 132.6 L317.0 132.8 L319.7 132.0 L322.4 132.2 L325.1 132.4 L327.8 131.7 L330.5 132.0 L333.2 134.4 L335.9 138.8 L338.6 143.5 L341.3 148.1 L344.0 152.7 L346.7 155.8 L349.4 158.9 L352.1 160.4 L354.8 161.9 L357.5 161.9 L360.2 161.9 L362.9 162.1 L365.6 161.2 L368.3 159.9 L371.0 159.3 L373.7 157.8 L376.4 156.0 L379.1 154.9 L381.8 153.0 L384.5 152.3 L387.2 150.5 L389.9 149.2 L392.6 147.5 L395.3 146.2 L398.0 145.1 L400.7 144.0 L403.4 142.9 L406.1 142.2 L408.8 140.5 L411.5 140.0 L414.2 139.2 L416.9 137.7 L419.6 137.6 L422.3 136.5 L425.0 135.3 L427.7 135.5 L430.4 134.6 L433.1 133.9 L435.8 133.3 L438.5 132.8 L441.2 130.0 L443.9 124.7 L446.6 119.1 L449.3 113.8 L452.0 109.4 L454.7 105.7 L457.4 103.1 L460.1 100.3 L462.8 98.5 L465.5 97.6 L468.2 97.6 L470.9 97.6 L473.6 98.5 L476.3 99.4 L479.0 100.3 L481.7 101.2 L484.4 102.2 L487.1 103.1 L489.8 104.7 L492.5 105.7 L495.2 107.5 L497.9 108.4 L500.6 109.4 L503.3 111.0 L506.0 111.9 L508.7 112.9 L511.4 113.8 L514.1 114.7 L516.8 115.6 L519.5 116.5 L522.2 117.5 L524.9 118.4 L527.6 119.1 L530.3 120.0 L533.0 120.0 L535.7 121.0 L538.4 121.9 L541.1 121.9 L543.8 122.8 L546.5 122.8 L549.2 123.7 L551.9 123.7 L554.6 124.7 L557.3 124.7 L560.0 125.6 L562.7 125.6 L565.4 125.6 L568.1 126.3 L570.8 126.3 L573.5 126.3 L576.2 126.3 L578.9 127.2 L581.6 127.2 L584.3 127.2 L587.0 127.2 L589.7 127.2 L592.4 128.2 L595.1 128.2 L597.8 128.2" stroke-dasharray="6 4"/>
+        <path d="M60.5 129.8 L63.2 129.4 L65.9 129.6 L68.6 130.7 L71.3 130.7 L74.0 131.7 L76.7 131.3 L79.4 132.0 L82.1 132.6 L84.8 132.9 L87.5 133.1 L90.2 133.5 L92.9 133.5 L95.6 133.5 L98.3 133.3 L101.0 134.1 L103.7 133.7 L106.4 134.2 L109.1 134.4 L111.8 133.9 L114.5 133.9 L117.2 134.1 L119.9 134.8 L122.6 134.6 L125.3 134.2 L128.0 134.8 L130.7 134.2 L133.4 134.4 L136.1 134.6 L138.8 134.8 L141.5 134.6 L144.2 134.4 L146.9 134.1 L149.6 134.8 L152.3 134.2 L155.0 134.6 L157.7 134.6 L160.4 134.8 L163.1 134.8 L165.8 134.6 L168.5 134.6 L171.2 133.9 L173.9 133.1 L176.6 133.3 L179.3 132.6 L182.0 132.8 L184.7 132.0 L187.4 132.2 L190.1 131.5 L192.8 131.7 L195.5 131.8 L198.2 131.1 L200.9 131.3 L203.6 131.5 L206.3 130.7 L209.0 130.9 L211.7 131.1 L214.4 130.4 L217.1 130.6 L219.8 130.7 L222.5 130.9 L225.2 130.2 L227.9 130.4 L230.6 130.6 L233.3 130.7 L236.0 130.0 L238.7 130.2 L241.4 130.4 L244.1 130.6 L246.8 130.7 L249.5 130.0 L252.2 130.2 L254.9 130.4 L257.6 130.6 L260.3 129.8 L263.0 130.0 L265.7 130.2 L268.4 130.4 L271.1 130.6 L273.8 129.8 L276.5 130.0 L279.2 130.2 L281.9 130.4 L284.6 129.6 L287.3 129.8 L290.0 130.0 L292.7 130.2 L295.4 130.4 L298.1 129.6 L300.8 129.8 L303.5 130.0 L306.2 130.2 L308.9 130.4 L311.6 129.6 L314.3 129.8 L317.0 130.0 L319.7 130.2 L322.4 130.4 L325.1 129.6 L327.8 129.8 L330.5 130.2 L333.2 130.0 L335.9 128.9 L338.6 128.9 L341.3 128.3 L344.0 127.6 L346.7 128.0 L349.4 127.4 L352.1 127.2 L354.8 126.9 L357.5 126.9 L360.2 126.7 L362.9 126.9 L365.6 127.1 L368.3 126.5 L371.0 126.9 L373.7 126.3 L376.4 126.1 L379.1 126.1 L381.8 125.9 L384.5 126.1 L387.2 126.3 L389.9 125.8 L392.6 125.9 L395.3 125.4 L398.0 126.1 L400.7 126.1 L403.4 125.9 L406.1 125.9 L408.8 126.1 L411.5 125.4 L414.2 125.8 L416.9 125.2 L419.6 125.8 L422.3 125.8 L425.0 125.6 L427.7 125.6 L430.4 125.6 L433.1 125.9 L435.8 125.2 L438.5 125.6 L441.2 126.3 L443.9 126.3 L446.6 127.2 L449.3 127.2 L452.0 127.2 L454.7 128.2 L457.4 128.2 L460.1 128.2 L462.8 128.2 L465.5 128.2 L468.2 129.1 L470.9 128.2 L473.6 129.1 L476.3 129.1 L479.0 129.1 L481.7 129.1 L484.4 129.1 L487.1 129.1 L489.8 129.1 L492.5 129.1 L495.2 129.1 L497.9 130.0 L500.6 130.0 L503.3 130.0 L506.0 130.0 L508.7 130.0 L511.4 129.1 L514.1 130.0 L516.8 130.0 L519.5 130.0 L522.2 130.0 L524.9 130.0 L527.6 130.0 L530.3 129.1 L533.0 129.1 L535.7 130.0 L538.4 130.0 L541.1 129.1 L543.8 130.0 L546.5 130.0 L549.2 130.0 L551.9 130.0 L554.6 130.0 L557.3 130.0 L560.0 130.0 L562.7 130.0 L565.4 130.0 L568.1 130.0 L570.8 130.0 L573.5 130.0 L576.2 130.0 L578.9 130.0 L581.6 130.0 L584.3 130.0 L587.0 130.0 L589.7 130.0 L592.4 129.1 L595.1 130.0 L597.8 130.0" stroke-width="2.2"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M150 12h26" stroke-dasharray="1.5 3"/><path d="M310 12h26" stroke-dasharray="6 4"/><path d="M494 12h26" stroke-width="2.2"/></g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="11"><text x="54" y="224" text-anchor="end">-100</text><text x="54" y="179" text-anchor="end">-50</text><text x="54" y="134" text-anchor="end">0</text><text x="54" y="89" text-anchor="end">+50</text><text x="54" y="44" text-anchor="end">+100</text><text x="60" y="248" text-anchor="middle">0</text><text x="168" y="248" text-anchor="middle">0.2</text><text x="276" y="248" text-anchor="middle">0.4</text><text x="384" y="248" text-anchor="middle">0.6</text><text x="492" y="248" text-anchor="middle">0.8</text><text x="600" y="248" text-anchor="middle">1</text>
+        <text x="330" y="266" text-anchor="middle">time (s)</text>
+        <text x="8" y="30">counts</text>
+        <text x="182" y="16">feedback only</text>
+        <text x="342" y="16">speed feedforward</text>
+        <text x="526" y="16">speed + accel.</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. Following error, the profile's position minus the measured one, during the 10-revolution move of <code>projects/0116-motor-host</code>, from <code>motor_sim</code>. Dotted: feedback only, about 97 counts at worst. Dashed: speed feedforward, 36 counts. Solid: speed and acceleration feedforward, 6 counts. The vertical lines mark the end of acceleration (0.2 s), the start of deceleration (0.5 s) and the end of the profile (0.7 s).</figcaption>
+  </figure>
+
+  <h2>Worked example: gains and duty for the project's move</h2>
+  <p>
+    The project moves 10 revolutions with v<sub>max</sub> = 20 rev/s and a<sub>max</sub> = 100 rev/s², on the motor with k<sub>v</sub> = 50 rev/s and τ = 0.05 s, at a control rate of 1 kHz. Before reading the steps, predict the largest duty the move needs.
+  </p>
+  <ol class="steps">
+    <li><strong>The profile.</strong> t<sub>a</sub> = 20 ÷ 100 = 0.2 s and d<sub>a</sub> = 100 × 0.04 ÷ 2 = 2 rev, so the cruise covers 10 − 4 = 6 rev in 0.3 s, and the move takes 0.2 + 0.3 + 0.2 = 0.7 s.</li>
+    <li><strong>Speed loop gains</strong> for τ<sub>c</sub> = 10 ms: k<sub>p</sub> = 0.05 ÷ (50 × 0.01) = 0.1 duty per rev/s, and k<sub>i</sub> = 1 ÷ (50 × 0.01) = 2 duty per revolution of speed error integrated.</li>
+    <li><strong>Position gain.</strong> Five times slower than the 10 ms speed loop is a time constant of 50 ms, so k<sub>pos</sub> = 1 ÷ 0.05 = 20 per second: 0.1 rev behind asks for 2 rev/s more.</li>
+    <li><strong>Feedforward while accelerating,</strong> by equation 5 at the end of the ramp, where ω<sub>cmd</sub> = 20 rev/s and α<sub>ref</sub> = 100 rev/s²: (20 + 0.05 × 100) ÷ 50 = 25 ÷ 50 = 0.5.</li>
+    <li><strong>Feedforward while cruising:</strong> 20 ÷ 50 = 0.4. The acceleration term alone was 0.05 × 100 ÷ 50 = 0.1, a quarter of the cruise duty, which is why leaving it out costs so much in Figure 1.</li>
+    <li><strong>The resolution.</strong> At 20 rev/s the encoder moves 20 × 2048 × 0.001 = 41 counts per period, so equation 1 measures the speed to about 2 percent.</li>
+  </ol>
+  <p>
+    The largest duty is therefore about 0.5, and <code>motor_sim</code> reports 0.52: the PI adds a little on top of the model. A profile asking for more than full duty, from a higher v<sub>max</sub> or a<sub>max</sub>, would clamp the output, and the motor would fall behind no matter how good the gains are; checking equation 5 against the duty limit is the first test of any new profile.
+  </p>
+
+  <h2>The controller in C</h2>
+  <p>
+    The project's code is in <code>projects/0116-motor-host/solution/src</code>. Here are the encoder update and the controller, which would run on a microcontroller unchanged:
+  </p>
+  <pre><code class="language-c">int32_t enc_update(enc_t *e, uint16_t counter) {
+    if (e-&gt;first) {                       // the first reading is the zero
+        e-&gt;last = counter;
+        e-&gt;first = false;
+        return 0;
+    }
+    int16_t delta = (int16_t)(uint16_t)(counter - e-&gt;last);
+    e-&gt;last = counter;
+    e-&gt;pos += delta;                       // 32-bit position, no wrap
+    return delta;
+}
+
+float motion_update(motion_ctrl_t *c, float pos_ref, float vel_ref,
+                    float acc_ref, float pos, float vel) {
+    float v_cmd = vel_ref + c-&gt;kpos * (pos_ref - pos);              // outer loop
+    float e = v_cmd - vel;                                          // inner loop
+    c-&gt;integral = clampf(c-&gt;integral + c-&gt;ki * e * c-&gt;dt, -1.0f, 1.0f);
+    float ff = c-&gt;kv &gt; 0.0f ? (v_cmd + c-&gt;tau * acc_ref) / c-&gt;kv : 0.0f;
+    return clampf(ff + c-&gt;kp * e + c-&gt;integral, -1.0f, 1.0f);
+}</code></pre>
+  <ul>
+    <li><code>(uint16_t)(counter - e-&gt;last)</code> keeps the difference in 16 bits, because both operands are promoted to <code>int</code> before the subtraction, and the cast to <code>int16_t</code> then gives it a sign.</li>
+    <li><code>e-&gt;pos</code> is 32-bit: at 2048 counts per revolution it overflows after about a million revolutions, which a real axis must still handle or reset at a reference point.</li>
+    <li><code>v_cmd</code> is equation 4, <code>ff</code> equation 5, and the clamp on the integral is the anti-windup of lesson 115.</li>
+    <li>Setting <code>kv</code> or <code>tau</code> to 0 switches a feedforward term off, which is how the tests and <code>motor_sim</code> compare the three cases.</li>
+  </ul>
+  <p>
+    Each control period, <code>run_move()</code> in <code>src/loop.c</code> samples the profile, reads the simulated counter, computes the speed with equation 1 and the position from <code>enc.pos</code>, calls <code>motion_update()</code> and steps the motor model by 1 ms with the new duty. The simulated counter starts at 65 000, so every move crosses the wrap.
+  </p>
+
+  <h2>Try it: the host tests and the simulated move</h2>
+  <p>
+    The project <code>projects/0116-motor-host</code> tests each piece with exact numbers and then whole moves on the simulated motor. Build it from the workspace root.
+  </p>
+  <ol class="steps">
+    <li>Run <code>python -I tools/build.py projects/0116-motor-host/starter --test</code>. It builds, and the summary reads <code>17 Tests 13 Failures</code>, because <code>enc_update</code>, <code>profile_at</code> and <code>motion_update</code> are placeholders.</li>
+    <li>Write <code>enc_update</code> in <code>src/encoder.c</code> first; the four encoder tests pass, including the one that counts 100 000 counts through the wrap.</li>
+    <li>Write <code>profile_at</code> in <code>src/profile.c</code> from equation 3 and the comment in the function; the three profile tests pass.</li>
+    <li>Write <code>motion_update</code> in <code>src/control.c</code> from equations 4 and 5. All tests pass: <code>17 Tests 0 Failures 0 Ignored</code>.</li>
+    <li>Run <code>projects/0116-motor-host/starter/build/motor_sim noff &gt; noff.csv</code>, then the same with <code>vff</code> and with no argument. Each run prints its largest following error: 0.0474, 0.0177 and 0.0027 rev, Figure 1's three curves. Plot a CSV in a spreadsheet to see them.</li>
+    <li>Run <code>motor_sim load</code>, which adds a load of 0.2 duty. The following error grows, but the final error is 0. The test <code>test_integral_removes_the_load_offset</code> runs the same move with <code>ki</code> = 0 and checks that it stops 0.083 rev short; predict that number from equation 4 before reading the test's comment.</li>
+  </ol>
+
+  <div class="win">You extended a wrapping 16-bit counter into a position and a speed, generated a trapezoidal profile, and controlled a motor along it with two nested loops, then measured how much each feedforward term was worth.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>The counter difference computed in 32 bits</h3>
+  <p>
+    The speed shows a spike of tens of thousands of revolutions per second once every 32 revolutions, and the axis lurches. The difference was taken as <code>(int32_t)counter - (int32_t)last</code>, so the wrap from 65 535 to 0 looked like a move of −65 536 counts. Subtract in 16 bits and cast the result to <code>int16_t</code>, and test across the wrap in both directions.
+  </p>
+  <h3>The encoder counting the wrong way</h3>
+  <p>
+    The motor runs away at full duty the moment the loop closes. The encoder's positive direction is opposite to the motor's, so every correction makes the error bigger: positive feedback. Before closing any loop, drive a small positive duty open-loop and check that the count goes up; if it does not, swap the encoder channels or negate the count.
+  </p>
+  <h3>A profile the motor cannot follow</h3>
+  <p>
+    The following error grows during every acceleration, whatever the gains. Equation 5 asks for more than full duty, so the output clamps and the profile runs away from the motor. Compute the feedforward duty at the end of the ramp for the planned v<sub>max</sub> and a<sub>max</sub>, keep it below about 0.8 to leave room for corrections, and lower a<sub>max</sub> if it is not.
+  </p>
+  <h3>Speed measured with too little resolution</h3>
+  <p>
+    A slow axis shakes and hums while holding still or creeping. At low speed equation 1 alternates between 0 and 1 count per period, so the speed loop sees a square wave and reacts to it. Measure speed over a longer window, filter it (lesson 113), or time the encoder edges with input capture.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: servo drives, current loops and smoother profiles</h2></summary>
+  <p>
+    Industrial servo drives nest a third loop inside the speed loop, controlling the motor current, which is proportional to torque, so that the speed loop commands torque directly and the winding's inductance and the supply voltage drop out of its view. The current loop runs much faster than the speed loop, often in the drive's own hardware or a dedicated timer interrupt, and brushless motors add field-oriented control around it.
+  </p>
+  <p>
+    A trapezoid changes acceleration in a step, and a step in acceleration, an infinite jerk, excites vibration in belts and long arms. S-curve profiles ramp the acceleration up and down as well, at the cost of a longer move for the same limits, and machine controllers often let the user set a jerk limit. Feedforward then includes the jerk term, and an axis with a known load can add the load to equation 5 instead of leaving it to the integral.
+  </p>
+  <p>
+    Tuning on a real axis starts with the model: drive a step of duty open-loop, measure k<sub>v</sub> and τ from the speed response, as lesson 115 did for the heater, then compute the gains as in the worked example and adjust from there. Logging the following error during a standard move, as Figure 1 does, is the measure every later change is judged by.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>An encoder in the timer's encoder mode gives four counts per line in a 16-bit counter; the difference between readings, taken as <code>int16_t</code>, survives the wrap in both directions.</li>
+    <li>Speed is counts per period ÷ (counts per revolution × period); its resolution is one count per period, which is coarse at low speed.</li>
+    <li>A DC motor is roughly first order: dω/dt = (k<sub>v</sub>d − ω) ÷ τ, the model the gains and the feedforward come from.</li>
+    <li>A trapezoidal profile gives a reference position, speed and acceleration; a short move becomes a triangle.</li>
+    <li>Cascade control puts a fast speed PI inside a slower position loop, with the profile's speed added to the position correction.</li>
+    <li>Feedforward (ω<sub>cmd</sub> + τα<sub>ref</sub>) ÷ k<sub>v</sub> supplies the duty before an error exists; on the project's move it cuts the worst following error from 97 counts to 6.</li>
+    <li>Check that the profile's feedforward duty stays below the drive's limit before tuning any gain.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "An encoder has 500 lines and the timer counts four edges per line. The control loop runs at 1 kHz and computes speed from the counts in one period. What is the speed resolution in rev/s?",
+        "answer": 0.5, "tolerance": 0.01, "unit": "rev/s",
+        "wrong": [
+          { "answer": 2, "feedback": "That uses 500 counts per revolution. In encoder mode 3 each line gives four counts: 2000." },
+          { "answer": 0.002, "feedback": "That is one count per second. The counts are taken over 1 ms, so one count is 1 ÷ (2000 × 0.001)." }
+        ],
+        "hint": "One count in one period: 1 ÷ (counts per revolution × period).",
+        "why": "1 ÷ (2000 × 0.001) = 0.5 rev/s. At 5 rev/s that is 10 percent, which is why slow axes time the edges instead of counting them."
+      },
+      { "type": "number",
+        "prompt": "The encoder counter read 65 500 in the last period and reads 300 now. How many counts did the shaft move?",
+        "answer": 336, "tolerance": 0.001, "unit": "counts",
+        "wrong": [
+          { "answer": -65200, "feedback": "That is the 32-bit difference. The counter wrapped from 65 535 to 0, so the difference must be taken modulo 65 536." },
+          { "answer": 65200, "feedback": "The size is that of the wrong 32-bit result. Take (300 − 65 500) modulo 65 536." }
+        ],
+        "hint": "Count from 65 500 up to 65 535, then on from 0 to 300.",
+        "why": "36 counts to reach 65 536, which is 0, then 300 more: 336, exactly what (int16_t)(uint16_t)(300 − 65 500) gives."
+      },
+      { "type": "number",
+        "prompt": "A profile moves 6 rev with v_max = 10 rev/s and a_max = 50 rev/s². How long does the move take, in seconds?",
+        "answer": 0.8, "tolerance": 0.01, "unit": "s",
+        "wrong": [
+          { "answer": 0.6, "feedback": "That is 6 ÷ 10, as if the motor reached full speed at once. The ramps add time." },
+          { "answer": 0.4, "feedback": "That is only the cruise. Add the two ramps of 0.2 s." }
+        ],
+        "hint": "t_a = v_max ÷ a_max and d_a = a_max × t_a² ÷ 2; the cruise covers what is left.",
+        "why": "t_a = 0.2 s covering 1 rev each way, so the cruise covers 4 rev in 0.4 s: 0.2 + 0.4 + 0.2 = 0.8 s. Each ramp costs half its time compared with an instant start, t_a ÷ 2 here."
+      },
+      { "type": "mc",
+        "prompt": "An axis has speed feedforward but no acceleration term. Where in the move is the following error largest?",
+        "options": [
+          "Around the ends of the acceleration ramps",
+          "In the middle of the constant-speed cruise",
+          "Long after the motor has come to rest",
+          "Evenly spread over the whole of the move"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The acceleration duty is left to the integral, which builds late and then overshoots when the ramp ends; Figure 1's dashed curve peaks just after 0.2 s.",
+          "During the cruise the speed feedforward is exactly what the model needs, so the error there is only what is left over from the ramp.",
+          "At rest the integral removes the error; the final error is a count or two.",
+          "The error follows the acceleration: it is largest where the acceleration changes."
+        ],
+        "hint": "Which term of equation 5 is missing, and when is it non-zero?",
+        "why": "Each missing feedforward term shows up as a following error where that term is non-zero. Looking at when the error peaks tells which term is missing or wrong."
+      },
+      { "type": "mc",
+        "prompt": "You close the position loop for the first time and the motor immediately runs at full duty in one direction. What do you check first?",
+        "options": [
+          "That the encoder counts up for a positive duty",
+          "That the position gain is not set too low",
+          "That the profile's acceleration is not too high",
+          "That the integral clamp is set to [−1, 1]"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. A reversed encoder turns every correction into a push the wrong way: positive feedback, which drives the output to its limit at once.",
+          "A low gain gives a sluggish axis, not a runaway.",
+          "A demanding profile makes the motor fall behind, but it does not make it run away while holding still.",
+          "A missing clamp causes slow overshoot after saturation, not an instant runaway."
+        ],
+        "hint": "What happens to the error when the motor moves in the direction the controller asks for?",
+        "why": "Checking the sign of the feedback open-loop takes a minute and prevents the most violent failure a motion axis has."
+      },
+      { "type": "mc",
+        "prompt": "A conveyor carries heavier loads in the afternoon, and its stations are reached 0.08 rev short. The speed loop has k_i = 0. What is the fix that removes the offset for any load?",
+        "options": [
+          "Give the speed loop an integral term",
+          "Raise the position gain k_pos a lot",
+          "Add acceleration feedforward to it",
+          "Lower the profile's top speed v_max"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. At rest a proportional loop needs an error to produce the duty that holds the load; an integral builds that duty with zero error.",
+          "A larger gain shrinks the offset but never removes it, and the offset still changes with the load.",
+          "Feedforward from the profile is zero at rest, so it cannot hold a static load.",
+          "The offset is at rest, so the cruise speed does not affect it."
+        ],
+        "hint": "With the motor stopped, where does the duty that holds the load come from in each design?",
+        "why": "Integral action exists for exactly this: a constant disturbance whose size is unknown. The test's 0.083 rev is the offset a P-only loop leaves for a load of 0.2 duty."
+      },
+      { "type": "reflect",
+        "prompt": "A colleague wants to tune a new axis by raising k_pos until it oscillates, then backing off. Describe the order you would bring the axis up in instead, and what you would measure at each step.",
+        "hint": "Start with what can be checked open-loop, and use the model before any gain.",
+        "answer": "First, open-loop: drive a small positive duty and check the encoder counts up, then drive a duty step and measure k_v (settled speed per duty) and τ (time to 63 percent) from the speed. Check the counts per revolution against the encoder's line count times four. Second, compute the speed-loop gains from τ and k_v for a chosen τ_c, close only the speed loop and check its step response. Third, add the position loop several times slower, then add speed and acceleration feedforward from the measured k_v and τ. Finally, check the planned profile's feedforward duty against the drive's limit, run a standard move and log the following error; adjust gains or the model from that log, not from oscillation."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "The speed PI's integral is clamped to [−1, 1]. As in <a href=\"0115-pid-control.html\">lesson 115</a>, what goes wrong without the clamp when a long move saturates the duty?",
+        "options": [
+          "The integral keeps growing, so the motor overshoots",
+          "The proportional term changes sign and stops",
+          "The encoder counter wraps and loses position",
+          "The feedforward term is ignored by the loop"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. While the output is clamped the error stays, the integral winds up, and it takes a long overshoot to unwind it.",
+          "The proportional term follows the error; it does not change sign because of saturation.",
+          "The counter wraps regardless, and the 16-bit difference handles it.",
+          "The feedforward is still added; the clamp acts on the sum."
+        ],
+        "hint": "What does the integral do while the error persists and the output cannot rise?",
+        "why": "Windup is the same problem in every loop with an integral and a limited actuator, from heaters to motors."
+      },
+      { "type": "mc",
+        "prompt": "<a href=\"0060-motors-and-motor-drivers.html\">Lesson 60</a>'s stepper ran open loop. What can the encoder-based axis of this lesson detect that the stepper could not?",
+        "options": [
+          "A move that falls behind or stalls",
+          "A step pulse that is a little early",
+          "The DIR pin changing mid-move",
+          "A missing pull-up on the STEP pin"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The encoder measures where the shaft really is, so a stall shows as a growing following error that firmware can act on.",
+          "Pulse timing is the firmware's own output; the encoder measures the result, not the pulse.",
+          "The DIR pin is an output the firmware controls; it needs no measurement.",
+          "That is a wiring fault on an input, unrelated to position feedback."
+        ],
+        "hint": "What information does an encoder add?",
+        "why": "Measuring the result instead of assuming it is what closed-loop control buys, and the following error is the number that tells whether the axis did what it was told."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21</a>, sections 15.2 and 15.3.12, for the 16-bit counter and encoder interface mode, as used in <a href="0073-timers.html">lesson 73</a>. The profile follows <a href="0060-motors-and-motor-drivers.html">lesson 60</a>, and the PI and anti-windup <a href="0115-pid-control.html">lesson 115</a>. The motor model and its numbers are illustrative, chosen for the simulation, not taken from a particular motor; every number in this lesson's figures and examples comes from running <code>projects/0116-motor-host</code>.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Add a speed estimate from the time between encoder edges to my motor controller, and show me in the host simulation how it changes the control at 1 rev/s."
+    Related: <a href="0060-motors-and-motor-drivers.html">Lesson 60: Motors and motor drivers</a>, <a href="0073-timers.html">Lesson 73: Timers</a>, <a href="0115-pid-control.html">Lesson 115: PID control</a>, and <a href="../reference/glossary.html#feedforward">Glossary: feedforward</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

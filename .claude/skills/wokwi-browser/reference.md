@@ -18,7 +18,7 @@ uploaded firmware. Its first reading can take a second (`T=none`).
 - `tail` holds only the last 300 characters. A lab that prints its pass line and then floods
   the monitor (bench03) can report `passed: false` while the line is there: check
   `__serial().includes('...')`.
-- Wokwi picks the firmware type from the file extension. A Rust ELF (0118,
+- Wokwi picks the firmware type from the file extension. A Rust ELF (0119,
   `target/thumbv6m-none-eabi/release/blink`) has none: copy it to
   `.wokwi-tmp/blink-solution.elf` in the repo root first, and delete that folder afterwards.
 - Never `await` Wokwi's `uploadFirmware` editor action: it only resolves once a file is
@@ -33,7 +33,7 @@ STM32 (Blue Pill) core:
 - RCC_APB2ENR reads back as 0 (0037).
 - No input capture or encoder mode (0073).
 - FreeRTOS: see CHANGELOG 0.0.3 known issues (no interrupt masking, PendSV loops). The
-  FreeRTOS labs (0090–0096, lab05, 0124, 0125) can be laid out, but their runs say nothing.
+  FreeRTOS labs (0090–0096, lab05, 0125, 0126) can be laid out, but their runs say nothing.
   Don't run them.
 
 RP2040/RP2350:
