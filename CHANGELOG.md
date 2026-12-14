@@ -64,7 +64,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   projects; run `tools/setup.py` again to add them to an existing install.
 - The power-budget calculator (`assets/budget.js`) takes a lesson's own values and preset buttons from
   `data-` attributes.
-- **Look inside: devices and concepts.** The gallery is split in two on the course index and in `inside/`.
+- **Look inside: devices and real hardware.** The gallery is split in two on the course index and in `inside/`.
   On the course index each group is one row of cards, as wide as the text, that scrolls sideways; the ends
   fade out (with an arrow button on desktop) while more cards are hidden past them.
   - **Devices** (9): the keyboard, kettle, bottling line, car's brakes, microwave and elevator, plus three new
@@ -72,7 +72,8 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
     buffering), an **item tracker** (sleep and BLE advertising, UWB ranging, the coin-cell budget) and a
     **drone** (IMU over SPI, a complementary filter with its estimate drawn beside the true attitude, a PID loop
     with four gain presets, a low-battery landing).
-  - **Concepts** (10), each going one level deeper than a device page: **from reset to main** (the lesson 42
+  - **Real hardware** (10), each going one level deeper than a device page, into the chip's registers, buses
+    and memory: **from reset to main** (the lesson 42
     build stepped one instruction at a time, with its real addresses, registers and memory words, and four bugs
     to switch on), **registers and the memory map** (the RP2040 SIO registers bit by bit, the bus accesses of
     `|=` against SET/CLR, an interrupt that loses an update, volatile), **driving a load**, **interrupts** (the

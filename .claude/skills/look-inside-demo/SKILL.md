@@ -27,8 +27,9 @@ Only these, in this order:
 No `.source`, no `.ask`, no quiz, no "where the course teaches it" table: the lesson links live in
 the callouts and the firmware card.
 
-Two kinds of page share the index: **devices** (`Look inside · N`, a product opened up) and **concepts**
-(`Look inside · concept`, one idea such as PWM or DMA, with no product). A concept page draws only the hardware
+Two kinds of page share the index: **devices** (`Look inside · N`, a product opened up) and **real hardware**
+(`Look inside · real hardware`, shown under that heading; one idea such as PWM or DMA, with no product). Such a
+page (called a concept page below and in the scripts) draws only the hardware
 the idea needs (a chip's blocks, registers, memory words, a bus) and usually goes one level deeper than a device
 page: real register names, addresses and instructions from a lesson or a course build. `inside/reset.html`
 (the lesson 42 build stepped instruction by instruction) and `inside/registers.html` are the references.
