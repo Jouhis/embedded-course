@@ -127,7 +127,7 @@
       paths: { "FLY>LAND": `M${SX + SW} 88 H${SX2 - 2}`, "LAND>OFF": `M${SX2 + 60} 102 V138` },
       labels: [["vbat < 10 V", (SX + SW + SX2) / 2, 79, "mid"], ["throttle 0", SX2 + 66, 124, ""]] });
     s.append(S("text", { class: "t s", x: SX, y: 196 }, "LAND ramps the throttle to 0 over 4 s"));
-    I.section(s, { x: SX, x2: RX, y: 226, title: "CONTROL LOOP · PID and fusion", lessons: [115, 113], sep: true });
+    I.section(s, { x: SX, x2: RX, y: 226, title: "CONTROL LOOP · PID and fusion", lessons: [115, 114], sep: true });
     const code = I.code(s, { x: SX, y: 248, w: 330, lines: [
       "void imu_irq(void) {          // DRDY",
       "  gyro = spi_read(GYRO_X);",
@@ -146,7 +146,7 @@
     // ---- callouts, in the strip under the scene
     const co = I.callouts(s, [
       ["imu", 30, 470, 156, "IMU over SPI", ["Gyro and accelerometer.", "Its data-ready pin says", "a new sample is ready."], [63, 57], () => rot(C.x, C.y, m.ang)],
-      ["fuse", 192, 470, 156, "Sensor fusion", ["Gyro: fast, but drifts.", "Accel: noisy, no drift.", "98 % one, 2 % the other."], [113], [DC.x - 40, DC.y - 60]],
+      ["fuse", 192, 470, 156, "Sensor fusion", ["Gyro: fast, but drifts.", "Accel: noisy, no drift.", "98 % one, 2 % the other."], [114, 113], [DC.x - 40, DC.y - 60]],
       ["pid", 354, 470, 156, "PID loop", ["P pushes back, D damps", "the swing, I removes a", "steady offset."], [115], [CH.x + CH.w / 2, CH.y]],
       ["motor", 516, 470, 156, "Motors and PWM", ["Left faster than right", "rolls it right. M3, M4", "mirror M1 and M2."], [59], () => motorPos(0)],
       ["batt", 678, 470, 156, "Battery on the ADC", ["Under 10 V the state", "machine lands: throttle", "down over 4 s."], [58, 56], [105, 414]]]);

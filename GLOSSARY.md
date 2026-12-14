@@ -2598,6 +2598,22 @@ _Avoid_: Recursive filter (acceptable in the DSP literature, but use IIR in this
 A first-order IIR filter, y += (x - y) × alpha, with alpha = 1 / 2 to the power k so that the update is a shift. Its time constant is about 2 to the power k samples.
 _Avoid_: Low-pass filter (the EMA is one low-pass filter; the term covers all of them)
 
+**IMU (inertial measurement unit)**:
+A sensor that combines an accelerometer and a gyroscope, often three axes of each, sometimes with a magnetometer. The MPU-6050 is one.
+_Avoid_: Gyro (the gyroscope is only one of its sensors), AHRS (a system that computes orientation from an IMU)
+
+**Sensor fusion**:
+Combining two or more sensors whose errors differ into one estimate that is better than any of them alone, such as tilt from an accelerometer and a gyroscope.
+_Avoid_: Averaging (fusion weights each sensor where it is reliable)
+
+**Gyroscope bias**:
+The rate a gyroscope reads when it is not turning. Integrated, a bias b gives an angle error of b × t; it is measured at rest and subtracted, and it changes with temperature.
+_Avoid_: Drift (the growing angle error that the bias causes), noise (the random part of the reading)
+
+**Complementary filter**:
+A fusion filter θ = α(θ + ωΔt) + (1 − α)θ_a that takes fast changes from a gyroscope and slow ones from an accelerometer. Its time constant is αΔt ÷ (1 − α), and a gyroscope bias b leaves an error of b times that.
+_Avoid_: Kalman filter (which chooses the weighting from noise models)
+
 **Median filter**:
 A filter whose output is the median of the last N samples. It removes single-sample spikes completely, but adds a delay of about half the window.
 _Avoid_: Mean filter (the mean of the same window spreads a spike instead of removing it)
