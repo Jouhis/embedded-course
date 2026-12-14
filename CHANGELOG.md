@@ -31,13 +31,27 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   - **97 Hardware trace**: an event trace in a RAM ring buffer, unwrapping 16-bit timestamps,
     reading a timeline, DWT, ITM and SWO on the Cortex-M3, and the FreeRTOS trace hooks. The
     project `projects/0097-trace-buffer` records a trace on the Blue Pill in Wokwi.
+  - **108 Wireless basics** (concept): power levels in dBm, free-space path loss with a worked 10 m
+    link, why the radio's on-time sets battery life, BLE's channels and advertising, GAP roles,
+    connection interval and peripheral latency, GATT services, characteristics, notifications and
+    indications, and a coin-cell tracker's power budget. Wokwi simulates the Pico 2 W's Wi-Fi but not
+    Bluetooth, so this lesson has no project.
+  - **109 Networking on the Pico 2 W**: the CYW43439 and its driver, joining as a station, DHCP, DNS,
+    ARP, IP and TCP, MQTT's packets, topics and quality of service with a byte-by-byte PUBLISH, and
+    lwIP's callbacks. The project `projects/0109-wifi-mqtt` connects to Wokwi's Wi-Fi and makes an
+    MQTT round trip through a public test broker.
 - **Parts 9 to 11.** Part 9 is now *Signals, Motion, and Control*. Its four optional overview lessons
   (KiCad, Embedded Linux, Rust, functional safety) form a new Part 10, *Electives*, and the capstone
   becomes Part 11.
 - **Trace explorer** (`assets/tracelog.js`): paste a trace or pick an example (late samples,
   interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
   gap of each lane.
-- Checkpoints 6 and 7 have questions on lessons 87 and 97; the glossary has ten new terms for them.
+- Checkpoints 6, 7 and 8 have questions on lessons 87, 97, 108 and 109; the glossary has 29 new terms
+  for them.
+- **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
+  projects; run `tools/setup.py` again to add them to an existing install.
+- The power-budget calculator (`assets/budget.js`) takes a lesson's own values and preset buttons from
+  `data-` attributes.
 - **Look inside: devices and concepts.** The gallery is split in two on the course index and in `inside/`.
   - **Devices** (9): the keyboard, kettle, bottling line, car's brakes, microwave and elevator, plus three new
     ones: **wireless earbuds** (a radio link into an RX ring, a DMA ping-pong feeding I2S, single vs double

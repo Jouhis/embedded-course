@@ -30,6 +30,7 @@
 
 ## Pico 2 / RP2350 facts for the bench labs (verified 2026-11-02 against the datasheets)
 - Wokwi `board-pi-pico-2`: one M33 core simulated; watchdog, ADC, DMA, UART simulated; PIO partial; USB CDC partial. GP0-22 and GP26-28 on the header, TP4 = GPIO23, TP5 = GPIO25. RUN, 3V3_EN and ADC_VREF are not simulated. Wokwi has no STM32U5 or H7 boards: the U5 bench projects are build-only.
+- Wokwi `board-pi-pico-2w` (checked against docs.wokwi.com, Dec 2026): the CYW43439 joins Wokwi-GUEST (open, no password) and the real driver and lwIP run unchanged; "Bluetooth is not simulated", so BLE lessons are concept-only. The gateway allows outgoing TCP and UDP only (no incoming connections, no ICMP). `0109-wifi-mqtt` reaches test.mosquitto.org:1883 through it (verified with wokwi-cli, 2026-12-13).
 - CHIP_ID (SYSINFO, RP2350 datasheet 12.15.1): revision 31:28, part 27:12, manufacturer 11:1 (0x493), bit 0 = 1. Revision 2 = stepping A2; 3 = A3 or A4 (appendix C).
 - Erratum RP2350-E9 (appendix D.5.1): on A2 the input pad leaks ~120 uA in the undefined region and sits near 2.2 V; the internal pull-down can't hold it low. External pull-down <= 8.2 kOhm, or use a pull-up. Fixed in A3.
 - GPIO DC (14.9.4): VIH 2 V, VOH min 2.62 V at the drive-strength current (IOVDD 3.3 V), pull-up 32-86 kOhm, pull-down 36-113 kOhm, 100 mA total IOVDD. Digital pins 5 V tolerant only while IOVDD is powered; ADC pins (GPIO26-29) never (Pico 2 datasheet 5.2).
