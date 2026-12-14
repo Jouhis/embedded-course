@@ -79,7 +79,7 @@ def build(cp):
   </div>
 
   <div class="ask">
-    Ask your teacher (the AI agent in this workspace) to work on your result with you. Try: "My Part {part['number']} checkpoint marked these lessons <em>Go over again</em>: [list them]. Quiz me on them one question at a time, and when I miss one, tell me which section of the lesson to reread."
+    If you use an AI assistant in the course folder, ask it to work on your result with you. Try: "My Part {part['number']} checkpoint marked these lessons <em>Go over again</em>: [list them]. Quiz me on them one question at a time, and when I miss one, tell me which section of the lesson to reread."
   </div>
 '''
     a = t.index('<p class="subtitle">')

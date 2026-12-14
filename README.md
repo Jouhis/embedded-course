@@ -50,8 +50,8 @@ The hands-on parts build firmware and run it in the Wokwi simulator, so they nee
 4. **Get your own free Wokwi licence:** in VS Code press Ctrl+Shift+P (Cmd+Shift+P on macOS), run
    **Wokwi: Request a New License** and sign in to Wokwi in the browser that opens. The licence is
    personal: everyone signs in with their own Wokwi account.
-5. **Set up an AI assistant (recommended).** The lessons say "Ask your teacher": that is an AI coding
-   assistant opened in the course folder, such as [Claude Code](https://claude.com/claude-code). It can
+5. **Set up an AI assistant (recommended).** Each lesson ends with "Stuck? Ask an AI assistant": that means an AI coding
+   assistant you open in the course folder, such as [Claude Code](https://claude.com/claude-code). It can
    read the lessons and your code, explain what's unclear and quiz you on older lessons. `NOTES.md`
    tells it how the course works. You need your own account for it.
 6. **Open the course** at <https://jouhis.github.io/embedded-course/> and start with lesson 1.
