@@ -3,7 +3,7 @@
 **Mission (draft):** Learn embedded development from the electronics up, and finish with a complete, tested capstone project.
 **Learner:** Already programs; new to electronics.
 **Platforms:** Raspberry Pi Pico (RP2040, Pico SDK, C) and STM32 Blue Pill (STM32F103, CMSIS + HAL), simulated with Wokwi in VS Code.
-**Size:** 130 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 117 and 118 to 121, Lab 6 and Checkpoint 7.
+**Size:** 130 lessons, 6 labs, 9 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 117 and 118 to 121, Lab 6 and Checkpoint 7.
 
 **Legend**
 - 🔧 lab
@@ -201,6 +201,8 @@
 115. PID control
 116. Closed-loop motor control: encoder speed, cascaded loops and motion profiles
 117. ⭐ The FPU, CMSIS-DSP and an FFT
+
+- 📝 **Checkpoint 9**
 
 > 🔬 Bench labs you can do now (optional, real board): 17 (Mains hum on the ADC).
 

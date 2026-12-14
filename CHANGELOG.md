@@ -25,13 +25,13 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
     request that paces it, the ADC's FIFO and DMA checklist, and a write ring buffer. The project
     `projects/0065-adc-dma` captures ADC samples at 1 kHz into RAM while the CPU stays free, then keeps
     the newest 64 in a ring. ADC-paced DMA now runs in Wokwi's RP2040, which it did not in October.
-  - **87 Multicore faults and clock domains** (concept): which core takes a fault, how the other
+  - **87 Multicore faults and clock domains** (no project): which core takes a fault, how the other
     core finds out, spinlocks left held by a core that stopped, restarting one core or the chip,
     timestamps from cores at different clocks, and raising a core's clock safely.
   - **97 Hardware trace**: an event trace in a RAM ring buffer, unwrapping 16-bit timestamps,
     reading a timeline, DWT, ITM and SWO on the Cortex-M3, and the FreeRTOS trace hooks. The
     project `projects/0097-trace-buffer` records a trace on the Blue Pill in Wokwi.
-  - **108 Wireless basics** (concept): power levels in dBm, free-space path loss with a worked 10 m
+  - **108 Wireless basics** (no project): power levels in dBm, free-space path loss with a worked 10 m
     link, why the radio's on-time sets battery life, BLE's channels and advertising, GAP roles,
     connection interval and peripheral latency, GATT services, characteristics, notifications and
     indications, and a coin-cell tracker's power budget. Wokwi simulates the Pico 2 W's Wi-Fi but not
@@ -59,7 +59,8 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
   gap of each lane.
 - Checkpoints 6, 7 and 8 have questions on lessons 87, 97, 108 and 109; the glossary has 29 new terms
-  for them, and 13 more for lessons 114, 116 and 117. Part 9 has no checkpoint.
+  for them, and 13 more for lessons 114, 116 and 117.
+- **Checkpoint 9** for Part 9 (lessons 113 to 117): 18 questions, and a bank of 50 for your own tests.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
 - **The help box at the end of each page no longer speaks of "the AI agent in this workspace".** The course
@@ -71,6 +72,9 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   abbreviations and their expansions; entries that only make sense in one context, such as "Commit (git)",
   open from their links. Existing glossary links open the same popover; Ctrl-click still opens the glossary.
   For maintainers: `build_reference.py` writes `assets/glossary.js`.
+- **Glossary duplicates merged.** Eight terms that two lessons had defined separately (thermal resistance, gate
+  charge, HAL, object file, deadline, SIO, UART and overrun error) now have one entry each, and the "STAR
+  method" entry is gone: the course has no career material.
 - **The bench section on the course index** is two folds, closed until opened and remembered after: *What
   you need*, a spreadsheet-style table with row numbers, costs and a total, and *The labs*, one numbered card
   per lab with its tools and parts. The note after each part lists its bench labs as numbered cards, with the

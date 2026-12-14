@@ -6,7 +6,7 @@ This course stared as a series of helping lessons for my friend who wanted to le
 
 # Embedded Systems: From Electrons to Firmware
 
-An introductory embedded-development course: 121 lessons, 6 labs and 8 checkpoints, from Ohm's law
+An introductory embedded-development course: 121 lessons, 6 labs and 9 checkpoints, from Ohm's law
 and computer architecture to bare-metal C, FreeRTOS, Zephyr and a capstone project. Raspberry Pi Pico
 and STM32 Blue Pill, simulated in [Wokwi](https://wokwi.com) inside VS Code. No hardware needed.
 
