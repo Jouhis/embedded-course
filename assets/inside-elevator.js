@@ -129,9 +129,9 @@
     // ---- callouts and hover areas
     const co = I.callouts(s, [
       ["call", 482, 246, 150, "Call buttons", ["GPIO inputs. A press fires", "an interrupt that sets", "one bit in calls."], [52, 57], [470, 290]],
-      ["pwm", 482, 132, 150, "Motor PWM", ["Duty cycle ramps up and", "down for a smooth ride."], [59, 12], [560, 110]],
+      ["pwm", 482, 132, 150, "Motor PWM", ["Duty cycle ramps up and", "down for a smooth ride."], [59, 116, 12], [560, 110]],
       ["brake", 330, 30, 146, "Brake", ["A MOSFET powers the coil.", "No power = brake on."], [12, 14], [330, 10]],
-      ["enc", 482, 30, 150, "Encoder", ["A timer counts its pulses:", "position between floors."], [73], [560, 24]],
+      ["enc", 482, 30, 150, "Encoder", ["A timer counts its pulses:", "position between floors."], [73, 116], [560, 24]],
       ["estop", 520, 556, 150, "Emergency stop", ["Highest-priority interrupt:", "PWM off, brake on, at once."], [57, 74], [707, 500]],
       ["floor", 8, 282, 155, "Floor sensors", ["Active-low GPIO inputs.", "The car's magnet pulls", "one to 0 at its floor."], [16, 52], [200, 330]],
       ["door", 8, 398, 155, "Door switch", ["The motor may run only", "while it reads closed.", "Real lifts also wire this", "in hardware."], [121, 86], () => [CAR.x, carTop() + 40]],
