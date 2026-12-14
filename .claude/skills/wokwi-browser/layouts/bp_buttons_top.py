@@ -1,4 +1,4 @@
-# Shared by the Blue Pill lab 3 port (lab04, lab05) and the dryer (0121-0125): two buttons
+# Shared by the Blue Pill lab 3 port (lab04, lab05) and the dryer (0122-0126): two buttons
 # on PB12 and PB13, the top two pins of the left edge. Both stand above-left of the board
 # (rotate 90). The signal enters each button's bottom-left pin (2.r) straight up from its
 # pin, PB13's further out because it is the lower pin. Ground comes over the top from GND.2

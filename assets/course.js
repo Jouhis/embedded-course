@@ -84,8 +84,8 @@
   // Numbering "5" added lesson 85 (multicore faults) and lesson 95 (hardware trace): 85 to 93 moved
   // up one and 94 to 121 up two. It also moves the per-lesson checkpoint estimates kept in cpNN records.
   // Numbering "6" (version 0.2.0) added lessons 60 (motors), 65 (DMA), 108 and 109 (wireless, networking),
-  // 114 (sensor fusion) and 116 (FFT): 60 to 63 moved up one, 64 to 105 up two, 106 to 109 up four,
-  // 110 up five and 111 to 123 up six.
+  // 114 (sensor fusion), 116 (motor control) and 117 (FFT): 60 to 63 moved up one, 64 to 105 up two,
+  // 106 to 109 up four, 110 up five and 111 to 123 up seven.
   const NUMBERING_KEY = "embedded-course-numbering";
   const NUMBERING_NOW = "6";
   const RENUMBER_TO_2 = (() => {
@@ -107,7 +107,7 @@
     return map;
   })();
   const RENUMBER_TO_6 = (() => {
-    const map = {}, inserts = [[59, 1], [63, 1], [105, 2], [109, 1], [110, 1]];   // [after, how many]
+    const map = {}, inserts = [[59, 1], [63, 1], [105, 2], [109, 1], [110, 2]];   // [after, how many]
     for (let n = 60; n <= 123; n++) map[n] = [n + inserts.reduce((s, [a, c]) => s + (n > a ? c : 0), 0)];
     return map;
   })();

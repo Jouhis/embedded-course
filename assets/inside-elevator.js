@@ -134,8 +134,8 @@
       ["enc", 482, 30, 150, "Encoder", ["A timer counts its pulses:", "position between floors."], [73], [560, 24]],
       ["estop", 520, 556, 150, "Emergency stop", ["Highest-priority interrupt:", "PWM off, brake on, at once."], [57, 74], [707, 500]],
       ["floor", 8, 282, 155, "Floor sensors", ["Active-low GPIO inputs.", "The car's magnet pulls", "one to 0 at its floor."], [16, 52], [200, 330]],
-      ["door", 8, 398, 155, "Door switch", ["The motor may run only", "while it reads closed.", "Real lifts also wire this", "in hardware."], [120, 86], () => [CAR.x, carTop() + 40]],
-      ["beam", 8, 530, 155, "Light curtain", ["Beam cut while closing:", "the doors open again."], [120], () => [CAR.x + 6, carTop() + CAR.h - 18]]]);
+      ["door", 8, 398, 155, "Door switch", ["The motor may run only", "while it reads closed.", "Real lifts also wire this", "in hardware."], [121, 86], () => [CAR.x, carTop() + 40]],
+      ["beam", 8, 530, 155, "Light curtain", ["Beam cut while closing:", "the doors open again."], [121], () => [CAR.x + 6, carTop() + CAR.h - 18]]]);
     s.append(
       co.hot(I.hotspot({ x: 378, y: 140, width: 100, height: 380 }), "call"),
       co.hot(I.hotspot({ x: 192, y: 160, width: 44, height: 450 }), "floor"),

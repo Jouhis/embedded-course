@@ -13,9 +13,9 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
 
 ## 0.2.0 (in development)
 
-- **New lessons, and the lessons after them renumbered.** The course grows from 121 to 129
+- **New lessons, and the lessons after them renumbered.** The course grows from 121 to 130
   lessons. Compared with 0.1.6, lessons 60 to 63 move up one, 64 to 84 up two, 85 to 93 up three,
-  94 to 103 up four, 104 to 107 up six, 108 up seven and 109 to 121 up eight, with their project
+  94 to 103 up four, 104 to 107 up six, 108 up seven and 109 to 121 up nine, with their project
   folders. Saved progress, checkpoint scores and estimates move to the new numbers on the first visit.
   - **60 Motors and motor drivers**: an H-bridge and shoot-through, the DRV8833's forward, reverse,
     coast and brake, PWM in fast and slow decay, stepper motors and the A4988's STEP and DIR, step
