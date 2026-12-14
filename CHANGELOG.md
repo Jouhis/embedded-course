@@ -78,8 +78,8 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   `check_course.py` rejects new ones.
   For maintainers: `build_reference.py` writes `assets/glossary.js`.
 - **One motion for everything that opens.** The glossary box's motion now runs through the course: on
-  opening a page its first screenful of blocks comes into focus one after another, and the index's demo
-  cards follow one by one; a callout box (goal, note, watch out and the others) grows its stripe down and
+  opening a page the blocks on screen come into focus one after another, wherever it opens (at the top,
+  at a #link, or after a reload or Back), and the index's demo cards follow one by one; a callout box (goal, note, watch out and the others) grows its stripe down and
   wipes open from it; a fold's heading line runs across in the accent colour, the fold slides open to its
   height and its content comes into focus, and shutting it eases closed while the content fades; quiz
   cards and checkpoint questions come in block by block with their answers staggered, feedback and hints
