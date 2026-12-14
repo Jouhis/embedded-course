@@ -1217,57 +1217,82 @@
       node.parentNode.replaceChild(frag, node);
     });
 
-    /* The box opens out of the word's underline: the underline extends down into the box's accent stripe, and
-       the box then wipes out to the right of the stripe. Closing plays this backwards, and only then does the
-       word let go of its underline, which shrinks back into the dot (course.css). */
+    /* The box opens out of the word's underline: the underline turns down into the box's accent stripe, the
+       box wipes open to the right while the stripe is still growing, and the text comes into focus from a slight
+       blur as the wipe passes it. The two clip edges are registered custom properties (course.css), so the
+       stripe and the wipe have their own timing and overlap. Every part ends at the same moment, so closing
+       plays the opening backwards, a little quicker; only then does the word let go of its underline, which
+       shrinks back into the dot. */
     let pop = null, anchor = null, anims = [];
     const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const close = now => {
       if (!pop) return;
       const p = pop, a = anchor, list = anims;
       pop = anchor = null; anims = [];
-      const done = () => { p.remove(); if (a && a !== anchor) a.classList.remove("gl-open"); };
+      const done = () => { p.remove(); if (a && a !== anchor) a.classList.remove("gl-open", "gl-joined"); };
       if (now === true || still() || !list.length) { list.forEach(x => x.cancel()); done(); return; }
-      list.forEach(x => x.reverse());
+      list.forEach(x => { x.reverse(); x.updatePlaybackRate(-1.25); });
       Promise.all(list.map(x => x.finished)).then(done, done);
     };
     const glossaryHref = id => new URL("../reference/glossary.html#" + id, ASSETS).href;
+    // What the heading adds to the word on the page: the other half of "Term (abbreviation)", the term when
+    // the word is an alias of it, or nothing when the word is the whole term.
+    const norm = s => s.toLowerCase().replace(/e?s$/, "");
+    const extra = (e, word) => {
+      const m = e.term.match(/^(.*?)\s*\((.+)\)$/), w = norm(word);
+      if (!m) return norm(e.term) === w ? "" : e.term;
+      return norm(m[1]) === w ? m[2] : norm(m[2]) === w ? m[1] : e.term;
+    };
+    const FLOW = "cubic-bezier(.33,1,.68,1)";
     const open = (target, ids) => {
       close();
       const found = ids.map(id => byId.get(id)).filter(Boolean);
       if (!found.length) return false;
       pop = el("div", { class: "gl-pop", role: "dialog", "aria-label": "Glossary" });
-      const stripe = el("span", { class: "gl-stripe" });
-      pop.appendChild(stripe);
+      const box = el("div", { class: "gl-box" }), stripe = el("span", { class: "gl-stripe" });
+      pop.append(el("div", { class: "gl-sh" }), box);
+      box.appendChild(stripe);
       found.forEach(e => {
         const body = el("div", { class: "gl-def" });
         body.innerHTML = e.html;                  // generated from GLOSSARY.md by build_reference.py
-        pop.appendChild(el("div", { class: "gl-entry" }, [el("b", { class: "gl-head", text: e.term }), body]));
+        // with two or more entries each needs its full term; with one, only what the word leaves out
+        const head = found.length > 1 ? e.term : extra(e, target.textContent);
+        const mono = /^\S{1,8}$/.test(head) && /[A-Z0-9_]/.test(head);
+        box.appendChild(el("div", { class: "gl-entry" },
+          head ? [el("b", { class: mono ? "gl-head" : "gl-head gl-name", text: head }), body] : [body]));
       });
-      pop.appendChild(el("a", { class: "gl-more", href: glossaryHref(found[0].id), text: "Open in the glossary →" }));
+      box.appendChild(el("a", { class: "gl-more", href: glossaryHref(found[0].id), text: "Open in the glossary →" }));
       document.body.appendChild(pop);
       anchor = target;
       anchor.classList.add("gl-open");
-      const r = target.getBoundingClientRect(), w = pop.offsetWidth;
-      const left = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - w - 8));
-      const below = r.bottom + pop.offsetHeight + 12 < window.innerHeight || r.top < pop.offsetHeight + 12;
+      const r = target.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+      // near the right edge the box first gets narrower, so it can stay lined up with the word
+      if (box.offsetWidth > vw - 8 - r.left) box.style.maxWidth = Math.max(vw - 8 - r.left, 240) + "px";
+      const W = box.offsetWidth, H = box.offsetHeight;
+      const left = Math.max(8, Math.min(r.left, vw - W - 8)) + window.scrollX;
+      const below = r.bottom + H + 12 < window.innerHeight || r.top < H + 12;
+      const joined = below && Math.abs(left - (r.left + window.scrollX)) < 1;
       pop.style.left = left + "px";
-      pop.style.top = (below ? r.bottom + window.scrollY + 6 : r.top + window.scrollY - pop.offsetHeight - 6) + "px";
-      // Below the word and lined up with it, the stripe reaches up the 6 px gap to the word's underline.
-      const gap = below && Math.abs(left - (r.left + window.scrollX)) < 1 ? 6 : 0;
-      if (gap) stripe.style.top = -gap + "px";
-      if (!still()) {
-        const ease = "cubic-bezier(.2,.8,.2,1)", shut = `inset(-${gap}px calc(100% - 3px) -30px -30px)`;
-        stripe.style.transformOrigin = below ? "top" : "bottom";
-        // One 420 ms timeline for both: the stripe grows in its first 38 %, the box wipes out in the rest, so that
-        // reversed the box shuts into the stripe before the stripe goes back up.
-        const t = { duration: 420, fill: "both" };
-        anims = [
-          stripe.animate([{ transform: "scaleY(0)", easing: ease }, { transform: "none", offset: 0.38 }, { transform: "none" }], t),
-          pop.animate([{ clipPath: shut }, { clipPath: shut, offset: 0.38, easing: ease },
-            { clipPath: `inset(-${gap}px -30px -30px -30px)` }], t),
-        ];
-      }
+      pop.style.top = (joined ? r.bottom + window.scrollY + 1
+        : below ? r.bottom + window.scrollY + 6 : r.top + window.scrollY - H - 6) + "px";
+      if (joined) { pop.classList.add("gl-joined"); target.classList.add("gl-joined"); }
+      if (!below) pop.style.setProperty("--sb", "4px");    // above the word the shadow must not fall on it
+      if (still()) return true;
+
+      // The stripe grows from the word's side (down when the box is below it, up when above), and the wipe
+      // starts while it is still growing. Times in ms; the shadow's clip edge ends 16 px and --sb past the box's.
+      const col = joined ? 13 : 5, grow = below ? "--gl-cb" : "--gl-ct";
+      pop.style.setProperty("--kx", 1 + 16 / (W - col));
+      if (below) pop.style.setProperty("--ky", 1 + 36 / H);
+      const parts = [
+        [pop, [{ [grow]: H + "px" }, { [grow]: "0px" }], 0, 200, FLOW],
+        [pop, [{ "--gl-cr": W - col + "px" }, { "--gl-cr": "0px" }], 85, 290, FLOW],
+      ];
+      [...box.children].filter(c => c !== stripe).forEach((c, i) => parts.push(
+        [c, [{ opacity: 0, filter: "blur(3px)" }, { opacity: 1, filter: "blur(0)" }], 130 + i * 45, 220, "ease-out"]));
+      const end = Math.max(...parts.map(([, , start, dur]) => start + dur));
+      anims = parts.map(([node, frames, start, dur, easing]) => node.animate(frames,
+        { delay: start, duration: dur, endDelay: end - start - dur, easing, fill: "both" }));
       return true;
     };
 
