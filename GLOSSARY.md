@@ -2801,3 +2801,23 @@ _Avoid_: Storytelling (too loose; STAR is a checklist for the answer)
 **Metacognition**:
 Thinking about your own thinking: noticing whether you actually know something before you assume you do.
 _Avoid_: Self-awareness (broader)
+
+**FPU (floating-point unit)**:
+Hardware in a processor core that executes floating-point arithmetic as single instructions. The RP2350's Cortex-M33 has a single-precision FPU; the RP2040's Cortex-M0+ has none and calls software routines instead.
+_Avoid_: Math coprocessor (older term), DSP (a different kind of hardware)
+
+**Discrete Fourier transform**:
+The calculation that turns a block of N samples into N complex values, one per frequency bin, each saying how much of that frequency the block contains and at what phase.
+_Avoid_: Fourier transform (the continuous version), FFT (one way of computing it)
+
+**FFT (fast Fourier transform)**:
+An algorithm that computes the discrete Fourier transform in (N ÷ 2) × log2 N butterflies instead of N² multiplications, usually for N a power of two.
+_Avoid_: Spectrum (the result, not the algorithm)
+
+**Frequency bin**:
+One output of a discrete Fourier transform, standing for the frequency k × f_s ÷ N. The bins are f_s ÷ N apart, which sets the resolution.
+_Avoid_: Channel, band
+
+**Spectral leakage**:
+The spreading of a tone's energy into many frequency bins when the block does not hold a whole number of its cycles. A window such as Hann reduces it at the cost of wider peaks.
+_Avoid_: Aliasing (a different effect, from sampling too slowly)
