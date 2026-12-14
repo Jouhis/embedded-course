@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Networking on the Pico 2 W: Wi-Fi, TCP/IP and MQTT · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0109">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Networking on the Pico 2 W</h1>
+  <p class="subtitle">Wi-Fi, TCP/IP and MQTT from a microcontroller</p>
+
+  <div class="goal">
+    By the end of this lesson you can join a Pico 2 W to a Wi-Fi network, follow one sensor reading through the layers between the radio and an MQTT broker, call lwIP safely from <code>main()</code> while its callbacks run in the background, and publish a reading at QoS 1 and receive it back.
+  </div>
+
+  <h2>A sensor reading that leaves the board</h2>
+  <p>
+    <a href="0107-designing-a-serial-protocol.html">Lesson 107</a> built a protocol for one cable with a device you controlled at each end: we added framing, a CRC, sequence numbers and retries ourselves. Now picture a greenhouse sensor whose reading should reach a dashboard, a phone app and a logger, none of them in the room or known to the sensor. There is no cable, the receivers come and go, and the path crosses networks other people own.
+  </p>
+  <p>
+    That job is done by a stack of standard protocols, each solving one part of the problem, most of it available as source code we can link. This lesson puts the stack on the Pico 2 W, the Pico with a radio, and follows a reading from the Wi-Fi link up to MQTT, the publish and subscribe protocol most connected sensors use. The project sends one reading to a public broker on the internet and checks that it comes back, which works in Wokwi because the simulator gives the board a virtual access point with a route to the real internet.
+  </p>
+
+  <h2>The Pico 2 W and its wireless chip</h2>
+  <p>
+    The Pico 2 W is a Pico 2 with an Infineon CYW43439 next to the RP2350. The datasheet lists its features as "WiFi 4 (802.11n), Single-band (2.4 GHz)", WPA3, a soft access point for up to four clients, and Bluetooth 5.2 <a href="https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf" target="_blank" rel="noopener">Pico 2 W datasheet, section 3.8</a>; Bluetooth is the subject of <a href="0108-wireless-basics.html">lesson 108</a>. The CYW43439 runs firmware of its own, and the RP2350 talks to it over SPI that "typically runs at 33 MHz".
+  </p>
+  <p>
+    Four RP2350 pins serve that link: GPIO23 powers the chip, GPIO25 is the chip select, GPIO29 the clock, and GPIO24 carries data in both directions as well as the chip's interrupt request <a href="https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf" target="_blank" rel="noopener">section 2.1</a>. Because the clock pin doubles as the VSYS monitor, the ADC can read VSYS only between SPI transactions. The board's LED moved too: it hangs on the wireless chip's WL_GPIO0, so even blinking it goes through the driver.
+  </p>
+  <p>
+    The chip's firmware lives in our program. Run <code>arm-none-eabi-size</code> on the project's build: the text segment is 323 716 bytes, and the CYW43 driver gives its Wi-Fi firmware as 224 190 bytes of that, about 70 percent. The driver downloads it over SPI at start-up, and the first lines on the serial monitor, a firmware version and <code>cyw43 loaded ok</code>, report that the chip took it.
+  </p>
+
+  <h2>Station mode and the access point</h2>
+  <p>
+    A Wi-Fi network is organised around an <strong><a href="../reference/glossary.html#access-point-ap">access point</a></strong>, the router that every other device connects to, and a device that joins one is a <strong><a href="../reference/glossary.html#station-wi-fi">station</a></strong>. The SDK enables that role with <code>cyw43_arch_enable_sta_mode()</code>, and joining takes the network's name (its SSID), a password and the security type, such as <code>CYW43_AUTH_WPA2_AES_PSK</code> for a home network or <code>CYW43_AUTH_OPEN</code> for one without a password <a href="https://www.raspberrypi.com/documentation/pico-sdk/networking.html" target="_blank" rel="noopener">Pico SDK documentation, pico_cyw43_arch</a>.
+  </p>
+  <p>
+    Wokwi creates one access point for every simulation, <code>Wokwi-GUEST</code>, "an open access point - no password is required", and its gateway carries the device's TCP and UDP traffic to the internet <a href="https://docs.wokwi.com/guides/esp32-wifi" target="_blank" rel="noopener">Wokwi docs, ESP32 WiFi networking</a>. The simulated CYW43439 runs the real driver code, so the program runs unchanged on a board at home once the SSID, password and security type are changed <a href="https://docs.wokwi.com/parts/board-pi-pico-2w" target="_blank" rel="noopener">Wokwi docs, Pico 2 W</a>.
+  </p>
+
+  <h2>Layers from the radio to the application</h2>
+  <p>
+    Once the link is up, the reading travels through four layers, each adding a header with the information it needs and using the layer below as a service without caring how it is built.
+  </p>
+  <ul>
+    <li><strong>The link, Wi-Fi.</strong> It moves frames between devices on one network, addressed by 48-bit MAC addresses. The CYW43 driver presents it to lwIP as an Ethernet interface.</li>
+    <li><strong>IP, the Internet Protocol.</strong> It gives every device an IP address and carries packets from router to router across networks. RFC 791 is blunt that IP "does not provide a reliable communication facility": "there are no acknowledgments either end-to-end or hop-by-hop" <a href="https://www.rfc-editor.org/rfc/rfc791.html" target="_blank" rel="noopener">RFC 791, section 1.4</a>.</li>
+    <li><strong><a href="../reference/glossary.html#tcp-transmission-control-protocol">TCP</a>, the Transmission Control Protocol.</strong> It turns those packets into a connection between two programs, identified by a port number at each end, and "provides a reliable, in-order, byte-stream service to applications" <a href="https://www.rfc-editor.org/rfc/rfc9293.html" target="_blank" rel="noopener">RFC 9293, section 2.2</a>.</li>
+    <li><strong>The application, MQTT.</strong> It defines messages, topics and the broker, and rides on the TCP byte stream.</li>
+  </ul>
+  <p>
+    TCP's reliability is the machinery of lesson 107 done for us: sequence numbers find lost packets, a checksum in every segment finds damaged ones, and both are corrected "via retransmission" (RFC 9293, section 2.2). A connection opens with a three-way handshake, SYN, then SYN with an acknowledgement, then a final acknowledgement (section 3.5). What TCP does not give is message boundaries. It delivers a byte stream, like the UART of lesson 107, so MQTT still needs framing in every packet.
+  </p>
+
+  <h3>The services around the connection</h3>
+  <p>
+    Three smaller protocols run before the first byte of MQTT. The station joins without an IP address and asks for one with <strong><a href="../reference/glossary.html#dhcp-dynamic-host-configuration-protocol">DHCP</a></strong>: it broadcasts a DHCPDISCOVER, a server answers with a DHCPOFFER, the station requests that address and the server confirms it with a DHCPACK. The address is lent for a limited time, a lease <a href="https://www.rfc-editor.org/rfc/rfc2131.html" target="_blank" rel="noopener">RFC 2131, sections 2.2 and 3.1</a>. To reach the router, the station then needs its MAC address, which ARP finds by asking the local network <a href="https://www.rfc-editor.org/rfc/rfc826.html" target="_blank" rel="noopener">RFC 826</a>.
+  </p>
+  <p>
+    Finally, the station asks a <strong><a href="../reference/glossary.html#dns-domain-name-system">DNS</a></strong> server, whose address came in the DHCP answer, to turn <code>test.mosquitto.org</code> into an IP address. lwIP, the network stack the SDK uses, runs all three; we see only their results in the log.
+  </p>
+
+  <h2>MQTT: publishing through a broker</h2>
+  <p>
+    <strong><a href="../reference/glossary.html#mqtt">MQTT</a></strong> separates the devices that produce data from the ones that use it. Every client opens one TCP connection to a central server, the <strong><a href="../reference/glossary.html#mqtt-broker">broker</a></strong>, then publishes messages to named <strong><a href="../reference/glossary.html#mqtt-topic">topics</a></strong> or subscribes to the topics it wants. The broker forwards each message to every client whose subscription matches, so the sensor never learns who reads its data, and a new dashboard needs no change to its firmware. Port 1883 is registered for MQTT without TLS and 8883 with TLS <a href="http://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html" target="_blank" rel="noopener">MQTT 3.1.1, section 4.2</a>.
+  </p>
+  <p>
+    A topic is a string split into levels by <code>/</code>, such as <code>greenhouse/3/temperature</code>. Topic names are case sensitive (section 4.7.3). A subscription may use two wildcards that a published topic never contains: <code>+</code> matches exactly one level and <code>#</code> matches any number of levels at the end, so the standard's own example <code>sport/tennis/+</code> matches <code>sport/tennis/player1</code> but not <code>sport/tennis/player1/ranking</code> (sections 4.7.1.2 and 4.7.1.3). A dashboard for a whole greenhouse subscribes once to <code>greenhouse/+/temperature</code>.
+  </p>
+
+  <div class="analogy">
+    <p>A broker works like a newsroom's wire desk. Reporters file stories under a section name without knowing which papers print them, and each paper has told the desk which sections it takes. The desk copies every story to every paper that asked for its section. The comparison breaks on storage: a wire desk keeps an archive for papers that sign up later, while a broker keeps nothing for later subscribers, unless the publisher marked the message to be retained.</p>
+  </div>
+
+  <h3>Control packets</h3>
+  <p>
+    Everything MQTT sends is a control packet with a fixed header of at least two bytes. The packet type sits in bits 7 to 4 of the first byte and flags in bits 3 to 0, and then comes the Remaining Length, "the number of bytes remaining within the current packet, including data in the variable header and the payload" (MQTT 3.1.1, sections 2.2.1 to 2.2.3). That length is MQTT's framing. It is stored seven bits per byte, the top bit saying another byte follows, in at most four bytes, which allows packets up to 268 435 455 bytes. The packets this lesson uses are these:
+  </p>
+  <table>
+    <thead><tr><th>Type</th><th>Packet</th><th>Sent by</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>CONNECT</td><td>client</td><td>open a session: client id, keep alive</td></tr>
+      <tr><td>2</td><td>CONNACK</td><td>broker</td><td>accept (code 0) or refuse the session</td></tr>
+      <tr><td>3</td><td>PUBLISH</td><td>both</td><td>a message: topic and payload</td></tr>
+      <tr><td>4</td><td>PUBACK</td><td>both</td><td>acknowledge a QoS 1 PUBLISH</td></tr>
+      <tr><td>8</td><td>SUBSCRIBE</td><td>client</td><td>ask for the messages of a topic filter</td></tr>
+      <tr><td>9</td><td>SUBACK</td><td>broker</td><td>grant a QoS, or 0x80 for failure</td></tr>
+      <tr><td>12, 13</td><td>PINGREQ, PINGRESP</td><td>client, broker</td><td>keep an idle connection alive</td></tr>
+      <tr><td>14</td><td>DISCONNECT</td><td>client</td><td>close the session cleanly</td></tr>
+    </tbody>
+  </table>
+  <p>
+    CONNECT carries a client identifier, which tells sessions apart, and a <strong><a href="../reference/glossary.html#keep-alive-mqtt">keep alive</a></strong> time in seconds. A client with nothing to send must send a PINGREQ within that time, and a broker that hears nothing for "one and a half times the Keep Alive time period" must drop the connection "as if the network had failed" (section 3.1.2.10). That is how a broker notices a sensor that lost power: an idle connection carries no packets, so nothing else would tell it.
+  </p>
+
+  <h3>Quality of service</h3>
+  <p>
+    Each PUBLISH carries a <strong><a href="../reference/glossary.html#qos-mqtt">quality of service</a></strong> level in bits 2 and 1 of its first byte. At QoS 0 "the message arrives at the receiver either once or not at all". At QoS 1 it "arrives at the receiver at least once": the sender keeps it as unacknowledged until a PUBACK arrives and sends it again, with the DUP flag set, if none does (sections 4.3.1 and 4.3.2). If the PUBACK rather than the PUBLISH was lost, the message arrives twice. QoS 2 spends two more packets per message to deliver it exactly once.
+  </p>
+  <p>
+    The broker applies the level on each leg separately: a subscriber receives a message at "the minimum of the QoS of the originally published message and the maximum QoS granted by the Server" (section 3.8.4). And a PUBACK from the broker says only that the broker has the message, not that any subscriber received it.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 560 340" role="img" aria-label="Sequence of packets between the Pico and the broker: the TCP handshake of SYN, SYN and ACK, and ACK, then CONNECT and CONNACK, SUBSCRIBE and SUBACK, PUBLISH and PUBACK, then the broker's PUBLISH back to the Pico and the Pico's PUBACK." style="max-width:620px">
+      <g fill="none" stroke="currentColor" stroke-width="1.6">
+        <rect x="40" y="10" width="120" height="30" rx="6"/>
+        <rect x="400" y="10" width="120" height="30" rx="6"/>
+        <path d="M100 40 V332 M460 40 V332" stroke-dasharray="4 4"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <path d="M100 66 H454 M454 66 l-8 -4 M454 66 l-8 4"/>
+        <path d="M460 92 H106 M106 92 l8 -4 M106 92 l8 4"/>
+        <path d="M100 118 H454 M454 118 l-8 -4 M454 118 l-8 4"/>
+        <path d="M100 152 H454 M454 152 l-8 -4 M454 152 l-8 4"/>
+        <path d="M460 178 H106 M106 178 l8 -4 M106 178 l8 4"/>
+        <path d="M100 212 H454 M454 212 l-8 -4 M454 212 l-8 4"/>
+        <path d="M460 238 H106 M106 238 l8 -4 M106 238 l8 4"/>
+        <path d="M100 272 H454 M454 272 l-8 -4 M454 272 l-8 4"/>
+        <path d="M460 298 H106 M106 298 l8 -4 M106 298 l8 4"/>
+        <path d="M100 324 H454 M454 324 l-8 -4 M454 324 l-8 4"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">
+        <text x="100" y="30">Pico 2 W</text><text x="460" y="30">broker</text>
+        <text x="280" y="60">TCP: SYN</text>
+        <text x="280" y="86">SYN + ACK</text>
+        <text x="280" y="112">ACK</text>
+        <text x="280" y="146">CONNECT (client id, keep alive 60)</text>
+        <text x="280" y="172">CONNACK (0: accepted)</text>
+        <text x="280" y="206">SUBSCRIBE …/temperature, QoS 1</text>
+        <text x="280" y="232">SUBACK (granted QoS 1)</text>
+        <text x="280" y="266">PUBLISH "21.5", QoS 1, id n</text>
+        <text x="280" y="292">PUBACK id n / PUBLISH "21.5" back</text>
+        <text x="280" y="318">PUBACK for the broker's copy</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. The project's conversation with the broker. The first three arrows are the TCP handshake; everything after them is MQTT on the TCP byte stream. The broker's PUBACK and its forwarded copy of the message are drawn on one arrow because they can arrive in either order.</figcaption>
+  </figure>
+
+  <h2>Worked example: one PUBLISH packet byte by byte</h2>
+  <p>
+    The project publishes the text <code>21.5</code> to <code>embedded-course/71c210ec/temperature</code> at QoS 1, with retain off. Before reading the steps, estimate how many bytes reach the radio for those four characters.
+  </p>
+  <ol class="steps">
+    <li><strong>The first byte.</strong> PUBLISH is type 3, so bits 7 to 4 hold 0011. DUP is bit 3 and stays 0 on a first attempt, QoS 1 puts 01 in bits 2 and 1, and RETAIN in bit 0 is 0. The byte is 0011 0010, or 0x32.</li>
+    <li><strong>The variable header.</strong> The topic is <code>embedded-course/</code> (16 characters), <code>71c210ec</code> (8) and <code>/temperature</code> (12), 36 bytes, sent after a 2-byte length. QoS 1 adds a 2-byte packet identifier, the number the PUBACK will quote. That makes 2 + 36 + 2 = 40 bytes.</li>
+    <li><strong>The payload.</strong> MQTT treats it as plain bytes, and the course's convention is readable text, so <code>21.5</code> is 4 bytes.</li>
+    <li><strong>Remaining Length.</strong> 40 + 4 = 44, which is below 128 and fits in one byte, 0x2C. The whole MQTT packet is 1 + 1 + 44 = 46 bytes.</li>
+    <li><strong>TCP and IP.</strong> The TCP header is a whole number of 32-bit words with options present "only when DOffset &gt; 5" <a href="https://www.rfc-editor.org/rfc/rfc9293.html" target="_blank" rel="noopener">RFC 9293, section 3.1</a>, so without options it is 5 words, 20 bytes. The IPv4 header's smallest valid length is also 5 words <a href="https://www.rfc-editor.org/rfc/rfc791.html" target="_blank" rel="noopener">RFC 791, section 3.1</a>. The IP packet is 46 + 20 + 20 = 86 bytes, before the Wi-Fi frame adds its own header.</li>
+  </ol>
+  <p>
+    Four bytes of reading cost at least 86 bytes of IP packet, and the topic alone is nine times the payload, which is why devices that publish often keep topics short and batch readings. A longer packet needs a second length byte: 200 bytes after the fixed header encode as 0xC8 (72 plus the continuation bit) and 0x01, since 200 = 72 + 1 × 128.
+  </p>
+
+  <h2>lwIP and the background interrupt</h2>
+  <p>
+    The SDK's TCP/IP stack is <strong><a href="../reference/glossary.html#lwip">lwIP</a></strong>, a small open-source stack for microcontrollers with an MQTT client among its applications. The project links it through <code>pico_cyw43_arch_lwip_threadsafe_background</code>: lwIP's raw API without an RTOS (<code>NO_SYS=1</code>), with "automatic servicing of the cyw43_driver and lwIP in background". The raw API works by callbacks. We start an operation, the call returns at once, and lwIP calls our function when the answer arrives.
+  </p>
+  <p>
+    Those callbacks run in an interrupt: "lwIP callbacks happen in a (low priority) IRQ context", and every call into lwIP from outside a callback "must be bracketed with cyw43_arch_lwip_begin and cyw43_arch_lwip_end" <a href="https://www.raspberrypi.com/documentation/pico-sdk/networking.html" target="_blank" rel="noopener">Pico SDK documentation, pico_cyw43_arch</a>. The reason is the race of <a href="0057-interrupts-in-practice.html">lesson 57</a>: lwIP is not reentrant, so if the background interrupt ran it while <code>main()</code> was halfway through changing one of its lists, the list would be corrupted.
+  </p>
+  <p>
+    Two more rules follow. A callback must be short and never wait, because while it runs no packets are received and no timers run. And it reports to <code>main()</code> through <code>volatile</code> variables, for the reason in <a href="0046-volatile-const-and-static.html">lesson 46</a>. The project's callbacks only copy a result and set a flag, and <code>main()</code> waits for each flag with a timeout.
+  </p>
+  <p>
+    lwIP is configured at compile time from <code>lwipopts.h</code>, which the application provides. The project's copy turns on DHCP, DNS and TCP, leaves the socket APIs off, and gives <code>MEMP_NUM_SYS_TIMEOUT</code> one extra slot for the MQTT client's 5-second timer.
+  </p>
+
+  <h2>The code, line by line</h2>
+  <pre><code class="language-c">if (cyw43_arch_init()) fail("Wi-Fi chip did not start");
+cyw43_arch_enable_sta_mode();
+if (cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, NULL, CYW43_AUTH_OPEN, WIFI_TIMEOUT))
+    fail("no access point");
+printf("joined: address %s from DHCP\n", ip4addr_ntoa(netif_ip4_addr(netif_list)));</code></pre>
+  <ol class="steps">
+    <li><code>cyw43_arch_init()</code> powers the chip through GPIO23, downloads its firmware over SPI and starts lwIP. It returns non-zero if the chip does not answer.</li>
+    <li><code>cyw43_arch_wifi_connect_timeout_ms()</code> is the one blocking call. It returns 0 once the link is up with an address from DHCP, or an error after 30 s; a home network would pass its password and <code>CYW43_AUTH_WPA2_AES_PSK</code>.</li>
+    <li><code>netif_list</code> is lwIP's list of network interfaces, here only the Wi-Fi one.</li>
+  </ol>
+  <pre><code class="language-c">cyw43_arch_lwip_begin();
+err_t e = dns_gethostbyname(BROKER_HOST, &amp;broker_ip, on_dns, NULL);
+cyw43_arch_lwip_end();
+if (e == ERR_OK) dns_done = true;                /* already in the cache */
+else if (e != ERR_INPROGRESS) fail("DNS request");
+if (!wait_for(&amp;dns_done, STEP_TIMEOUT) || ip_addr_isany(&amp;broker_ip)) fail("DNS lookup");</code></pre>
+  <ol class="steps">
+    <li><code>dns_gethostbyname()</code> returns <code>ERR_OK</code> if the address is already known, and <code>ERR_INPROGRESS</code> if it sent a query and will call <code>on_dns()</code> with the answer.</li>
+    <li><code>on_dns()</code> copies the address, or zero if the name did not resolve, and sets <code>dns_done</code>.</li>
+    <li><code>wait_for()</code> polls a flag every 10 ms until it is set or the time is up, so a broker that is down gives a clear <code>FAILED</code> line instead of a hang.</li>
+  </ol>
+  <pre><code class="language-c">snprintf(client_id, sizeof client_id, "embedded-course-%08lx", (unsigned long)id);
+snprintf(topic, sizeof topic, "embedded-course/%08lx/temperature", (unsigned long)id);
+struct mqtt_connect_client_info_t info = { .client_id = client_id, .keep_alive = 60 };
+mqtt_client_t *client = mqtt_client_new();
+mqtt_set_inpub_callback(client, on_incoming_publish, on_incoming_data, NULL);
+cyw43_arch_lwip_begin();
+e = mqtt_client_connect(client, &amp;broker_ip, BROKER_PORT, on_connect, NULL, &amp;info);
+cyw43_arch_lwip_end();</code></pre>
+  <ol class="steps">
+    <li>The client id and the topic contain a random number. On a public broker two clients with one id knock each other off, because the broker "MUST disconnect the existing Client" (MQTT 3.1.1, section 3.1.4), and a shared topic would mix our reading with other people's.</li>
+    <li><code>mqtt_set_inpub_callback()</code> registers one callback for the start of an incoming PUBLISH, with its topic, and one for each piece of its payload, the last marked <code>MQTT_DATA_FLAG_LAST</code>.</li>
+    <li><code>mqtt_client_connect()</code> opens the TCP connection and sends CONNECT. <code>on_connect()</code> runs when the CONNACK arrives, and sets <code>connected</code> only if the status is <code>MQTT_CONNECT_ACCEPTED</code>.</li>
+  </ol>
+  <pre><code class="language-c">e = mqtt_subscribe(client, topic, QOS, on_subscribed, NULL);
+/* ... */
+e = mqtt_publish(client, topic, reading, (u16_t)strlen(reading), QOS, 0, on_published, NULL);</code></pre>
+  <ol class="steps">
+    <li><code>mqtt_subscribe()</code> sends SUBSCRIBE for the exact topic, without wildcards, at QoS 1; <code>on_subscribed()</code> runs on the SUBACK. Subscribing before publishing matters: retained messages aside, a broker forwards a message only to the subscriptions that exist when it arrives.</li>
+    <li><code>mqtt_publish()</code> builds the 46-byte packet of the worked example and sends it; the argument after <code>QOS</code> is the retain flag. At QoS 1, <code>on_published()</code> runs when the matching PUBACK arrives; at QoS 0, lwIP calls it once TCP reports the bytes acknowledged, since no PUBACK will come.</li>
+    <li>The call can fail at once with <code>ERR_MEM</code>: lwIP's MQTT client has a 256-byte output buffer and a few request slots by default (<code>mqtt_opts.h</code>), so code that publishes in bursts checks the return value.</li>
+  </ol>
+
+  <h2>Try it in Wokwi: projects/0109-wifi-mqtt</h2>
+  <p>
+    The project is a Pico 2 W alone, because the parts that matter are the simulated access point and a public broker, <code>test.mosquitto.org</code>, on port 1883 without TLS or a password. Its <code>main()</code> joins the network, resolves and connects to the broker, subscribes to its own topic, publishes one reading and waits for it to come back. The starter has every step except the publish.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0109-wifi-mqtt/starter</code> in VS Code (<kbd>File</kbd> → <kbd>Open Folder</kbd>). If the build cannot find <code>lwip</code> or <code>cyw43</code> headers, your Pico SDK was installed before this lesson existed: run the setup script again and it fetches the two missing libraries.</li>
+    <li>Build with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> and start the simulator with <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>. The serial monitor shows the chip's firmware version, <code>joined: address 10.13.37.3 from DHCP</code> or similar, the broker's address, <code>mqtt: connected</code>, <code>mqtt: subscribed</code>, and then <code>FAILED: MQTT publish: nothing published yet</code>.</li>
+    <li>Complete the step marked <code>TODO(learner)</code>: call <code>mqtt_publish()</code> with the topic, the reading and its length, <code>QOS</code>, retain off and <code>on_published</code>, between <code>cyw43_arch_lwip_begin()</code> and <code>cyw43_arch_lwip_end()</code>, and keep its return value in <code>e</code>.</li>
+    <li>Build and run again. Two lines appear in place of the failure, <code>mqtt: published "21.5", broker acknowledged (PUBACK)</code> and <code>mqtt: received "21.5" on embedded-course/…/temperature</code>, and the program ends with <code>MQTT OK</code>. Restart it and notice that the client id and the topic change on every run.</li>
+  </ol>
+  <details>
+    <summary>Hint</summary>
+    <p>Copy the shape of the subscribe step just above it. <code>mqtt_publish()</code> takes the client, the topic, a pointer to the payload, its length as <code>u16_t</code>, the QoS, the retain flag (0), the callback and its argument (<code>NULL</code>).</p>
+  </details>
+  <p>The reference solution is in <code>projects/0109-wifi-mqtt/solution</code>. Try first, compare after.</p>
+  <p>
+    The project depends on Wokwi's gateway and the public broker, and either can be slow or down. The broker's operators ask users not to "rely upon it for anything of importance", and warn that "anybody could be listening" <a href="https://test.mosquitto.org/" target="_blank" rel="noopener">test.mosquitto.org</a>; Wokwi's public gateway is monitored too, so send a temperature, never a password. If correct code stops at <code>DNS lookup</code> or <code>MQTT connect</code>, try again a minute later.
+  </p>
+
+  <div class="win">You joined a Wi-Fi network from a microcontroller, resolved a broker by name, opened an MQTT session over TCP, and saw a reading you published at QoS 1 acknowledged by the broker and delivered back to your own subscription.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>lwIP called from main() without the bracket</h3>
+  <p>
+    The program runs for hours, then hard faults or stops receiving, in a different place each time. The background interrupt ran lwIP while <code>main()</code> was inside it. Bracket every lwIP and MQTT call made outside a callback with <code>cyw43_arch_lwip_begin()</code> and <code>_end()</code>, even small ones.
+  </p>
+  <h3>Waiting inside a callback</h3>
+  <p>
+    The program hangs in a callback that waits for the next step, such as publishing from <code>on_connect()</code> and waiting there for the PUBACK. While a callback runs, no packet is processed, so the answer never comes. Record the result, set a flag, and let <code>main()</code> wait.
+  </p>
+  <h3>A topic that does not match</h3>
+  <p>
+    The publish is acknowledged, but the subscriber receives nothing. The topics differ in a detail: a capital letter, a trailing <code>/</code>, or a wildcard in a published topic, which the standard forbids (MQTT 3.1.1, section 3.3.2.1). Print both topic strings, and remember that a PUBACK confirms only that the broker took the message.
+  </p>
+  <h3>A connection that drops every few seconds</h3>
+  <p>
+    The device connects, works briefly, is disconnected, reconnects, and the cycle repeats. Two devices, or two copies of one program, use the same client id, and the broker disconnects the older one each time the other connects. Build the client id from something unique to the board, such as its MAC address or its flash chip's unique id.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: TLS, reconnects and readings kept offline</h2></summary>
+  <p>
+    The project sends clear text to a broker anyone can read. MQTT leaves security to the implementer, noting that this "is commonly achieved by using TLS" (MQTT 3.1.1, section 5.1), on port 8883. A product connects to its own broker over TLS, checks the broker's certificate and authenticates with credentials unique to each device, using the SDK's mbedTLS submodule; <a href="0112-embedded-security.html">lesson 112</a> covers the threats.
+  </p>
+  <p>
+    Much of a connected device's code handles the connection going away: the access point reboots, the broker restarts, DHCP hands out a new address. The usual structure is a state machine, as in <a href="0056-state-machines.html">lesson 56</a>, that reconnects with a growing delay, subscribes again, and keeps readings in RAM or flash while offline, as in <a href="0111-storing-data-in-flash.html">lesson 111</a>. Firmware on FreeRTOS can use <code>pico_cyw43_arch_lwip_sys_freertos</code> instead, with "the full lwIP API including blocking sockets".
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>The Pico 2 W's CYW43439 is a separate computer on a 33 MHz SPI link; its 224 190-byte firmware is part of our program and is downloaded at start-up.</li>
+    <li>A station joins an access point by SSID, password and security type; Wokwi provides the open <code>Wokwi-GUEST</code> with a route to the internet.</li>
+    <li>IP carries packets without acknowledgements; TCP adds ports, a three-way handshake and retransmission to give a reliable byte stream, but no message boundaries.</li>
+    <li>DHCP lends the device an address, ARP finds the MAC address of the next hop, and DNS turns the broker's name into an address.</li>
+    <li>MQTT clients publish to and subscribe to topics through a broker; each packet's Remaining Length frames it on the TCP stream.</li>
+    <li>QoS 0 is at most once; QoS 1 is at least once, with a PUBACK and possible duplicates; a subscriber gets the lower of the published and granted QoS.</li>
+    <li>lwIP callbacks run in a low-priority interrupt: keep them short, report through volatile flags, and bracket every other lwIP call with <code>cyw43_arch_lwip_begin()</code> and <code>_end()</code>.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "A Pico 2 W publishes a reading every second from <code>main()</code> with <code>mqtt_publish()</code>, not bracketed by anything. It runs for hours, then hard faults in a different lwIP function each time. What is the most likely cause?",
+        "options": [
+          "The background interrupt ran lwIP while main() was in it",
+          "The broker dropped the client after its keep alive ran out",
+          "The Wi-Fi chip's own firmware ran out of its memory",
+          "Some QoS 1 messages were delivered to it twice"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. lwIP is not reentrant, and the background interrupt services it at any time. A rare overlap corrupts its data, so the fault appears late and in a different place each time.",
+          "A keep alive timeout closes the connection and lwIP reports it through the connection callback. It does not corrupt memory.",
+          "The CYW43439 runs its own firmware in its own memory. A problem there would show up as a lost link, not a fault in lwIP's code on the RP2350.",
+          "Duplicates are a normal QoS 1 outcome that the application handles. They do not crash the stack."
+        ],
+        "hint": "Which code besides main() runs lwIP, and when?",
+        "why": "The SDK requires every lwIP call from outside a callback to sit between cyw43_arch_lwip_begin() and cyw43_arch_lwip_end(). Bugs of this kind are the race of lesson 57: rare, timing-dependent, and never in the same place twice, which is why the rule is followed for every call, however small."
+      },
+      { "type": "number",
+        "prompt": "A sensor publishes the payload <code>19.75</code> to the topic <code>greenhouse/t1</code> at QoS 1. What is the PUBLISH packet's Remaining Length?",
+        "answer": 22, "tolerance": 0, "unit": "bytes",
+        "wrong": [
+          { "answer": 20, "feedback": "That is the length at QoS 0. QoS 1 adds a 2-byte packet identifier for the PUBACK to quote." },
+          { "answer": 24, "feedback": "The Remaining Length does not count the two bytes of the fixed header itself." },
+          { "answer": 18, "feedback": "The topic is sent after its own 2-byte length field, which counts too." }
+        ],
+        "hint": "Topic length field (2) + topic + packet identifier (2) + payload.",
+        "why": "2 + 13 + 2 + 5 = 22 bytes, so the whole packet is 24 bytes with the fixed header, and the IP packet at least 64 bytes. On a link that charges per byte, the topic is often the part worth shortening."
+      },
+      { "type": "mc",
+        "prompt": "A data logger subscribed at QoS 1 sometimes stores the same reading twice, a few seconds apart. The sensor publishes each reading once, at QoS 1. What happened?",
+        "options": [
+          "A PUBACK was lost, so the message was sent again",
+          "The broker forwards every QoS 1 message twice",
+          "The sensor set the retain flag on its messages",
+          "TCP delivered the same bytes twice to the logger"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. At least once means the sender resends with DUP set until a PUBACK arrives. If the message arrived but the PUBACK was lost, the receiver sees it again.",
+          "The broker sends one copy per matching subscription. Twice is the exception, after a missing acknowledgement.",
+          "Retain makes the broker keep the last message for clients that subscribe later. It does not repeat a message to a client that already has it, and the readings are published with retain off.",
+          "TCP delivers each byte once and in order. Duplicates arise above it, when the application resends."
+        ],
+        "hint": "What does the sender of a QoS 1 message do when no PUBACK comes back?",
+        "why": "QoS 1 trades duplicates for not losing messages. Applications cope by making the handling idempotent, for example by putting a timestamp or a sequence number in the payload and ignoring a reading already stored, as lesson 107 did with its frames."
+      },
+      { "type": "mc",
+        "prompt": "The sensor publishes at QoS 1. A dashboard subscribed with QoS 0. At which QoS does the dashboard receive the reading?",
+        "options": [
+          "QoS 0, the lower of the two levels",
+          "QoS 1, the level the publisher chose",
+          "QoS 1, because the broker raises it",
+          "None, because the two levels differ"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Each leg runs at its own level, and the leg to the subscriber uses the minimum of the published QoS and the QoS granted to the subscription.",
+          "The publisher's level governs only the leg from publisher to broker.",
+          "A broker never raises the level above what the subscriber asked for.",
+          "Matching depends on the topic only. The QoS levels decide how the message is delivered, not whether."
+        ],
+        "hint": "MQTT applies QoS to each connection separately.",
+        "why": "The standard says the QoS on the subscriber's leg is the minimum of the published QoS and the granted QoS. So an end-to-end guarantee needs both the publisher and every subscriber at the level you want, and even then the PUBACK the publisher receives comes from the broker, not from the subscriber."
+      },
+      { "type": "mc",
+        "prompt": "A learner moves the publish into <code>on_connect()</code> and, right after it, loops on <code>while (!published) sleep_ms(10);</code> inside the same callback. What happens?",
+        "options": [
+          "It hangs, because the PUBACK can never be processed",
+          "It works, but every publish takes 10 ms longer",
+          "It works, because callbacks run on the other core",
+          "mqtt_publish() fails at once with ERR_MEM"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The callback runs in the interrupt that services lwIP. Until it returns, no packet is processed, so on_published() can never run and the flag never changes.",
+          "The loop would never end, so there is no delay to measure.",
+          "Callbacks run in a low-priority interrupt, not in a thread or on a core of their own, so they block the very code that would process the PUBACK.",
+          "The publish itself is accepted. The problem is the wait that follows it."
+        ],
+        "hint": "Who would set published, and when can that code run?",
+        "why": "Waiting in a callback blocks the code that delivers the answer, a deadlock between an interrupt and itself. The structure in the project avoids it by design: callbacks only set flags, and main() does all the waiting, each wait with a timeout."
+      },
+      { "type": "number",
+        "prompt": "The project connects with a keep alive of 60 s. If the Pico loses power, after how many seconds at most does the standard require the broker to drop its connection?",
+        "answer": 90, "tolerance": 0, "unit": "s",
+        "wrong": [
+          { "answer": 60, "feedback": "60 s is the time within which the client must send something. The broker waits one and a half times that before giving up." },
+          { "answer": 120, "feedback": "The factor in the standard is 1.5, not 2." }
+        ],
+        "hint": "The broker allows one and a half keep alive periods of silence.",
+        "why": "1.5 × 60 = 90 s. Without the keep alive, TCP would send nothing on an idle connection, and the broker could hold a dead session indefinitely. A shorter keep alive notices failures sooner, at the cost of more PINGREQ packets and radio time, a trade lesson 108 looks at in terms of battery life."
+      },
+      { "type": "reflect",
+        "prompt": "Twenty greenhouses each have a sensor that publishes temperature and humidity. Design the topics, and say what the central dashboard subscribes to, and what a phone app showing only greenhouse 7 subscribes to.",
+        "hint": "Put the part that varies in its own level, and use the single-level wildcard.",
+        "answer": "Use one level per piece of information, from general to specific, for example greenhouse/7/temperature and greenhouse/7/humidity, with the greenhouse number as its own level. The dashboard subscribes to greenhouse/+/temperature and greenhouse/+/humidity, or greenhouse/# for everything under greenhouse. The phone app subscribes to greenhouse/7/+ or greenhouse/7/#. Keep the names short and lower case, since topics are case sensitive and are sent with every message; avoid a leading / because it creates an empty first level; and never put a wildcard in a published topic."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "A colleague moves the framed sensor stream of <a href=\"0107-designing-a-serial-protocol.html\">lesson 107</a> onto MQTT, and keeps the COBS encoding and the trailing CRC inside each MQTT payload. Which of the two has lost its purpose?",
+        "options": [
+          "COBS, because the Remaining Length marks each end",
+          "The CRC, because TCP never delivers a wrong byte",
+          "Both, because Wi-Fi makes the link error-free",
+          "Neither, because MQTT has no framing of its own"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. COBS exists to find frame boundaries in a byte stream, and every MQTT packet already states its own length.",
+          "TCP checks every segment with a checksum and retransmits damaged ones, but a CRC can still serve as an end-to-end check from the sensor's firmware to the reader's code. It is optional, not pointless.",
+          "No link is error-free; the layers below detect and repair errors, which is a different thing.",
+          "The Remaining Length in each fixed header is MQTT's framing."
+        ],
+        "hint": "What problem did COBS solve on the UART?",
+        "why": "Lesson 107 needed framing because a UART delivers bytes without boundaries. TCP delivers the same kind of stream, and MQTT solves it with a length prefix instead of a delimiter. A design that stacks two framings only adds overhead."
+      },
+      { "type": "mc",
+        "prompt": "The project's callbacks set <code>static volatile bool connected</code>. A learner removes <code>volatile</code> to \"make it faster\". With <code>-O2</code>, what does <a href=\"0046-volatile-const-and-static.html\">lesson 46</a> predict?",
+        "options": [
+          "wait_for() may never see the flag change and times out",
+          "Nothing changes, because the flag is static",
+          "The callback can no longer write to the flag",
+          "The program runs faster with no other effect"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Without volatile the compiler may load the flag once and test the copy in a register, so the interrupt's write is never seen.",
+          "static gives the variable internal linkage and a fixed address. It does not stop the compiler from caching it.",
+          "The write still happens in memory; the problem is that the loop no longer reads memory.",
+          "The speed gain is real only because the reads were removed, and those reads are what the loop needs."
+        ],
+        "hint": "The flag is written by an interrupt that the compiler cannot see in main()'s code.",
+        "why": "Any variable that an interrupt writes and a loop reads needs volatile. Here wait_for() takes a volatile bool *, which also makes the compiler reject passing a non-volatile flag without a cast, a small safety net built into the function's signature."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf" target="_blank" rel="noopener">Raspberry Pi Pico 2 W datasheet</a>, sections 2.1 (the pins used by the wireless chip) and 3.8 (the wireless interface). <a href="https://www.raspberrypi.com/documentation/pico-sdk/networking.html" target="_blank" rel="noopener">Pico SDK documentation, networking</a>: pico_cyw43_arch and its lwIP variants. <a href="http://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html" target="_blank" rel="noopener">MQTT Version 3.1.1</a> (OASIS Standard, 2014): sections 2.2 and 3 for the packets, 4.3 for QoS, 4.7 for topics, 5 for security. RFC <a href="https://www.rfc-editor.org/rfc/rfc791.html" target="_blank" rel="noopener">791</a> (IPv4), <a href="https://www.rfc-editor.org/rfc/rfc9293.html" target="_blank" rel="noopener">9293</a> (TCP), <a href="https://www.rfc-editor.org/rfc/rfc2131.html" target="_blank" rel="noopener">2131</a> (DHCP) and <a href="https://www.rfc-editor.org/rfc/rfc826.html" target="_blank" rel="noopener">826</a> (ARP). The lwIP sources in the Pico SDK: <code>src/apps/mqtt/mqtt.c</code> and <code>mqtt_opts.h</code>. <a href="https://docs.wokwi.com/guides/esp32-wifi" target="_blank" rel="noopener">Wokwi's Wi-Fi guide</a> for the simulated network.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Change the project so it publishes the RP2350's temperature sensor every 10 seconds, reconnects with a growing delay when the broker goes away, and counts the readings it could not send."
+    Related: <a href="0107-designing-a-serial-protocol.html">Lesson 107: Designing a serial protocol</a>, <a href="0108-wireless-basics.html">Lesson 108: Wireless basics</a>, <a href="0110-bootloaders-and-firmware-updates.html">Lesson 110: Bootloaders and firmware updates</a>, and <a href="../reference/glossary.html#mqtt">Glossary: MQTT</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
