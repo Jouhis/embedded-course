@@ -68,8 +68,11 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   assistant you open in the course folder yourself (README, setup step 5). The index and lesson 4 say the same.
 - **Glossary on the page.** In lessons, labs, checkpoints and bench labs, every word or phrase with a
   glossary entry has a tiny dot after it, which drops and stretches into an accent underline on hover. A click
-  extends the underline down into the accent stripe of a box with the definition, which wipes open from the stripe,
-  instead of leaving the page; Esc or a click elsewhere plays it backwards. The words are found by code from `GLOSSARY.md`, with
+  turns the underline down through a rounded corner into the accent stripe of a box with the definition,
+  instead of leaving the page: the box wipes open while the stripe is still growing, and its text comes into
+  focus as the wipe passes. The box adds only what the word leaves out, such as the abbreviation (MCU for
+  microcontroller), and does not repeat the word. Esc or a click elsewhere plays it backwards, a little quicker.
+  The words are found by code from `GLOSSARY.md`, with
   abbreviations and their expansions; entries that only make sense in one context, such as "Commit (git)",
   are not marked. The lessons no longer link glossary terms by hand: their 477 glossary links are gone, and
   `check_course.py` rejects new ones.
