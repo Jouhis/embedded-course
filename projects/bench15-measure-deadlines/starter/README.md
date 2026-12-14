@@ -11,7 +11,7 @@ Lesson: [Bench lab 15: Measure your deadlines](https://jouhis.github.io/embedded
 3. Capture 200 ms at 1 MS/s, find a logger run (D2 high for about 8 ms) and measure the sensor's high time when a logger run starts just before it.
 4. Hold B1 and capture again. The VCP switches to `LOAD`, and the sensor's miss count starts to climb.
 
-The starter's priorities go by importance, control 4, logger 3 and sensor 2. Before reading the capture, predict whether the sensor can meet its 20 ms deadline under load, then work out its worst-case response time with the response-time equation that lesson 94 introduced,
+The starter's priorities go by importance, control 4, logger 3 and sensor 2. Before reading the capture, predict whether the sensor can meet its 20 ms deadline under load, then work out its worst-case response time with the response-time equation that lesson 96 introduced,
 
 R = C + Σj ⌈R ÷ Tj⌉ × Cj(1)
 

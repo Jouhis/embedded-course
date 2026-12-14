@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DMA on the RP2040: channels, transfer counts and a ring buffer · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0065">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>DMA on the RP2040</h1>
+  <p class="subtitle">Let a DMA channel move the ADC's samples into RAM, paced by the ADC itself, while the CPU does something else</p>
+
+  <div class="goal">
+    By the end of this lesson you can configure an RP2040 DMA channel's addresses, increments, transfer size, transfer count and data request, use it to capture ADC samples into a buffer without the CPU, and turn the same channel into a ring buffer that always holds the newest samples.
+  </div>
+
+  <h2>One sample at a time does not scale</h2>
+  <p>
+    <a href="0058-adc.html">Lesson 58</a> read the ADC by asking for one conversion and waiting for it, and <a href="0057-interrupts-in-practice.html">lesson 57</a> showed how an interrupt can take each result as it arrives. Both put the CPU in the path of every sample. At ten samples a second that costs nothing, but the RP2040's ADC can produce 500 000 samples a second, one every 2 µs, and at that rate the CPU would spend most of its time entering and leaving handlers just to copy a 12-bit number from one address to another.
+  </p>
+  <p>
+    The same copy appears everywhere a peripheral streams data: an audio input filling a buffer, a UART receiving a long frame, a display being sent a whole image over SPI. Every chip of this class has a block for exactly that job, the direct memory access controller. This lesson uses it on the Pico for a peripheral-to-memory copy, ADC samples into RAM, which is also how a data logger or an oscilloscope front end keeps up with its input.
+  </p>
+
+  <h2>What the DMA controller is</h2>
+  <p>
+    <strong><a href="../reference/glossary.html#direct-memory-access-dma">Direct memory access (DMA)</a></strong> is copying done by a separate piece of hardware instead of the CPU. The RP2040's DMA controller "has separate read and write master connections to the bus fabric, and performs bulk data transfers on a processor's behalf", and it "can perform one read access and one write access, up to 32 bits in size, every clock cycle" <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet, section 2.5</a>. Because it has its own masters on the bus matrix of <a href="0037-bus-architecture.html">lesson 37</a>, it moves data while the cores run code from flash or RAM, sharing the bus only when both want the same slave at the same moment.
+  </p>
+  <p>
+    It has 12 independent channels, and the datasheet names the three ways they are used: memory to peripheral (a peripheral asks for data to send), peripheral to memory (a peripheral has received data), and memory to memory, "as fast as possible". Each channel supervises one sequence of transfers, a transfer being one read and one write of 8, 16 or 32 bits, and the read and write are always the same size.
+  </p>
+
+  <div class="analogy">
+    <p>A DMA channel is a courier with a written order: pick up from this address, deliver to that one, this many parcels, and wait for the shop's bell before each pickup. Once it has the order it works alone while you get on with your day, and it can ring you when the last parcel is delivered. The comparison stops at judgement: a courier notices a wrong address, but a DMA channel copies whatever the order says, into whatever memory it points at.</p>
+  </div>
+
+  <h2>A channel's four registers</h2>
+  <p>
+    Each channel is controlled by four registers, and the datasheet notes that "these are live registers: they update continuously as the channel progresses" <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet, section 2.5.1</a>.
+  </p>
+  <ul>
+    <li><strong>READ_ADDR</strong>: the next address to read from.</li>
+    <li><strong>WRITE_ADDR</strong>: the next address to write to.</li>
+    <li><strong>TRANS_COUNT</strong>: the <a href="../reference/glossary.html#transfer-count">transfer count</a>, the number of transfers left in the current sequence. Writing it sets the length of the next sequence, up to 2<sup>32</sup> − 1 transfers, and the datasheet stresses that it counts transfers, not bytes: "The total number of bytes transferred is TRANS_COUNT times the size of each transfer in bytes" <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.1.2</a>.</li>
+    <li><strong>CTRL</strong>: everything else, including the transfer size (DATA_SIZE), whether each address increments after a transfer (INCR_READ, INCR_WRITE), a ring that wraps one of the addresses (RING_SIZE, RING_SEL), the pacing signal (TREQ_SEL), the channel to start when this one finishes (CHAIN_TO), a BUSY flag and the error flags <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.1.3</a>.</li>
+  </ul>
+  <p>
+    The two increment bits decide the kind of copy. A peripheral has one data register, its FIFO, at a fixed address, so that side does not increment; a buffer in RAM does, by 1, 2 or 4 bytes according to the transfer size. Peripheral to memory is therefore INCR_READ = 0, INCR_WRITE = 1, the reverse of the PIO lesson's memory-to-peripheral channel. Both addresses must be aligned to the transfer size: a 16-bit channel needs even addresses.
+  </p>
+
+  <h2>Pacing: the data request</h2>
+  <p>
+    A channel told to copy 256 samples from the ADC's FIFO would, left alone, do it in 256 bus cycles, about 2 µs, reading the same FIFO register 256 times whether or not it held a new sample. The datasheet puts the problem plainly: "If the DMA simply transferred data as fast as possible, loss or corruption of data would ensue" <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.3</a>. The answer is the <strong><a href="../reference/glossary.html#dreq-data-request">data request (DREQ)</a></strong>, a signal from the peripheral that says it has data to give or room to take.
+  </p>
+  <p>
+    CTRL.TREQ_SEL picks which request paces the channel. The datasheet's Table 120 gives every peripheral a number: the PIO FIFOs are 0 to 15, the SPIs, UARTs and PWM slices follow, and the ADC is 36, <code>DREQ_ADC</code>. Values 59 to 62 select four internal pacing timers instead, and 63 is a permanent request, "for unpaced transfers", which is what memory-to-memory copies use and what a channel gets if nobody sets the field. Behind the signal is a counter per channel: each DREQ pulse adds a credit, and the channel issues a transfer whenever it holds one, so it never takes more than the peripheral has ready <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.3.2</a>.
+  </p>
+
+  <h3>The ADC's side</h3>
+  <p>
+    The ADC has an 8-entry sample FIFO, off by default, and section 4.9.2.5 of the datasheet is a checklist for feeding the DMA from it: enable the FIFO (FCS.EN) and its DREQ (FCS.DREQ_EN), set the DREQ threshold to 1 so that a single sample is enough to ask, select <code>DREQ_ADC</code> in the channel, and set the sample rate before starting. Then the order: "the DMA channel should be started first, and the ADC conversion should be started second", and after stopping the ADC, drain any stray samples from the FIFO <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet, section 4.9.2.5</a>.
+  </p>
+  <p>
+    The sample rate comes from the ADC's own divider. With DIV = 0 a new conversion starts as soon as the last one ends, every 96 cycles of the 48 MHz ADC clock, which is the 500 ksps maximum. Setting DIV.INT to n starts a conversion once every n + 1 cycles, and the datasheet's own example is the one this lesson uses: "setting DIV.INT to 47999 will run the ADC at 1 ksps" <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 4.9.2.2</a>.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 560 170" role="img" aria-label="The ADC pushes each sample into its FIFO and raises DREQ_ADC; the DMA channel, waiting for that request, reads the FIFO at a fixed address and writes RAM at an incrementing address; the CPU is not in the path." style="max-width:680px">
+      <g fill="none" stroke="currentColor" stroke-width="1.6">
+        <rect x="20" y="50" width="100" height="60" rx="6"/>
+        <rect x="160" y="50" width="70" height="60" rx="6"/>
+        <rect x="270" y="40" width="120" height="80" rx="6"/>
+        <rect x="430" y="30" width="110" height="100" rx="6"/>
+        <path d="M120 80 H160"/><path d="M230 70 H270" stroke-dasharray="5 4"/><path d="M230 92 H270"/><path d="M390 80 H430"/>
+        <path d="M440 45 H530 M440 60 H530 M440 75 H530 M440 90 H530 M440 105 H530"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="12">
+        <text x="70" y="78" text-anchor="middle">ADC</text><text x="70" y="96" text-anchor="middle">1 ksps</text>
+        <text x="195" y="78" text-anchor="middle">FIFO</text><text x="195" y="96" text-anchor="middle">8 deep</text>
+        <text x="330" y="64" text-anchor="middle">DMA ch</text><text x="330" y="82" text-anchor="middle">read: fixed</text><text x="330" y="100" text-anchor="middle">write: +2</text>
+        <text x="485" y="24" text-anchor="middle">RAM buffer</text>
+        <text x="250" y="62" text-anchor="middle" font-size="10">DREQ</text><text x="250" y="110" text-anchor="middle" font-size="10">data</text>
+        <text x="280" y="150">CPU: free to run other code</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. Peripheral to memory. The ADC writes each sample into its FIFO, which raises DREQ_ADC (dashed); the channel then reads the FIFO's fixed address and writes the next RAM address. No instruction of the CPU touches a sample.</figcaption>
+  </figure>
+
+  <h2>Starting, finishing and ring buffers</h2>
+  <p>
+    A channel starts when software writes one of its trigger registers, when another channel finishes and names it in CHAIN_TO, or through a register that starts several channels at once <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.2</a>. Each register appears at several addresses, and a write to the alias marked as the trigger both sets the value and starts the channel, which is what the SDK's <code>dma_channel_configure(..., true)</code> does with its last argument. When TRANS_COUNT reaches zero the channel stops and clears CTRL.BUSY, and if its interrupt is enabled it sets its bit in the INTS register; the firmware can poll BUSY, as the project does, or take the interrupt <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.4</a>.
+  </p>
+  <p>
+    A one-shot capture stops after its count, but a logger wants the newest samples all the time. CTRL.RING_SIZE turns one address into a <a href="../reference/glossary.html#ring-buffer">ring buffer</a>: "For values n &gt; 0, only the lower n bits of the address will change. This wraps the address on a (1 &lt;&lt; n) byte boundary, facilitating access to naturally-aligned ring buffers", and RING_SEL chooses whether the read or the write address wraps <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.5.7, CH0_CTRL_TRIG</a>. Two consequences follow. The buffer must start at an address that is a multiple of its size, or the wrap lands somewhere else; and a ring only wraps while the channel keeps running, so its TRANS_COUNT is set very high.
+  </p>
+
+  <h2>Worked example: the numbers of the project</h2>
+  <p>
+    The project samples a potentiometer at 1 kHz, captures 256 samples once, then switches the same channel to a 64-sample ring. Before reading on, work out how long the capture takes and how many bytes the ring needs.
+  </p>
+  <ol class="steps">
+    <li><strong>Sample rate.</strong> The ADC clock is 48 MHz and the target 1 000 samples a second, so one sample every 48 000 cycles and DIV.INT = 48 000 − 1 = 47 999, the datasheet's own example.</li>
+    <li><strong>Transfer size.</strong> A sample is 12 bits, so a 16-bit transfer holds it whole; an 8-bit transfer would need the FIFO's shift option and lose the four low bits.</li>
+    <li><strong>One-shot capture.</strong> TRANS_COUNT = 256, so the channel makes 256 transfers, one per DREQ, and stops: 256 samples at 1 ms each take 256 ms, and fill 256 × 2 = 512 bytes.</li>
+    <li><strong>Ring size.</strong> 64 samples × 2 bytes = 128 bytes = 2<sup>7</sup>, so RING_SIZE = 7 and the buffer must start on a 128-byte boundary, which <code>__attribute__((aligned(128)))</code> asks the linker for.</li>
+    <li><strong>Where the ring is after 500 ms.</strong> 500 samples have been written; 500 = 7 × 64 + 52, so the ring has wrapped seven times and the next write goes to element 52, byte offset 104 from the start. TRANS_COUNT has gone from 0xFFFFFFFF down by 500.</li>
+  </ol>
+
+  <h2>The code, line by line</h2>
+  <pre><code class="language-c">adc_init();
+adc_gpio_init(POT_PIN);
+adc_select_input(0);
+adc_fifo_setup(true, true, 1, false, false);
+adc_set_clkdiv((float)(ADC_CLK_HZ / SAMPLE_HZ - 1));</code></pre>
+  <ol class="steps">
+    <li><code>adc_gpio_init()</code> and <code>adc_select_input(0)</code> prepare GP26 and select input 0, as in lesson 58.</li>
+    <li><code>adc_fifo_setup()</code> sets the FCS register from the checklist: the FIFO on, its DREQ on, a threshold of one sample, no error flag in bit 15, and no shift, so all 12 bits arrive.</li>
+    <li><code>adc_set_clkdiv()</code> writes DIV: 48 000 000 ÷ 1 000 − 1 = 47 999, one sample per millisecond.</li>
+  </ol>
+  <pre><code class="language-c">dma_channel_config c = dma_channel_get_default_config(ch);
+channel_config_set_transfer_data_size(&amp;c, DMA_SIZE_16);
+channel_config_set_read_increment(&amp;c, false);    /* always the FIFO register */
+channel_config_set_write_increment(&amp;c, true);    /* walk through the buffer  */
+channel_config_set_dreq(&amp;c, DREQ_ADC);           /* one transfer per sample  */
+dma_channel_configure(ch, &amp;c, capture, &amp;adc_hw-&gt;fifo, N_SAMPLES, true);
+adc_run(true);</code></pre>
+  <ol class="steps">
+    <li><code>dma_claim_unused_channel(true)</code>, earlier in <code>main()</code>, picks a free channel of the twelve and panics if none is left, so two drivers never share a channel by accident.</li>
+    <li><code>dma_channel_get_default_config()</code> starts from the SDK's defaults: 32-bit transfers, the read address incrementing, the write address fixed and a permanent, unpaced request. Every one of those is wrong for this copy, which is the starter's planted bug.</li>
+    <li>The three setters fix them: 16-bit transfers, a fixed read address for the FIFO, an incrementing write address for the buffer. <code>channel_config_set_dreq(&amp;c, DREQ_ADC)</code> writes 36 into TREQ_SEL.</li>
+    <li><code>dma_channel_configure()</code> writes WRITE_ADDR, READ_ADDR, TRANS_COUNT and CTRL, and with its last argument <code>true</code> starts the channel. It now waits for DREQ_ADC.</li>
+    <li><code>adc_run(true)</code> sets CS.START_MANY, after the channel, as the checklist asks. From here the CPU is free; the project proves it by counting how many times its waiting loop runs.</li>
+  </ol>
+  <pre><code class="language-c">static uint16_t ring[RING_WORDS] __attribute__((aligned(1u &lt;&lt; RING_BITS)));
+/* ... */
+channel_config_set_ring(&amp;c, true, RING_BITS);   /* true: wrap the write address */
+dma_channel_configure(ch, &amp;c, ring, &amp;adc_hw-&gt;fifo, 0xFFFFFFFFu, true);
+/* later: */
+uint32_t newest = (dma_hw-&gt;ch[ch].write_addr - (uint32_t)(uintptr_t)ring) / sizeof ring[0];</code></pre>
+  <ol class="steps">
+    <li>The <code>aligned</code> attribute places <code>ring</code> on a 128-byte boundary, the condition for RING_SIZE = 7 to wrap at the end of this buffer and not in the middle of a neighbour.</li>
+    <li><code>channel_config_set_ring(&amp;c, true, RING_BITS)</code> sets RING_SEL = 1, the write address, and RING_SIZE = 7.</li>
+    <li>A TRANS_COUNT of 0xFFFFFFFF keeps the channel going for 2<sup>32</sup> − 1 samples, about 49 days at 1 kHz; a product that runs longer restarts the channel from its completion interrupt, or chains a second channel that restarts the first.</li>
+    <li>WRITE_ADDR is live, so subtracting the buffer's start and dividing by two gives the index the DMA writes next; the newest sample is the one just before it. The CPU reads the ring without stopping the channel.</li>
+  </ol>
+
+  <h2>Try it in Wokwi: projects/0065-adc-dma</h2>
+  <p>
+    The project has a potentiometer on GP26. Its <code>main()</code> sets up the ADC, runs a one-shot capture of 256 samples, prints how long it took and how often the CPU's loop ran meanwhile, then runs the ring for 500 ms and prints where the write address is. The starter's <code>adc_dma_config()</code> returns the SDK's default configuration unchanged.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0065-adc-dma/starter</code> in VS Code (<kbd>File</kbd> → <kbd>Open Folder</kbd>).</li>
+    <li>Build with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> and start the simulator with <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>. The serial monitor reports a capture of 256 samples in 0 ms with nonsense values, a ring that claims hundreds of millions of samples, and <code>ADC DMA FAILED</code>: the unpaced channel copied as fast as the bus allows.</li>
+    <li>Complete <code>adc_dma_config()</code>: 16-bit transfers, a fixed read address, an incrementing write address and <code>DREQ_ADC</code>.</li>
+    <li>Build and run again. The capture should take about 256 ms with a mean near 2 048 and the CPU's loop counting into the millions; the ring should report about 500 samples with the next write at element 52; and the program ends with <code>ADC DMA OK</code>. Turn the potentiometer and restart to see the mean follow it.</li>
+  </ol>
+  <details>
+    <summary>Hint</summary>
+    <p>Four <code>channel_config_set_...</code> calls between <code>dma_channel_get_default_config()</code> and <code>return c</code>: the data size, the read increment, the write increment and the DREQ. Think about which side of the copy stays at one address.</p>
+  </details>
+  <p>The reference solution is in <code>projects/0065-adc-dma/solution</code>. Try first, compare after.</p>
+
+  <div class="win">You captured ADC samples with a DMA channel paced by the ADC's data request, measured that the CPU stayed free, and turned the channel into a ring buffer that keeps the newest samples without any code running per sample.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>No data request</h3>
+  <p>
+    The capture finishes in no time and the buffer is full of one repeated value or noise. Without TREQ_SEL set, the channel uses the permanent request and copies as fast as the bus allows, reading the FIFO long before samples arrive. Set the DREQ of the peripheral at the other end of the copy.
+  </p>
+  <h3>The increments swapped</h3>
+  <p>
+    Every sample lands on the first element of the buffer, or the channel reads its way through the ADC's registers and beyond. Peripheral to memory is a fixed read address and an incrementing write address; memory to peripheral is the reverse. Write down which side is the FIFO before setting the bits.
+  </p>
+  <h3>TRANS_COUNT taken as bytes</h3>
+  <p>
+    A 16-bit capture of a 512-byte buffer given a count of 512 runs twice as long as planned and writes 512 bytes past the end of the buffer, corrupting whatever follows it. The count is in transfers; bytes are the count times the transfer size.
+  </p>
+  <h3>A ring buffer that is not aligned</h3>
+  <p>
+    Samples appear in a neighbouring variable, or the ring seems to start in the middle. RING_SIZE wraps the low bits of the address, so a buffer that does not start on a multiple of its size wraps at the wrong place. Give it <code>__attribute__((aligned(N)))</code> with N equal to its size in bytes, and check the address in the map file or the debugger.
+  </p>
+  <h3>The CPU reading the FIFO too</h3>
+  <p>
+    Samples go missing or arrive out of order while debugging code calls <code>adc_read()</code> or <code>adc_fifo_get()</code>. The datasheet warns that "the user must not access a FIFO which is currently being serviced by the DMA". Read the buffer, never the FIFO, while the channel runs.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: double buffers and chained channels</h2></summary>
+  <p>
+    A ring lets the CPU read the newest samples, but it cannot tell whether a block it is processing is being overwritten. Streaming code therefore often splits the work into two halves: the DMA fills one half while the CPU processes the other, and an interrupt at each half marks the switch. On the RP2040 this is two channels chained to each other with CHAIN_TO, each filling one buffer and starting the other when it finishes, each raising its own interrupt; the STM32's DMA has half-transfer and transfer-complete interrupts for the same pattern, which <a href="0076-dma.html">lesson 76</a> uses.
+  </p>
+  <p>
+    A reviewer checks that every channel is claimed rather than hard-coded, that buffers the DMA writes are aligned and big enough for count × size, that nothing touches a FIFO the DMA services, and that the code can tell when the CPU falls behind, for example by comparing the DMA's write position with the CPU's read position before each block.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>The DMA controller copies data with its own read and write masters, one transfer of 8, 16 or 32 bits per clock at most, while the CPU runs other code; the RP2040 has 12 channels.</li>
+    <li>Each channel has READ_ADDR, WRITE_ADDR, TRANS_COUNT and CTRL, all live; TRANS_COUNT counts transfers, not bytes.</li>
+    <li>Peripheral to memory reads a fixed FIFO address and writes an incrementing RAM address; memory to peripheral is the reverse.</li>
+    <li>A data request (DREQ) lets the peripheral pace the channel; TREQ_SEL selects it, DREQ_ADC is 36, and 63 means unpaced.</li>
+    <li>ADC with DMA: enable the FIFO and its DREQ with a threshold of 1, set the rate, start the DMA first and the ADC second, drain the FIFO after stopping.</li>
+    <li>RING_SIZE n wraps an address on a 2<sup>n</sup>-byte boundary, so a ring buffer must be aligned to its size and the channel kept running with a large count.</li>
+    <li>Never read a FIFO that a DMA channel is servicing.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "A DMA channel copies ADC samples into <code>buf[]</code>. After the run, every sample is in <code>buf[0]</code> and the rest of the buffer is untouched. Which setting is wrong?",
+        "options": [
+          "The write address does not increment",
+          "The read address does not increment",
+          "The transfer size is 16 bits",
+          "The DREQ is set to DREQ_ADC"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. With INCR_WRITE off, every transfer goes to the same address, so each sample overwrites the last in buf[0].",
+          "The read side is the FIFO, one register at a fixed address, so it must not increment. That setting is correct.",
+          "16 bits holds a 12-bit sample whole. The size does not decide where the samples go.",
+          "DREQ_ADC paces the copy to the ADC. It decides when, not where."
+        ],
+        "hint": "Which address must move after each transfer for the samples to spread through the buffer?",
+        "why": "Peripheral to memory needs a fixed read address and an incrementing write address. A write address that never moves is the classic symptom of the increments set for the opposite direction, so check both bits against which side is the FIFO."
+      },
+      { "type": "number",
+        "prompt": "The ADC runs from its 48 MHz clock and must produce 2 000 samples a second. What value goes in DIV.INT?",
+        "answer": 23999, "tolerance": 0, "unit": "",
+        "wrong": [
+          { "answer": 24000, "feedback": "24 000 is the number of ADC clock cycles per sample. DIV.INT is one less, because the ADC starts once every DIV.INT + 1 cycles." }
+        ],
+        "hint": "Cycles per sample = 48 000 000 ÷ 2 000; the ADC triggers once per DIV.INT + 1 cycles.",
+        "why": "48 000 000 ÷ 2 000 = 24 000 cycles per sample, so DIV.INT = 23 999. It is the same plus-one rule as the PWM TOP of lesson 59: the hardware counts 0 to n, which is n + 1 steps."
+      },
+      { "type": "number",
+        "prompt": "A DMA channel with 32-bit transfers is given TRANS_COUNT = 300. How many bytes does it write?",
+        "answer": 1200, "tolerance": 0, "unit": "bytes",
+        "wrong": [
+          { "answer": 300, "feedback": "300 is the number of transfers. Each transfer here is 4 bytes." }
+        ],
+        "hint": "Bytes = TRANS_COUNT × the transfer size in bytes.",
+        "why": "300 × 4 = 1 200 bytes. A buffer sized as 300 bytes would be overrun by 900 bytes, silently, because the DMA does not know where the buffer ends. Size buffers from count × size."
+      },
+      { "type": "mc",
+        "prompt": "A ring buffer of 32 16-bit samples uses RING_SIZE = 6. The linker places it at address 0x20001020. What goes wrong?",
+        "options": [
+          "The ring wraps at 0x20001000, below the buffer's start",
+          "Nothing, because 0x20001020 is an even address",
+          "The DMA refuses to start and sets an error flag",
+          "The ring is 32 bytes, so the samples are cut to 8 bits"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. RING_SIZE 6 keeps all but the low 6 bits fixed, so the address cycles through 0x20001000 to 0x2000103F, a 64-byte block that starts 32 bytes before the buffer.",
+          "Even is enough for 16-bit transfers, but a ring needs the start aligned to its size, 64 bytes, and 0x...20 is not.",
+          "The DMA does not check alignment of a ring. It wraps the low bits, wherever that lands.",
+          "The buffer is 32 × 2 = 64 bytes, matching RING_SIZE 6. The transfer size is not changed."
+        ],
+        "hint": "RING_SIZE n means only the low n bits of the address change. What are the high bits of 0x20001020 with 6 low bits cleared?",
+        "why": "2^6 = 64 bytes, and with the low 6 bits cycling, the address stays within the 64-byte block 0x20001000 to 0x2000103F. Half of that is not the buffer, so the DMA overwrites whatever sits below it. aligned(64) on the buffer fixes it."
+      },
+      { "type": "mc",
+        "prompt": "Why does the ADC-with-DMA recipe start the DMA channel before the ADC?",
+        "options": [
+          "So the channel is waiting before the first sample's DREQ arrives",
+          "Because the ADC cannot run while the DMA is idle",
+          "Because starting the DMA also sets the sample rate",
+          "So the CPU can read the first sample before the DMA does"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The channel then takes each sample as its DREQ arrives, from the first one on, so the FIFO never fills and no sample is lost.",
+          "The ADC runs whatever the DMA does; its samples would simply pile up in the FIFO.",
+          "The sample rate is the ADC's DIV register. The DMA has nothing to do with it.",
+          "The CPU must not read a FIFO the DMA services. Nobody but the channel should take samples."
+        ],
+        "hint": "What happens to samples produced while no channel is listening for DREQ_ADC?",
+        "why": "Samples produced before the channel runs wait in the 8-entry FIFO, and if it fills, the datasheet says later conversions are lost and FCS.OVER is set. Starting the consumer before the producer is a general rule for any streaming pipeline."
+      },
+      { "type": "number",
+        "prompt": "A 64-sample ring, filled at 1 kHz, starts at element 0. After 1 000 ms, which element does the DMA write next?",
+        "answer": 40, "tolerance": 0, "unit": "",
+        "wrong": [
+          { "answer": 1000, "feedback": "1 000 is the number of samples written. The ring has 64 elements, so the index wraps." },
+          { "answer": 15, "feedback": "15 is how many times the ring has wrapped. The index is the remainder after those 15 full laps." }
+        ],
+        "hint": "1 000 samples into a 64-element ring: how many full laps, and what is left?",
+        "why": "1 000 = 15 × 64 + 40, so after 15 full laps the next write is element 40. The project reads this from WRITE_ADDR, which is live, and needs no counter of its own."
+      },
+      { "type": "reflect",
+        "prompt": "A colleague's audio logger runs the ADC at 48 ksps and uses one ring buffer. The CPU processes blocks of 512 samples. Explain what can go wrong, and how you would change the DMA setup.",
+        "hint": "How does the CPU know that the DMA is not writing into the block it is processing?",
+        "answer": "With one ring, the DMA keeps writing round the buffer whatever the CPU is doing, so if processing a block takes longer than the DMA needs to come back round, the DMA overwrites samples the CPU has not processed yet, and nothing reports it. At 48 ksps a 512-sample block arrives every 10.7 ms, so the processing budget is tight. Use double buffering: two buffers of 512 samples and two channels chained to each other with CHAIN_TO, each raising an interrupt when its buffer is full. The handler hands the full buffer to the processing code while the other channel fills the other buffer. Check before each block that the processing has finished in time, for example with a flag the handler sets if the CPU has not yet released the buffer the DMA is about to reuse."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "The CPU waits for the capture with <code>while (mv_busy) { }</code>, where <code>mv_busy</code> is a global the DMA's completion interrupt clears. With optimisation on, the loop never ends. What does <a href=\"0046-volatile-const-and-static.html\">lesson 46</a> say is missing?",
+        "options": [
+          "volatile on the flag, so the compiler reloads it",
+          "static on the flag, so it lives in RAM",
+          "const on the flag, so it cannot be changed",
+          "A larger stack for the interrupt handler"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Without volatile, the compiler may read the flag once and loop on the copy in a register, never seeing the interrupt's write.",
+          "A global already lives in RAM. static changes its linkage, not whether the compiler re-reads it.",
+          "const would forbid the very change the loop waits for.",
+          "The handler's stack has nothing to do with the main loop re-reading memory."
+        ],
+        "hint": "Who changes the flag, and does the compiler know?",
+        "why": "Any variable changed by an interrupt or by hardware and read in a loop needs volatile. The project avoids the issue by polling dma_channel_is_busy(), which reads the channel's register through a volatile pointer each time."
+      },
+      { "type": "number",
+        "prompt": "The pot's wiper sits at 1.1 V and the RP2040's ADC reference is 3.3 V, as in <a href=\"0058-adc.html\">lesson 58</a>. What 12-bit code do you expect in the buffer, rounded to a whole number?",
+        "answer": 1365, "tolerance": 0.002, "unit": "",
+        "wrong": [
+          { "answer": 4095, "feedback": "4 095 is full scale, 3.3 V. 1.1 V is a third of that." }
+        ],
+        "hint": "code = V ÷ Vref × 4095.",
+        "why": "1.1 ÷ 3.3 × 4 095 = 1 365. The DMA does not change the samples at all: what lands in the buffer is exactly what lesson 58's adc_read() would have returned, only without the CPU."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet</a>: section 2.5 (DMA): 2.5.1 for the four registers, 2.5.3 and Table 120 for the DREQs, 2.5.4 for interrupts, and the CH0_CTRL_TRIG listing in 2.5.7 for RING_SIZE and RING_SEL. Then section 4.9.2.2 for the ADC's sample rate and 4.9.2.5, a short checklist for streaming the ADC with DMA.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Show me how to chain two RP2040 DMA channels into a ping-pong buffer for the ADC, with an interrupt when each half is full, and how my code can detect that it fell behind."
+    Related: <a href="0058-adc.html">Lesson 58: ADC</a>, <a href="0067-pio-and-dma.html">Lesson 67: PIO and DMA</a>, <a href="0076-dma.html">Lesson 76: DMA on the STM32</a>, and <a href="../reference/glossary.html#dreq-data-request">Glossary: DREQ</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

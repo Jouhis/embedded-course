@@ -30,12 +30,12 @@ SITE = "https://jouhis.github.io/embedded-course/lessons/"
 # Projects the rule above gets wrong, or that more than one lesson uses:
 # project -> [(lesson number, <h2> text), ...] in the order the learner meets them.
 SECTION = {
-    "0088-freertos-tasks": [("0088", "Try it: three tasks on the Blue Pill"),
-                            ("0090", "Try it in the FreeRTOS project")],
-    "0094-stack-and-timing": [("0093", "Try it: measure the stacks"),
-                              ("0094", "Try it: time the tasks and check the bound")],
-    "0120-dryer-modbus-bootloader": [("0120", "Try it: the register that starts the dryer"),
-                                     ("0121", "Try it: the bootloader in the simulator")],
+    "0090-freertos-tasks": [("0090", "Try it: three tasks on the Blue Pill"),
+                            ("0092", "Try it in the FreeRTOS project")],
+    "0096-stack-and-timing": [("0095", "Try it: measure the stacks"),
+                              ("0096", "Try it: time the tasks and check the bound")],
+    "0126-dryer-modbus-bootloader": [("0126", "Try it: the register that starts the dryer"),
+                                     ("0127", "Try it: the bootloader in the simulator")],
 }
 
 
@@ -43,11 +43,11 @@ SECTION = {
 # firmware's application files), or that continue a previous lesson's work in the same folder.
 # project -> [(path from the starter folder, note)]
 FILES = {
-    "0117-dryer-host-tests": [("../../0118-dryer-drivers/starter/app/ntc.c",
+    "0123-dryer-host-tests": [("../../0124-dryer-drivers/starter/app/ntc.c",
                                "the tests here compile this file")],
-    "0118-dryer-drivers": [("app/safety.c", "and `app/ntc.c` from lesson 117, if you haven't "
+    "0124-dryer-drivers": [("app/safety.c", "and `app/ntc.c` from lesson 123, if you haven't "
                                             "done it yet")],
-    "0119-dryer-host-tests": [("../../0119-dryer-rtos-pid/starter/app/controller.c",
+    "0125-dryer-host-tests": [("../../0125-dryer-rtos-pid/starter/app/controller.c",
                                "the tests here compile this file")],
 }
 SCENARIO = re.compile(r"\.ya?ml$")   # Wokwi CI scenarios (press-button.yaml), not learner work

@@ -158,6 +158,22 @@ _Avoid_: Freewheeling diode (acceptable as a synonym, but say flyback in datashe
 The large voltage that appears across an inductor when its current is switched off quickly, from V = L × di/dt. It can destroy a switch that is not protected.
 _Avoid_: Back EMF (that is the motor's own voltage when it spins)
 
+**H-bridge**:
+Four switches arranged as two legs with a load, usually a motor, between their midpoints. Turning on one high-side switch and the opposite low-side switch drives current through the load one way; the other diagonal reverses it.
+_Avoid_: Full bridge (acceptable, but datasheets for motor drivers say H-bridge), motor shield (a board, not the circuit)
+
+**Shoot-through**:
+Both switches of one leg of a bridge conducting at once, which connects the supply straight to ground. Drivers prevent it with a dead time, a short pause between turning one switch of a leg off and the other on.
+_Avoid_: Short circuit (too general), cross-conduction (a synonym some datasheets use)
+
+**Stepper motor**:
+A motor with two coils and a toothed rotor that moves one fixed angle, commonly 1.8 degrees, each time the coil current pattern changes. The firmware sets its position by counting steps.
+_Avoid_: Servo (a motor with position feedback that reads a pulse width)
+
+**Microstepping**:
+Driving a stepper's two coils with intermediate current levels so that the rotor stops between full-step positions, for example sixteen positions per full step. It makes the motion smoother at the cost of more step pulses per revolution.
+_Avoid_: Half-stepping (only the coarsest microstep mode)
+
 **Snubber**:
 A resistor and capacitor in series placed across an inductive load to absorb the energy of the switch-off spike.
 _Avoid_: Damper (a different idea in mechanical contexts)
@@ -1123,7 +1139,7 @@ The code that turns the operations of one device (start measuring, read a temper
 _Avoid_: HAL (a portable API layer, not one device), library (too broad)
 
 **Custom chip (Wokwi)**:
-A simulated part written in C and compiled to WebAssembly, which Wokwi runs on the simulated bus. This course uses one for the mystery sensor in lesson 63. Its files are a `.chip.c`, a `.chip.json` and a `.chip.wasm`.
+A simulated part written in C and compiled to WebAssembly, which Wokwi runs on the simulated bus. This course uses one for the mystery sensor in lesson 64. Its files are a `.chip.c`, a `.chip.json` and a `.chip.wasm`.
 _Avoid_: Virtual part (a built-in Wokwi part), emulator (not used in this course)
 
 **Register pointer**:
@@ -1153,6 +1169,14 @@ _Avoid_: Mutex (a mutex is an RTOS object that can sleep the caller)
 **Inter-core FIFO**:
 A 32-bit wide, eight-entry hardware FIFO in the RP2040's SIO, one in each direction between core 0 and core 1. Used to pass messages and to launch core 1.
 _Avoid_: Queue (a software structure in RAM), mailbox (acceptable in the datasheet, which calls it that)
+
+**Direct memory access (DMA)**:
+A controller that copies data between memory and peripherals on its own bus connections while the CPU runs other code. The CPU sets a channel's source, destination, count and pacing, starts it, and is told when it has finished.
+_Avoid_: DMA transfer (for the whole sequence: one transfer is one read and one write)
+
+**Transfer count**:
+The number of transfers a DMA channel makes in one sequence; on the RP2040 the TRANS_COUNT register, which counts down as the channel runs. Bytes moved are the count times the transfer size.
+_Avoid_: Buffer length (in bytes, which differs unless the transfers are one byte wide)
 
 **DREQ (data request)**:
 A signal from a peripheral to the DMA, saying it can take or give one word. The DMA waits for it, so the peripheral sets the pace of the transfer.
@@ -1280,7 +1304,7 @@ _Avoid_: Test runner (generic; use Twister for the tool)
 
 **ztest**:
 Zephyr's unit test framework. A `ZTEST_SUITE` groups `ZTEST` cases, and `zassert_*` macros check the results.
-_Avoid_: Unity (a different framework, used in lessons 80 and 81)
+_Avoid_: Unity (a different framework, used in lessons 82 and 83)
 
 **UF2**:
 A file format that carries a program plus its flash addresses in blocks. A board in BOOTSEL mode shows as a drive, and copying a UF2 file onto it programs the chip.
@@ -1463,7 +1487,7 @@ A signal or LED that is asserted, or lit, when its pin is at logic 0. An LED on 
 _Avoid_: Inverted (ambiguous: says the logic is flipped, not which level is the active one)
 
 **Active high**:
-A signal or LED that is asserted, or lit, when its pin is at logic 1. The external LED on PB0 in lesson 67 is active high.
+A signal or LED that is asserted, or lit, when its pin is at logic 1. The external LED on PB0 in lesson 69 is active high.
 _Avoid_: Non-inverted (says what the level is not)
 
 **HAL MSP function**:
@@ -2396,6 +2420,82 @@ _Avoid_: Error code (too general; a CRC failure gets no reply at all)
 The bitwise inverse of a number, in which every 0 becomes 1 and every 1 becomes 0. Adding 1 to it gives the two's complement of the original value.
 _Avoid_: Negation (negation is the arithmetic operation, which two's complement implements with the one's complement plus one)
 
+**Access point (AP)**:
+The device at the centre of a Wi-Fi network, usually a router, that other devices join by its network name (SSID) and that passes their traffic on to the wired network.
+_Avoid_: Hotspot (informal), base station (the cellular term)
+
+**Station (Wi-Fi)**:
+A device that joins a Wi-Fi access point, as the Pico 2 W does in station mode (STA). The opposite role is the access point itself.
+_Avoid_: Client (that word is used for MQTT and TCP clients)
+
+**TCP (Transmission Control Protocol)**:
+The protocol above IP that gives two programs a connection with a port number at each end, and a reliable, in-order byte stream, using sequence numbers, checksums and retransmission. It has no message boundaries.
+_Avoid_: TCP/IP (as a name for TCP alone; TCP/IP is the whole protocol suite)
+
+**DHCP (Dynamic Host Configuration Protocol)**:
+The protocol a device uses to borrow an IP address from a server for a limited time (a lease), together with settings such as the router's and the DNS server's addresses.
+_Avoid_: Auto-IP (a different mechanism)
+
+**DNS (Domain Name System)**:
+The service that turns a host name, such as test.mosquitto.org, into an IP address. A device asks a DNS server and caches the answer.
+_Avoid_: Name server (the server, not the system)
+
+**lwIP**:
+A small open-source TCP/IP stack written for microcontrollers, used by the Pico SDK. Its raw API reports results through callbacks, which on the Pico 2 W run in a low-priority interrupt.
+_Avoid_: LWIP, LwIP (the project writes it lwIP)
+
+**MQTT**:
+A publish and subscribe protocol on top of TCP. Clients send messages to named topics through a broker, which forwards each one to every client subscribed to a matching topic.
+_Avoid_: MQ, message queue (MQTT keeps no queue for later subscribers)
+
+**MQTT broker**:
+The server every MQTT client connects to. It accepts published messages and forwards each to the clients whose subscriptions match its topic.
+_Avoid_: MQTT server (the standard's word, acceptable), hub
+
+**MQTT topic**:
+The name a message is published to, split into levels by "/", such as greenhouse/3/temperature. Topics are case sensitive; subscriptions may use the wildcards + (one level) and # (all remaining levels).
+_Avoid_: Channel, queue
+
+**QoS (MQTT)**:
+The delivery guarantee of an MQTT message: 0 at most once, 1 at least once (acknowledged with PUBACK, duplicates possible), 2 exactly once. Each leg, publisher to broker and broker to subscriber, has its own level.
+_Avoid_: Priority (QoS does not change the order or speed of delivery)
+
+**Keep alive (MQTT)**:
+The longest time in seconds an MQTT client may stay silent. An idle client sends PINGREQ within it, and a broker that hears nothing for one and a half times the period drops the connection.
+_Avoid_: Timeout (the keep alive is the period; the broker's timeout is 1.5 times it), TCP keep-alive (a different, optional TCP mechanism)
+
+**dBm**:
+A power level in decibels relative to one milliwatt: 10 log10(P ÷ 1 mW). 0 dBm is 1 mW, +10 dBm 10 mW, −60 dBm 1 nW. Gains and losses in dB add to a level in dBm.
+_Avoid_: dB (a ratio, not a level), dBi (antenna gain relative to an isotropic antenna)
+
+**Free-space path loss**:
+The loss of a radio signal between two ideal antennas in empty space, 32.4 + 20 log10 f + 20 log10 d dB with f in MHz and d in km. It grows 6 dB per doubling of distance; real buildings add more.
+_Avoid_: Attenuation (in general; free-space loss is spreading, not absorption)
+
+**Bluetooth Low Energy (BLE)**:
+The low-power part of Bluetooth: 40 channels of 2 MHz from 2402 to 2480 MHz, short advertising bursts to be found, and connections that meet at fixed intervals so both radios can sleep in between.
+_Avoid_: Bluetooth Classic (the older, different radio protocol), BT (ambiguous)
+
+**Advertising (BLE)**:
+Short packets a BLE device sends on the three primary advertising channels (37, 38 and 39) once per advertising event, every advInterval plus a random 0 to 10 ms, so that others can find it or receive its data.
+_Avoid_: Beacon (a device that only advertises, not the mechanism), broadcasting (a GAP role name)
+
+**Connection interval (BLE)**:
+The time between connection events of a BLE connection, a multiple of 1.25 ms from 7.5 ms to 4.0 s. Peripheral latency lets the peripheral skip a number of events in a row.
+_Avoid_: Polling interval (the central does not poll for data; both sides meet at each event)
+
+**GATT (Generic Attribute Profile)**:
+The BLE structure for data: a server holds services, each made of characteristics, and a client reads, writes or subscribes to them.
+_Avoid_: GAP (the profile for roles, advertising and connecting)
+
+**Characteristic (GATT)**:
+A value in a GATT service, such as a temperature or a battery level, with properties that say how a client may access it.
+_Avoid_: Register, variable
+
+**Notification (GATT)**:
+A characteristic value pushed by a GATT server to a subscribed client without an acknowledgement. An indication is the acknowledged form.
+_Avoid_: Interrupt, event (in general)
+
 ## Embedded Rust
 
 **no_std**:
@@ -2640,7 +2740,7 @@ _Avoid_: Thermal runaway (the general failure of a device that heats itself, whi
 
 **Hysteresis (control)**:
 A dead band in a switching controller: it turns on below the setpoint minus a band and off above the setpoint plus a band, so it does not chatter at the setpoint.
-_Avoid_: Deadband (the same idea in filters means something else, lesson 109)
+_Avoid_: Deadband (the same idea in filters means something else, lesson 113)
 
 **Derivative on measurement**:
 A PID derivative term computed from the measured value, not the error. A setpoint step then does not kick the output.

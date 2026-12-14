@@ -1,4 +1,4 @@
-/* sensor.c: the NTC service: ADC code in, temperature out (lesson 117). Filtering comes in lesson 119. */
+/* sensor.c: the NTC service: ADC code in, temperature out (lesson 123). Filtering comes in lesson 125. */
 #include "hal.h"
 #include "ntc.h"
 #include "sensor.h"

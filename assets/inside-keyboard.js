@@ -12,7 +12,7 @@
  * USB: the boot keyboard report of HID 1.11 Appendix B.1: modifiers, reserved, six usage IDs from the
  *   Keyboard/Keypad page (HID Usage Tables ch. 10: a = 0x04 ... z = 0x1D, 1 = 0x1E ... 4 = 0x21). More than six
  *   keys, or a combination the firmware cannot resolve (the ghost rectangle), reports ErrorRollOver (0x01)
- *   in all six fields (HID 1.11 Appendix C and F.3). The host polls the interrupt endpoint (lesson 104);
+ *   in all six fields (HID 1.11 Appendix C and F.3). The host polls the interrupt endpoint (lesson 106);
  *   8 ms is an example interval.
  * Illustrative numbers: the contact bounce (1 to 3 ms of chatter) and the 0.25 ms scan step.
  * Time is in milliseconds. Speeds: 1/1000×, 1/50× and real time.
@@ -85,8 +85,8 @@
       ["bounce", 8, 250, 160, "Bounce and debounce", ["A contact chatters for a few", "ms. A key counts only after", "10 scans in a row agree."], [52], () => keyPt(m.focus)],
       ["diodes", 8, 372, 160, "Diodes", ["One per key lets current go", "one way only. Without them", "a fourth key can appear."], [9], [CX[0] + 32, RY[2] - 7]],
       ["ghost", 8, 494, 160, "Ghost key", ["Q, W and A closed: current", "runs back through W and Q", "and pulls S's column low."], [9, 20], () => ghostPt()],
-      ["usb", 445, 6, 106, "USB HID", ["8-byte report,", "sent when the", "host polls."], [104], [560, 45]],
-      ["isr", 250, 548, 230, "Scan timer interrupt", ["Every 0.25 ms: read one row, debounce,", "move on. All four rows take 1 ms."], [57, 71], [CHIP.x, CHIP.y + CHIP.h - 20]]]);
+      ["usb", 445, 6, 106, "USB HID", ["8-byte report,", "sent when the", "host polls."], [106], [560, 45]],
+      ["isr", 250, 548, 230, "Scan timer interrupt", ["Every 0.25 ms: read one row, debounce,", "move on. All four rows take 1 ms."], [57, 73], [CHIP.x, CHIP.y + CHIP.h - 20]]]);
     s.append(co.hot(I.hotspot({ x: 180, y: 80, width: 310, height: 34 }), "cols"),
              co.hot(I.hotspot({ x: 530, y: 150, width: 100, height: 270 }), "rows"),
              co.hot(I.hotspot({ x: 560, y: 10, width: 240, height: 70 }), "usb"),
@@ -109,7 +109,7 @@
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
-    I.section(s, { x: SX, x2: RX, y: 40, title: "SCAN ISR · every 0.25 ms", lessons: [57, 71] });
+    I.section(s, { x: SX, x2: RX, y: 40, title: "SCAN ISR · every 0.25 ms", lessons: [57, 73] });
     const code = I.code(s, { x: SX, y: 66, w: 318, lines: [
       "void scan_isr(void) {",
       "  cols = ~(gpio_get_all() >> COL0) & 0xF;",

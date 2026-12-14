@@ -1,9 +1,9 @@
-/* sensor.c: MYS-1 driver for the monitor, ported from Lab 3 (lesson 63) to hal.h.
+/* sensor.c: MYS-1 driver for the monitor, ported from Lab 3 (lesson 64) to hal.h.
  *
  * Register map: CTRL 0x20 (bit 0 starts measuring), STATUS 0x27 (bit 0 is data-ready),
  * TEMP_L 0x28 and TEMP_H 0x29, a signed 16-bit count of 64 counts per degree C. Reading
  * TEMP_L latches the sample, and reading TEMP_H clears data-ready (the mystery chip's
- * behaviour, lesson 63). The device is at 0x48 on the board's I2C bus. */
+ * behaviour, lesson 64). The device is at 0x48 on the board's I2C bus. */
 #include <stdbool.h>
 #include <stdint.h>
 

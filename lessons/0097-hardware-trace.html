@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hardware trace · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0097">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Hardware trace</h1>
+  <p class="subtitle">Recording what firmware did, event by event, and reading it back</p>
+
+  <div class="goal">
+    By the end of this lesson you can <strong>record a timestamped event trace from running firmware, and find a missed deadline in it by reading the timeline</strong>.
+  </div>
+
+  <h2>A deadline that fails once in a while</h2>
+  <p>
+    <a href="0096-timing-analysis.html">Lesson 96</a> measured each task's worst execution time with TIM2 and checked the task set against its deadlines. Those numbers say how long a job can take. They do not say <em>when</em> it ran, what ran before it, or what kept it waiting, and a job that misses its deadline once every 100 ms usually fails for exactly that reason. <a href="0088-logging-tracing-and-field-diagnostics.html">Lesson 88</a> gave you log lines, but a log line over a UART takes about a millisecond to send at 115 200 baud, so logging inside a fast loop changes the very timing you want to see.
+  </p>
+  <p>
+    Picture a controller that samples a sensor every 2 ms. The control output jitters, but only now and then, and the worst-case execution time of the sample job is a steady 160 µs. Nothing in a single task's numbers explains it. What explains it is the order of events across all the jobs, and that is what a trace records.
+  </p>
+
+  <h2>Events, timestamps and a trace buffer</h2>
+  <p>
+    An <a href="../reference/glossary.html#event-trace">event trace</a> is a time-ordered list of small records, each one saying that something happened and when. Typical events are a job starting and ending, an interrupt being entered and left, a lock being taken and a message being sent. A record holds a timestamp and an identifier, a few bytes in all, and the firmware writes it into a buffer in RAM. Nothing is formatted or sent while the system runs, which keeps the cost of one event down to a handful of instructions.
+  </p>
+  <p>
+    The buffer is a ring: when it is full, the next event overwrites the oldest one, so the buffer always holds the most recent stretch of history. That suits a fault you cannot predict, since you stop the trace when the problem shows and the events leading up to it are still there. Reading the buffer happens later, at leisure, over the UART or with a debugger, when slow output no longer disturbs anything.
+  </p>
+  <p>
+    Recording is still not free, and the cost is worth knowing. In the project for this lesson, the SysTick handler does nothing but record two events and count a millisecond, and in the Wokwi run it takes 7 µs at 8 MHz. Every traced event therefore adds a few microseconds to the code that records it. The trace itself slightly changes the timing it measures, a so-called probe effect, so trace the events you need and leave the rest out.
+  </p>
+  <div class="analogy">
+    <p>A trace buffer works like the flight recorder in an aircraft. It records a few channels all the time, keeps only the last stretch, and is read on the ground after something went wrong. Nobody reads it during the flight, which is why it can record so much at so little cost. The comparison stops at survival: the trace in this lesson sits in ordinary RAM, and a reset that clears RAM loses it, unless it lives in the no-init section that lesson 88 used for the crash log.</p>
+  </div>
+
+  <h2>Timestamps from a free-running timer</h2>
+  <p>
+    Each event needs a time, and the cheapest source is a timer that counts on its own. The project uses TIM2 as lesson 96 did, with its prescaler set so that it counts once per microsecond and its 16-bit counter running freely. Storing the 16-bit count keeps each record at four bytes, two for the time, one for the kind of event and one for its identifier. The price is a counter that wraps, since 2<sup>16</sup> counts of 1 µs return to zero every 65.536 ms.
+  </p>
+  <p>
+    The wrap is harmless as long as consecutive events are close together. Lesson 75 showed that the difference of two unsigned counts is right across a wrap, provided less than one full cycle passed between them. Applied to the trace, each event's time comes from the previous one:
+  </p>
+  <p class="eq"><span>t<sub>n</sub> = t<sub>n−1</sub> + (uint16_t)(c<sub>n</sub> − c<sub>n−1</sub>)</span><span class="eq-n">(1)</span></p>
+  <p>
+    where c<sub>n</sub> is the 16-bit count stored with event n, t<sub>n</sub> is its time in microseconds since the first event, and the cast keeps the difference in 16 bits so that it wraps the same way the counter does. The condition is that no two consecutive events are 65.536 ms or more apart. In the project the SysTick interrupt records an event every millisecond, which guarantees it. A trace with long quiet stretches would need a wider timestamp, such as a 32-bit counter, or a marker event at least once per wrap.
+  </p>
+
+  <h2>Three measurements that read a trace</h2>
+  <p>
+    A trace is read as a timeline, one lane per job or interrupt, with a bar from each start to its end. Three measurements answer most timing questions, and all of them come straight from the start and end times.
+  </p>
+  <ol>
+    <li><strong>The run length</strong>, end minus start, is how long one execution took including everything that interrupted it. A run that is longer than usual has either more work or more interruptions, and the lanes above and below it show which.</li>
+    <li><strong>The gap between starts</strong> is the actual period of a job. For a job released every 2 ms the gaps should all be close to 2 ms, and the spread between the shortest and the longest gap is its <a href="../reference/glossary.html#jitter">jitter</a>.</li>
+    <li><strong>What runs inside a gap</strong> is the cause. When a gap is too long, the bars on the other lanes inside it are the work the late job waited for.</li>
+  </ol>
+  <p>
+    The order matters. You find the anomaly with the first two measurements, which a tool can compute for every lane at once, and you explain it with the third, which needs a person looking at the timeline. The trace explorer later in this lesson computes the first two and lets you zoom to the third.
+  </p>
+
+  <h2>The trace hardware in a Cortex-M core</h2>
+  <p>
+    The Cortex-M3 has trace support built in, and it records events without any code in the traced program. Everything is switched off at reset to save power. Setting bit 24 of the Debug Exception and Monitor Control Register (DEMCR, at 0xE000EDFC), the bit called TRCENA, powers up the trace blocks (<a href="https://www.keil.com/dd/docs/datashts/arm/cortex_m3/r2p0/ddi0337g_cortex_m3_r2p0_trm.pdf" target="_blank" rel="noopener">Cortex-M3 TRM DDI0337G, Table 10-4</a>).
+  </p>
+  <p>
+    The <a href="../reference/glossary.html#data-watchpoint-and-trace-unit-dwt">Data Watchpoint and Trace unit (DWT)</a> holds the <a href="../reference/glossary.html#cycle-counter-cyccnt">cycle counter CYCCNT</a> at 0xE0001004, which counts core clock cycles once bit 0 of DWT_CTRL, CYCCNTENA, is set (TRM section 11.5). The same unit can sample the program counter at a regular interval when PCSAMPLENA, bit 12, is set, which gives a statistical profile of where the time goes. With EXCTRCENA, bit 16, it reports every exception entry and exit, so a debugger can draw the interrupt lanes of a trace without a single line of code in the handlers.
+  </p>
+  <p>
+    The <a href="../reference/glossary.html#instrumentation-trace-macrocell-itm">Instrumentation Trace Macrocell (ITM)</a> turns those hardware events, and words that software writes to it, into trace packets (TRM section 11.6). Software writes go to one of 32 stimulus port registers starting at 0xE0000000, and a read of a port returns 1 in bit 0 while its FIFO has room and 0 when it is full. The ITM can stamp packets with a 21-bit timestamp counter, clocked by the core clock or by the output's bit clock. The packets leave the chip on the <a href="../reference/glossary.html#serial-wire-output-swo">Serial Wire Output (SWO)</a> pin, which on the STM32F1 is TRACESWO on PB3 (<a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21, section 31.4</a>).
+  </p>
+  <p>
+    A fourth block, the Embedded Trace Macrocell (ETM), records the path of every executed instruction (TRM chapter 14). It is optional, produces far more data than SWO can carry, and needs a parallel trace port and a probe that can capture it. Whether a given chip includes it and brings out the trace pins on its package is stated in the chip's datasheet.
+  </p>
+  <pre><code class="language-c">static void dwt_start(void) {
+    CoreDebug-&gt;DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* power up the DWT and the ITM */
+    DWT-&gt;CYCCNT = 0u;
+    DWT-&gt;CTRL |= DWT_CTRL_CYCCNTENA_Msk;              /* start counting core cycles */
+}
+
+static void itm_event(uint32_t port, uint32_t word) {
+    if (((ITM-&gt;TCR &amp; ITM_TCR_ITMENA_Msk) != 0u) &amp;&amp; ((ITM-&gt;TER &amp; (1u &lt;&lt; port)) != 0u)) {
+        while (ITM-&gt;PORT[port].u32 == 0u) { }          /* reads 0 while the FIFO is full */
+        ITM-&gt;PORT[port].u32 = word;
+    }
+}</code></pre>
+  <p>
+    <code>dwt_start()</code> sets TRCENA first, because the DWT registers do nothing while the trace blocks are powered down, then clears and starts the cycle counter. <code>itm_event()</code> sends a word only when the debugger has enabled the ITM (ITMENA in ITM_TCR) and this port (its bit in ITM_TER), so the same firmware runs unchanged without a probe attached. The loop waits while the port reads 0, a full FIFO, and the write then queues the word as one packet. The CMSIS function <code>ITM_SendChar()</code> in <code>core_cm3.h</code> does the same for single characters on port 0. This code compiles for the Blue Pill, but Wokwi does not simulate SWO, so the hands-on task uses the RAM trace instead.
+  </p>
+  <div class="note">
+    An RTOS knows about events that a bare program does not, such as one task being switched out and another switched in. FreeRTOS calls the macros <code>traceTASK_SWITCHED_OUT()</code> and <code>traceTASK_SWITCHED_IN()</code> around every context switch, and defines them as empty unless <code>FreeRTOSConfig.h</code> provides its own, when <code>pxCurrentTCB</code> points to the task concerned (<a href="https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/main/include/FreeRTOS.h" target="_blank" rel="noopener">FreeRTOS-Kernel V11.2.0, <code>include/FreeRTOS.h</code></a>). Defining them to call a recorder like this lesson's <code>trace_record()</code> gives you the FreeRTOS tasks of lesson 90 as lanes on a timeline.
+  </div>
+
+  <h2>Worked example: the sample that started 4.6 ms late</h2>
+  <p>
+    The project for this lesson runs three jobs from a cooperative loop on the Blue Pill: sample every 2 ms, control every 10 ms and display every 50 ms, and every second display run also saves the settings with a 5 ms busy wait. Below is an excerpt of its trace from a Wokwi run, with the SysTick interrupt's events included. Before reading the steps, look at the times of <code>+sample</code> and predict how late the second one is.
+  </p>
+  <pre><code class="language-plaintext">64992 +tick      65992 +tick      69991 +tick      71806 +sample
+64999 -tick      65999 -tick      69999 -tick      71965 -sample
+65010 +sample    66992 +tick      70991 +tick      71983 +sample
+65169 -sample    66999 -tick      70999 -tick      71991 +tick
+65180 +control   67992 +tick      71614 -display   71998 -tick
+65589 -control   67999 -tick      71626 +sample    72144 -sample
+65600 +display   68992 +tick      71787 -sample    73017 +sample
+                 68999 -tick                       73176 -sample</code></pre>
+  <ol>
+    <li>Sample starts at 65 010 µs, and normally the next start follows about 2 000 µs later. Here it comes at 71 626 µs, so the gap is 71 626 − 65 010 = 6 616 µs, and the sample is 6 616 − 2 000 = 4 616 µs late.</li>
+    <li>Look inside the gap. Control runs from 65 180 to 65 589 µs, which is 409 µs, its normal length. Display runs from 65 600 to 71 614 µs, which is 6 014 µs: its 1 ms of drawing plus the 5 ms settings save.</li>
+    <li>The SysTick interrupt still fires every millisecond inside the display run, at 65 992, 66 992 and so on. The CPU was busy, not stuck, and the cooperative loop simply could not start sample until display returned.</li>
+    <li>Right after display, sample runs three times in a row, at 71 626, 71 806 and 71 983 µs, 180 µs apart. The loop advances each job's release time by one period per run, so three releases that passed during the display run are made up as a burst. Whether a late job should catch up like this or skip the missed releases is a design decision, and the trace is where you see which one the code made.</li>
+    <li>The third of those runs lasts from 71 983 to 72 144 µs, and the tick interrupt runs from 71 991 to 71 998 µs, inside it. The interrupt preempted the job. Here the job still ends on time, because its busy wait watches TIM2 and so counts the interrupt's 7 µs as part of its 150 µs, but a job doing real computation would end 7 µs later.</li>
+    <li>From 73 017 µs, sample is back on its 2 ms rhythm.</li>
+  </ol>
+  <figure>
+    <svg font-family="JetBrains Mono, monospace" viewBox="0 0 640 196" role="img" aria-label="Timeline from 64.8 to 73.2 ms: sample at 65.0 ms, control, then display runs from 65.6 to 71.6 ms with ticks inside it; three samples follow back to back, then sample is on time again at 73.0 ms. The gap between sample starts is 6.616 ms.">
+      <g font-size="11" fill="currentColor">
+        <text x="8" y="30">sample</text>
+        <text x="8" y="60">control</text>
+        <text x="8" y="90">display</text>
+        <text x="8" y="120">tick</text>
+        <text x="108.4" y="150" text-anchor="middle">65 ms</text>
+        <text x="170.4" y="150" text-anchor="middle">66 ms</text>
+        <text x="232.4" y="150" text-anchor="middle">67 ms</text>
+        <text x="294.4" y="150" text-anchor="middle">68 ms</text>
+        <text x="356.4" y="150" text-anchor="middle">69 ms</text>
+        <text x="418.4" y="150" text-anchor="middle">70 ms</text>
+        <text x="480.4" y="150" text-anchor="middle">71 ms</text>
+        <text x="542.4" y="150" text-anchor="middle">72 ms</text>
+        <text x="604.4" y="150" text-anchor="middle">73 ms</text>
+      </g>
+      <g stroke="currentColor" stroke-width="0.6" opacity="0.35">
+        <line x1="108.4" y1="14" x2="108.4" y2="136"/>
+        <line x1="170.4" y1="14" x2="170.4" y2="136"/>
+        <line x1="232.4" y1="14" x2="232.4" y2="136"/>
+        <line x1="294.4" y1="14" x2="294.4" y2="136"/>
+        <line x1="356.4" y1="14" x2="356.4" y2="136"/>
+        <line x1="418.4" y1="14" x2="418.4" y2="136"/>
+        <line x1="480.4" y1="14" x2="480.4" y2="136"/>
+        <line x1="542.4" y1="14" x2="542.4" y2="136"/>
+        <line x1="604.4" y1="14" x2="604.4" y2="136"/>
+      </g>
+      <g fill="currentColor">
+        <rect x="107.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="109.0" y="18" width="9.9" height="16"/>
+        <rect x="119.6" y="48" width="25.4" height="16"/>
+        <rect x="169.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="231.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="293.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="355.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="417.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="145.6" y="78" width="372.9" height="16"/>
+        <rect x="519.2" y="18" width="10.0" height="16"/>
+        <rect x="530.4" y="18" width="9.9" height="16"/>
+        <rect x="541.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="541.4" y="18" width="10.0" height="16"/>
+        <rect x="603.9" y="108" width="1.2" height="16" opacity="0.55"/>
+        <rect x="605.5" y="18" width="9.9" height="16"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M109.0 164 V172 H519.2 V164"/></g>
+      <g font-size="11" fill="currentColor"><text x="314.1" y="188" text-anchor="middle">6 616 µs between sample starts (2 000 µs expected)</text></g>
+    </svg>
+    <figcaption>Figure 1. The excerpt as a timeline, drawn from the Wokwi run. The long display bar holds the settings save. The SysTick interrupt keeps firing inside it, and three samples catch up right after it.</figcaption>
+  </figure>
+  <p>
+    The trace has turned "sample is sometimes late" into a precise statement: the settings save inside display blocks the loop for 6 ms, and sample then runs three times in 0.5 ms. The fix belongs to the display job, either splitting the save into pieces short enough to fit between samples or moving it where it cannot delay sample, and the next trace shows whether the fix worked.
+  </p>
+
+  <h2>The trace recorder line by line</h2>
+  <p>
+    The recorder in <code>projects/0097-trace-buffer</code> has two functions. The first stores one event, and it is called both from the main loop and from the SysTick handler:
+  </p>
+  <pre><code class="language-c">static void trace_record(ev_kind_t kind, ev_id_t id) {
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (s_trace_on) {
+        trace_event_t *e = &amp;s_trace[s_trace_head &amp; TRACE_MASK];
+        e-&gt;t_us = (uint16_t)TIM2-&gt;CNT;
+        e-&gt;kind = (uint8_t)kind;
+        e-&gt;id = (uint8_t)id;
+        s_trace_head++;                    /* past TRACE_SIZE the oldest events are overwritten */
+    }
+    __set_PRIMASK(primask);
+}</code></pre>
+  <p>
+    The first two lines save the interrupt mask in PRIMASK and then mask interrupts, so that the SysTick handler cannot record an event between this call taking a slot and filling it. Without them, an interrupt arriving in that window would write into the same slot, or take the next one with an earlier timestamp, and the trace would show events out of order. Restoring the saved PRIMASK, rather than unmasking with <code>__enable_irq()</code>, keeps the call correct when it runs inside the handler with interrupts already masked, the same reason lesson 57 used <code>save_and_disable_interrupts()</code> and <code>restore_interrupts()</code>.
+  </p>
+  <p>
+    <code>s_trace_head</code> counts every event ever written and is never reset. Since <code>TRACE_SIZE</code> is 1 024, a power of two, <code>s_trace_head &amp; TRACE_MASK</code> is the slot, and counting past 1 024 overwrites the oldest events with no extra code. The timestamp is read inside the masked region, so the slot order and the time order always agree. The <code>s_trace_on</code> flag lets the program freeze the trace at the moment it chooses, here after 400 ms.
+  </p>
+  <pre><code class="language-c">static void trace_dump(void) {
+    uint32_t head = s_trace_head;
+    uint32_t count = (head &lt; TRACE_SIZE) ? head : TRACE_SIZE;
+    uint32_t first = head - count;
+    ...
+    uint16_t prev = s_trace[first &amp; TRACE_MASK].t_us;
+    uint32_t t = 0u;
+    for (uint32_t i = first; i != head; i++) {
+        const trace_event_t *e = &amp;s_trace[i &amp; TRACE_MASK];
+        t += (uint16_t)(e-&gt;t_us - prev);   /* unwrap: add the step since the previous event */
+        prev = e-&gt;t_us;
+        uart_put_u32(t);
+        uart_puts(e-&gt;kind == EV_START ? " +" : " -");
+        uart_puts(k_names[e-&gt;id]);
+        uart_puts("\r\n");
+    }
+    ...
+}</code></pre>
+  <p>
+    <code>trace_dump()</code> finds the oldest event still in the ring, which is <code>head − count</code>, and walks forward to the newest. The line with the cast is equation 1: the 16-bit difference since the previous event is added to a 32-bit running time, so the printed times keep rising past every wrap of TIM2. Each event becomes one line of text, <code>65010 +sample</code>, the format the trace explorer reads. Printing at 115 200 baud takes about a second for 1 024 lines, which is harmless here because the trace stopped before the printing began.
+  </p>
+
+  <h2>Try it: record a trace and find the late sample in <code>projects/0097-trace-buffer</code></h2>
+  <ol class="steps">
+    <li>Open <code>projects/0097-trace-buffer/starter</code> in VS Code, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> to build, then <kbd>F1</kbd> → "Wokwi: Start Simulator". After about half a second of simulated time the serial monitor prints <code>TRACE EMPTY: trace_record() stored nothing</code>.</li>
+    <li>Fill in <code>trace_record()</code> where it says <code>TODO(learner)</code>: save PRIMASK and mask interrupts, store the TIM2 count, the kind and the identifier in the next slot, advance <code>s_trace_head</code>, and restore PRIMASK. Build and run again. Now 1 024 lines of events appear.</li>
+    <li>Copy the lines into the trace explorer below ("Paste your own trace", then "Draw this trace"). The timeline looks scrambled, because the times fall back to a small number every 65.536 ms and the explorer sorts by time. That is the wrap of the 16-bit timer.</li>
+    <li>Fill in the second <code>TODO(learner)</code> in <code>trace_dump()</code> with equation 1, build and run. The last line now reads <code>TRACE OK 1024 events</code>.</li>
+    <li>Paste the new output into the explorer. In the table, find the longest gap of <code>sample</code>, press Show, and read which jobs run inside it. Enter that gap in the question after the explorer.</li>
+  </ol>
+  <details>
+    <summary>Hint for step 2</summary>
+    <p>The comments in the starter list the three steps. The slot is <code>&amp;s_trace[s_trace_head &amp; TRACE_MASK]</code>, and the timestamp is <code>(uint16_t)TIM2-&gt;CNT</code>.</p>
+  </details>
+  <p>The reference solution is in <code>projects/0097-trace-buffer/solution</code>. Try first, compare after.</p>
+
+  <div class="widget tracelog" data-title="Trace explorer" data-presets="blocked storm inversion"></div>
+
+  <div class="widget quiz" data-title="Read your own trace">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "number",
+          "prompt": "Paste the output of your finished project into the explorer. What is the longest gap between two starts of <code>sample</code>, in ms?",
+          "answer": 8.448,
+          "tolerance": 0.05,
+          "unit": "ms",
+          "hint": "The table's last column, on the sample row. It is longer than the 6.6 ms of the worked example.",
+          "wrong": [
+            { "answer": 6.616, "feedback": "That is the gap of the worked example, the first long display run. Your whole trace holds a longer one: press Show on the longest gap in the table." },
+            { "answer": 2, "feedback": "That is the period sample should have. The table's longest gap is what it actually got." }
+          ],
+          "why": "The Wokwi run gives 8 448 µs. In that gap control runs first, then the 6 ms display run: the sample release came a moment after the loop had checked sample, so the loop went on to control and display before it came back. The same 6 ms job caused a 6.6 ms gap once and an 8.4 ms gap another time, which is why one measurement is never enough."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="win">You recorded a trace of every job and interrupt into a ring buffer, unwrapped its 16-bit timestamps, and found in the timeline which job made another start late and by how much.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Events recorded without masking interrupts</h3>
+  <p>
+    <strong>Symptom:</strong> now and then an event is missing, or a <code>+tick</code> appears with an earlier time than the event before it. <strong>Cause:</strong> the interrupt recorded an event between the main loop taking a slot and filling it. <strong>Fix:</strong> take the slot, read the timestamp and advance the head with interrupts masked, saving and restoring PRIMASK.
+  </p>
+  <h3>Printing from inside the traced code</h3>
+  <p>
+    <strong>Symptom:</strong> the bug goes away when tracing is on, or a job runs a millisecond longer than its work. <strong>Cause:</strong> the recorder sends text over the UART as it goes, and each line blocks for about a millisecond at 115 200 baud. <strong>Fix:</strong> record binary events into RAM while the system runs, and format and send them only after the trace has stopped.
+  </p>
+  <h3>A 16-bit timestamp with long quiet stretches</h3>
+  <p>
+    <strong>Symptom:</strong> the timeline is right for a while and then shifted by a multiple of 65.536 ms. <strong>Cause:</strong> two consecutive events were more than one timer cycle apart, so equation 1 lost a whole wrap. <strong>Fix:</strong> record a periodic event, such as the tick, or store a wider timestamp.
+  </p>
+  <h3>CYCCNT that stays at zero</h3>
+  <p>
+    <strong>Symptom:</strong> <code>DWT-&gt;CYCCNT</code> always reads 0 on a real board. <strong>Cause:</strong> TRCENA in DEMCR was not set, or CYCCNTENA was not set after it. <strong>Fix:</strong> set TRCENA first, then CYCCNTENA, as <code>dwt_start()</code> does. Some debuggers set TRCENA themselves, so code that seems to work under the debugger can fail without it.
+  </p>
+  <h3>A buffer that holds the wrong stretch of time</h3>
+  <p>
+    <strong>Symptom:</strong> the trace never contains the failure, only normal operation. <strong>Cause:</strong> the trace stops at a fixed time, and the ring has already overwritten the interesting moment. <strong>Fix:</strong> stop the trace when the failure is detected, for example in the code that notices a missed deadline, so the ring holds the events that led up to it.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Trace in real projects</h2></summary>
+  <p>
+    Teams with real-time requirements keep a trace recorder in the firmware permanently and switch it on per build or at run time. On an RTOS the recorder hooks into the kernel's trace macros, so task switches, queue operations and interrupts all appear as lanes without changes to the application. A trace viewer on the PC then does what this lesson's explorer does, on millions of events: it computes the statistics per task and lets the engineer zoom to the worst case.
+  </p>
+  <p>
+    On the bench, engineers add hardware trace through the debug probe. SWO carries ITM and DWT packets on one pin, enough for exception trace, PC samples and software events at moderate rates. Instruction trace through the ETM shows every branch the core took, which finds problems that no software event would reveal, at the cost of a more capable probe and a board with the trace port connected.
+  </p>
+  <p>
+    The same reading method carries over to multicore chips, with one addition from lesson 87: every event must be stamped from one timebase that all the cores share. A trace from two cores with two cycle counters cannot be merged into one timeline without the clock history of both.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>An event trace is a list of small, timestamped records written into a RAM ring buffer while the firmware runs, and read out afterwards.</li>
+    <li>Recording costs a few microseconds per event and formatting nothing; printing while the system runs changes the timing you want to see.</li>
+    <li>A 16-bit microsecond timer wraps every 65.536 ms. Unwrap with t<sub>n</sub> = t<sub>n−1</sub> + (uint16_t)(c<sub>n</sub> − c<sub>n−1</sub>), which works while consecutive events are less than one wrap apart.</li>
+    <li>Run length, gap between starts and what runs inside a gap find and explain most timing problems.</li>
+    <li>Take the slot and the timestamp with interrupts masked, so that events from interrupts and the main loop stay in order.</li>
+    <li>On a Cortex-M3, TRCENA (DEMCR bit 24) powers up the DWT and ITM; CYCCNT counts core cycles, and the ITM sends events over SWO to a probe.</li>
+    <li>FreeRTOS calls <code>traceTASK_SWITCHED_IN()</code> and <code>traceTASK_SWITCHED_OUT()</code> on every context switch, the hook for task lanes.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "number",
+          "prompt": "TIM2 counts once per microsecond in 16 bits. How long after it starts does it first return to zero, in ms?",
+          "answer": 65.536,
+          "tolerance": 0.001,
+          "unit": "ms",
+          "hint": "A 16-bit counter has 2<sup>16</sup> values.",
+          "wrong": [
+            { "answer": 65.535, "feedback": "65 535 is the largest count. The counter needs one more tick, 65 536 in all, to return to zero." }
+          ],
+          "why": "2<sup>16</sup> = 65 536 counts of 1 µs are 65.536 ms. A trace needs an event at least that often for equation 1 to unwrap it."
+        },
+        {
+          "type": "number",
+          "prompt": "Two consecutive events store the TIM2 counts 65 500 and then 120. How many microseconds passed between them?",
+          "answer": 156,
+          "tolerance": 0,
+          "unit": "µs",
+          "hint": "Compute (uint16_t)(120 − 65 500): add 65 536 to the negative difference.",
+          "wrong": [
+            { "answer": -65380, "feedback": "That is the difference without the 16-bit wrap. The cast to uint16_t adds 65 536 to it." },
+            { "answer": 65380, "feedback": "That is the distance going the long way round. The counter passed 65 535 and wrapped to 0, a short step forward." }
+          ],
+          "why": "120 − 65 500 = −65 380, and modulo 65 536 that is 156. The counter went 36 counts to the wrap and 120 more after it."
+        },
+        {
+          "type": "mc",
+          "prompt": "In a trace, the job <code>sample</code> is released every 2 ms. One gap between its starts is 6.6 ms, and inside the gap the <code>display</code> lane shows one 6 ms bar while the <code>tick</code> interrupt keeps firing. What do you conclude?",
+          "options": [
+            "Display held the loop for 6 ms, so sample could not start",
+            "The tick interrupt stopped, so the release time never came",
+            "The sample job itself took 6.6 ms to run this time",
+            "The trace buffer overflowed and lost the sample starts"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. In a cooperative loop a job cannot start until the running one returns. The gap is the display run plus a little.",
+            "The ticks are visible inside the gap, so time kept advancing. The CPU was busy, not stuck.",
+            "A gap is measured between starts. Sample's own run length is still about 160 µs.",
+            "An overflow overwrites the oldest events, not the ones in the middle of the trace."
+          ],
+          "hint": "What does each lane show inside the gap?",
+          "why": "Find the anomaly with the gap, explain it with what runs inside it. The fix belongs to the job that blocks, here the settings save inside display."
+        },
+        {
+          "type": "mc",
+          "prompt": "Right after a long display run, the trace shows three <code>sample</code> runs 180 µs apart. The loop does <code>job-&gt;next_ms += job-&gt;period_ms</code> before each run. Why three?",
+          "options": [
+            "Three releases passed during display, and each one is run in turn",
+            "The tick interrupt released sample three times in one millisecond",
+            "Sample failed twice and was retried by the loop",
+            "The trace recorded each sample start three times"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. Adding one period per run makes the job catch up on every release it missed. Setting next_ms from the current time instead would skip them.",
+            "The release depends on the millisecond count, and one tick adds only one millisecond.",
+            "Nothing in the loop retries a job. Each run is a fresh release.",
+            "Each start is recorded once, with its own time, 180 µs apart."
+          ],
+          "why": "Catching up or skipping is a design choice: a filter that needs every sample wants the burst, a controller that needs fresh data wants to skip. The trace shows which one the code does."
+        },
+        {
+          "type": "mc",
+          "prompt": "A colleague's <code>trace_record()</code> reads <code>TIM2-&gt;CNT</code> first and only then masks interrupts to take the slot. Which symptom will the trace show now and then?",
+          "options": [
+            "A later tick event stored before an older event",
+            "Every later event shifted by exactly 65.536 ms",
+            "No tick events in the whole trace at all",
+            "A HardFault each time the ring buffer wraps"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. An interrupt between the read and the masking records its own, later, event first, then the interrupted call stores its older timestamp after it.",
+            "A wrap error comes from long gaps, not from the order of the read and the masking.",
+            "The ticks are still recorded; only their order around the interrupted call can be wrong.",
+            "The mask keeps the index inside the buffer, so the wrap is safe."
+          ],
+          "why": "Read the timestamp inside the masked region, so that slot order and time order always agree."
+        },
+        {
+          "type": "mc",
+          "prompt": "On a real Blue Pill, <code>DWT-&gt;CYCCNT</code> reads 0 every time, although the code sets CYCCNTENA in DWT_CTRL. What is missing?",
+          "options": [
+            "TRCENA in DEMCR, which powers up the trace blocks",
+            "A SWO pin configured as an output on PB3",
+            "The ITM stimulus port enable bit in ITM_TER",
+            "A debugger attached to the board over SWD"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. DEMCR bit 24 must be set before the DWT counts. Some debuggers set it, so the bug may hide while one is attached.",
+            "SWO carries ITM packets to a probe. The cycle counter works without it.",
+            "ITM_TER enables stimulus ports, which CYCCNT does not use.",
+            "The counter works without a debugger once TRCENA is set by the firmware."
+          ],
+          "why": "Cortex-M3 TRM Table 10-4: TRCENA must be 1 to use the DWT, ITM, ETM and TPIU."
+        },
+        {
+          "type": "mc",
+          "prompt": "A product in the field resets twice a week, and the bench cannot reproduce it. Which kind of trace gives you the events before the reset?",
+          "options": [
+            "A RAM ring in no-init memory, stopped by the fault handler",
+            "ITM events over SWO to a probe on the bench",
+            "Instruction trace through the ETM to a probe",
+            "printf lines over the UART, logged by a PC"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The ring keeps the last stretch of events with no probe attached, and lesson 88's no-init section keeps it across the reset.",
+            "SWO needs a probe, which the field unit does not have.",
+            "ETM needs a trace port and a capable probe, which suits the bench, not the field.",
+            "A PC is not attached in the field, and printing in the fast path changes the timing."
+          ],
+          "why": "Hardware trace suits the bench; a software ring buffer suits the field. Many products ship with both, switching between them per build."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "Using lesson 94's priority inversion: a trace shows <code>high</code> waiting on a lock from 20.1 ms to 26.8 ms while <code>med</code> runs from 20.3 to 26.3 ms and <code>low</code>, which holds the lock, does not run. Predict the fix.",
+          "options": [
+            "A mutex with priority inheritance for the lock",
+            "A binary semaphore instead of the mutex for the lock",
+            "A lower priority for high, so it waits less",
+            "A longer tick period, so med switches out less"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. While high waits, low inherits its priority, so med cannot preempt low, and the wait shrinks to low's short critical section.",
+            "A binary semaphore has no owner and no priority inheritance, so the inversion stays.",
+            "Lowering high makes its deadline harder to meet, not easier.",
+            "The tick period does not change who is ready. Med still preempts low."
+          ],
+          "why": "The trace explorer's priority inversion example shows this exact pattern. The third lane, med, is the clue: a task unrelated to the lock is running while the high-priority task waits."
+        },
+        {
+          "type": "mc",
+          "prompt": "Using lesson 75's millisecond counter: the loop releases a job when <code>(int32_t)(s_ms - job-&gt;next_ms) &gt;= 0</code>. What does this comparison get right that <code>s_ms &gt;= job-&gt;next_ms</code> gets wrong?",
+          "options": [
+            "It stays right when the counter wraps around",
+            "It runs faster on the Cortex-M3",
+            "It releases the job one millisecond earlier",
+            "It ignores releases that were missed"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The signed difference of two counts is correct across a wrap, as long as they are less than half a counter cycle apart.",
+            "Both compile to a subtraction or a compare and a branch. The difference is correctness, not speed.",
+            "Both release at the same moment until the wrap.",
+            "Missed releases are still caught up, because next_ms advances one period at a time."
+          ],
+          "why": "The same idea as equation 1 of this lesson: subtract in the counter's own width, then interpret the result."
+        },
+        {
+          "type": "mc",
+          "prompt": "Using lesson 57's interrupt rules: a job that computes for 150 µs is preempted once by a 7 µs tick handler. How long is the job's bar in the trace?",
+          "options": [
+            "157 µs, since the run includes the handler's time",
+            "150 µs, since the handler is drawn on its own lane",
+            "143 µs, since the handler takes time from the job",
+            "7 µs longer than usual only if interrupts were masked"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The core leaves the job, runs the handler and returns, so the end of the job moves out by the handler's time.",
+            "The handler does get its own lane, but the job's bar runs from its start to its end, and the end comes 7 µs later.",
+            "The job still needs its full 150 µs of CPU time. The handler adds to the time, it does not take work away.",
+            "Masked interrupts would delay the handler until after the job, leaving the job at 150 µs."
+          ],
+          "why": "Short handlers keep this effect small. A long handler, or many of them, stretches every job it lands in, which is the interrupt storm example in the explorer."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://www.keil.com/dd/docs/datashts/arm/cortex_m3/r2p0/ddi0337g_cortex_m3_r2p0_trm.pdf" target="_blank" rel="noopener">Arm Cortex-M3 Technical Reference Manual, DDI0337G</a>: read section 10.2 (DEMCR and TRCENA, Table 10-4), section 11.5 (the DWT, its cycle counter and DWT_CTRL) and section 11.6 (the ITM, its stimulus ports and timestamps). For the FreeRTOS hooks, read the trace macros in <a href="https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/main/include/FreeRTOS.h" target="_blank" rel="noopener"><code>include/FreeRTOS.h</code></a>.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Change the display job in the trace project so the settings save cannot delay sample by more than 500 µs, and tell me what the new trace should look like."
+    Related: <a href="../reference/glossary.html#event-trace">event trace</a>, <a href="../reference/glossary.html#instrumentation-trace-macrocell-itm">ITM</a>, <a href="../reference/glossary.html#jitter">jitter</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+<script src="../assets/tracelog.js"></script>
+</body>
+</html>

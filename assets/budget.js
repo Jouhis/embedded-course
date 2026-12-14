@@ -1,11 +1,13 @@
 /* Budget calculators. Load after course.js.
  *
- *   <div class="widget powerbudget"></div>   duty-cycled average current and battery life (lesson 75)
- *   <div class="widget dmaring"></div>       a UART into a circular DMA buffer with HT and TC interrupts (lesson 74)
+ *   <div class="widget powerbudget"></div>   duty-cycled average current and battery life (lesson 77)
+ *       optional: data-period, data-awake (ms), data-ia (mA), data-is (µA), data-cap (mAh) set the lesson's
+ *       values, and data-presets='[["label", {"awake": 10}], ...]' replaces the two example buttons (lesson 108)
+ *   <div class="widget dmaring"></div>       a UART into a circular DMA buffer with HT and TC interrupts (lesson 76)
  *
- * Lesson 75: awake 50 ms of 1000 ms at 10 mA, asleep at 0.005 mA, 2000 mAh:
+ * Lesson 77: awake 50 ms of 1000 ms at 10 mA, asleep at 0.005 mA, 2000 mAh:
  *   I_avg = 0.05 × 10 + 0.95 × 0.005 = 0.50475 mA, life 3962.4 h = 165.1 days.
- * Lesson 74: 115200 baud, 10 bits a byte: 86.8 µs a byte; a 256-byte buffer has 128-byte halves,
+ * Lesson 76: 115200 baud, 10 bits a byte: 86.8 µs a byte; a 256-byte buffer has 128-byte halves,
  *   11.11 ms each. A half-transfer handler must finish its half before the DMA comes back to it.
  */
 (function () {
@@ -31,6 +33,9 @@
   function mountPower(box) {
     const E = window.Course.el;
     const L = { period: 1000, awake: 50, ia: 10, is: 5, cap: 2000 };
+    ["period", "awake", "ia", "is", "cap"].forEach(k => { const v = parseFloat(box.dataset[k]); if (Number.isFinite(v)) L[k] = v; });
+    let presets = [["Awake for 10 ms", { awake: 10 }], ["Sleep current 50 µA (a leaky regulator)", { is: 50 }]];
+    try { if (box.dataset.presets) presets = JSON.parse(box.dataset.presets); } catch (e) { /* keep the defaults */ }
     const st = Object.assign({}, L);
     box.innerHTML = "";
     box.appendChild(E("h3", { text: box.dataset.title || "The power budget of a duty-cycled sensor" }));
@@ -38,7 +43,7 @@
     const inputs = {};
     const num = (k, label, min, max, step) => { const i = E("input", { type: "number", min, max, step, value: st[k], "aria-label": label }); i.addEventListener("change", () => { let v = +i.value; if (!Number.isFinite(v)) v = min; st[k] = Math.min(max, Math.max(min, v)); if (k === "period" || k === "awake") st.awake = Math.min(st.awake, st.period); render(); }); inputs[k] = i; return E("label", {}, [label, i]); };
     box.append(E("div", { class: "pb-row" }, [num("period", "period (ms)", 1, 3600000, 10), num("awake", "awake (ms)", 0, 3600000, 1), num("ia", "awake current (mA)", 0, 500, 0.5), num("is", "sleep current (µA)", 0, 10000, 0.5), num("cap", "battery (mAh)", 1, 100000, 100)]),
-      E("div", { class: "pb-row" }, [E("button", { class: "btn secondary", type: "button", text: "Lesson values", onclick: () => { Object.assign(st, L); render(); } }), E("button", { class: "btn secondary", type: "button", text: "Awake for 10 ms", onclick: () => { Object.assign(st, L, { awake: 10 }); render(); } }), E("button", { class: "btn secondary", type: "button", text: "Sleep current 50 µA (a leaky regulator)", onclick: () => { Object.assign(st, L, { is: 50 }); render(); } })]));
+      E("div", { class: "pb-row" }, [E("button", { class: "btn secondary", type: "button", text: "Lesson values", onclick: () => { Object.assign(st, L); render(); } }), ...presets.map(([t, p]) => E("button", { class: "btn secondary", type: "button", text: t, onclick: () => { Object.assign(st, L, p); render(); } }))]));
     const calc = E("div", { class: "pb-calc" }), bar = E("div", { class: "pb-bar" }), sens = E("div"), res = E("div", { class: "pb-res" });
     box.append(calc, E("div", { class: "pb-row", text: "Share of the average current:" }), bar, sens, res);
     const f = (v, n) => +v.toFixed(n) + "";
@@ -68,7 +73,7 @@
     const num = (k, label, min, max, step) => { const i = E("input", { type: "number", min, max, step, value: st[k], "aria-label": label }); i.addEventListener("change", () => { let v = +i.value; if (!Number.isFinite(v)) v = min; st[k] = Math.min(max, Math.max(min, v)); i.value = st[k]; render(); }); return E("label", {}, [label, i]); };
     box.append(E("div", { class: "dr-row" }, [sel("baud", "baud", [9600, 19200, 57600, 115200, 460800, 921600]), sel("n", "buffer (bytes)", [16, 32, 64, 128, 256, 512, 1024]), num("lat", "delay before the handler starts (ms)", 0, 100, 0.1), num("proc", "handler time per half (ms)", 0, 200, 0.5)]));
     const svgBox = E("div"), res = E("div", { class: "dr-res" }), cmp = E("div");
-    box.append(svgBox, res, E("h4", { text: "Against one interrupt per byte (lesson 70)", style: "margin:.8rem 0 .2rem;font-size:.9rem" }), E("div", { class: "dr-row" }, [num("isr", "cost of one interrupt, entry to exit (µs)", 0.5, 50, 0.5)]), cmp);
+    box.append(svgBox, res, E("h4", { text: "Against one interrupt per byte (lesson 72)", style: "margin:.8rem 0 .2rem;font-size:.9rem" }), E("div", { class: "dr-row" }, [num("isr", "cost of one interrupt, entry to exit (µs)", 0.5, 50, 0.5)]), cmp);
     function render() {
       const tb = 10 / st.baud * 1000, half = st.n / 2 * tb; // ms
       const ev = []; let cpu = 0, over = null;

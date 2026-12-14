@@ -1,5 +1,5 @@
 /* FreeRTOS configuration for the STM32U545 (Cortex-M33) without TrustZone: port ARM_CM33_NTZ.
- * Compared with lesson 94's Blue Pill configuration: the Cortex-M33 port names its exception
+ * Compared with lesson 96's Blue Pill configuration: the Cortex-M33 port names its exception
  * handlers SVC_Handler, PendSV_Handler and SysTick_Handler itself, so the three #defines that
  * renamed them on the Cortex-M3 are gone, and the ARMv8-M options below are new. */
 #ifndef FREERTOS_CONFIG_H

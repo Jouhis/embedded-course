@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stack sizing: high-water marks and overflow checks · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0095">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Stack sizing</h1>
+  <p class="subtitle">Measured task stacks and overflow checks</p>
+
+  <div class="goal">
+    By the end of this lesson you can read a task's stack high-water mark in bytes, decide whether its margin is large enough, enable the stack-overflow check, and explain why an overflow hook that returns hides the bug.
+  </div>
+
+  <h2>Stack sizes as part of a design review</h2>
+  <p>
+    Lesson <a href="0080-memory.html">80</a> introduced the stack, the region of RAM where a function keeps its local variables and its return address, and what happens when that region is too small, while lesson <a href="0090-freertos-setup-tasks-and-scheduling.html">90</a> set up FreeRTOS tasks, lesson <a href="0091-context-switching-at-the-register.html">91</a> showed how the kernel switches between them and lesson <a href="0094-mutexes-priority-inversion-and-deadlock.html">94</a> added mutexes. In all of them the code worked the first time in a demo, but a demo runs the shallow paths of the code, whereas a product also runs the deep ones, the rare command and the error branch that a demo never reaches.
+  </p>
+  <p>
+    This lesson covers the memory half of a design review, in which each task's stack size is justified by a measurement and the overflow check is on, so that a mistake shows up at once instead of years later, while the timing half, whether each task finishes before its deadline, is in lesson <a href="0096-timing-analysis.html">96</a>. A motor controller or a medical device has a fixed amount of RAM, where a stack that is too small overwrites a variable another task depends on, so teams shipping such products treat the stack numbers as evidence, and a senior engineer will ask where each number came from.
+  </p>
+
+  <h2>The stack of each task</h2>
+  <p>
+    A <a href="../reference/glossary.html#stack">stack</a> is a block of RAM that the CPU uses as a last-in, first-out store, the <a href="../reference/glossary.html#stack-pointer-sp">stack pointer</a> SP, register R13 on the Cortex-M3, holding the address of its top, each push writing a word and moving SP and each pop reading a word and moving SP back. Lesson <a href="0033-the-stack-and-the-aapcs.html">33</a> described the layout as a <a href="../reference/glossary.html#full-descending-stack">full-descending</a> stack, SP pointing at the last item pushed and a push moving SP down before writing.
+  </p>
+  <p>
+    The CPU does not know what the stack is for, a function call pushing a return address and its local variables and an exception pushing a frame of registers, as lesson <a href="0034-exceptions-and-interrupt-entry.html">34</a> showed, each write travelling over the bus to RAM like any other. Nothing in the hardware stops a write from landing in the wrong place, so the size of the stack is a promise the program must keep by itself.
+  </p>
+  <p>
+    In FreeRTOS every task has its own stack, allocated by the kernel when the task is created, and lesson 91 showed what happens to it on every switch, the hardware pushing an eight-word frame onto the interrupted task's stack and the switch handler pushing the eight registers R4 to R11 below it. A switched-out task therefore keeps 16 words of its own context on its stack before any of its function calls are counted, so the stack must hold that context as well as the deepest chain of calls the task can make.
+  </p>
+  <p>
+    Each stack's size is chosen when the task is created, as the third argument of <code>xTaskCreate()</code>, the project's call looking like this (<code>projects/0096-stack-and-timing/solution/main.c</code>).
+  </p>
+  <pre><code class="language-c">xTaskCreate(fast_task, "fast", FAST_STACK_WORDS, NULL, 3U, &amp;fast_handle);</code></pre>
+  <p>
+    The FreeRTOS header says that the depth is "the number of variables the stack can hold - not the number of bytes" (<code>third_party/FreeRTOS-Kernel/include/task.h</code>, the <code>xTaskCreate</code> documentation), a stack variable on the Cortex-M3 being a 32-bit word, so the size in bytes is
+  </p>
+  <p class="eq"><span>bytes = depth × 4</span><span class="eq-n">(1)</span></p>
+  <p>
+    where the depth is in words, a depth of 128 thus being 512 bytes, and forgetting that factor of four is one of the commonest sizing errors, covered in the mistakes section below.
+  </p>
+  <p>
+    A stack on the Cortex-M3 grows downward in memory, each push moving the stack pointer toward the bottom of the task's block, which is the dangerous end, because if a deep call chain or a large local array pushes past it, the write lands in whatever memory sits below, perhaps another task's stack or a global variable. The CPU does not stop that write, and the hardware keeps no record of where one task's stack ends and the next begins.
+  </p>
+  <p>
+    The depth is therefore the value most likely to be a guess when the code is first written, and the rest of this lesson replaces that guess with a measurement.
+  </p>
+
+  <h2>Stack painting and the high-water mark</h2>
+  <p>
+    Lesson 80 showed how to see how deep a stack went by filling its unused part with a known pattern, a technique called <a href="../reference/glossary.html#stack-painting">stack painting</a>, which the kernel applies to every task it creates, filling the whole stack with a known byte, <code>tskSTACK_FILL_BYTE</code>, defined in <code>tasks.c</code> as <code>0xa5</code> (line 120). The stacks are filled only if the kernel is configured to need the information (the condition at line 130 of <code>tasks.c</code>, true when the high-water mark function is enabled), and as the task runs, its stack pointer moves down and overwrites some of the pattern, so words still holding it were never touched.
+  </p>
+  <p>
+    <code>uxTaskGetStackHighWaterMark()</code> later scans from the bottom of the stack upward, counting words that still hold the fill pattern, the function being defined at <code>tasks.c</code> line 6429 and enabled by <code>INCLUDE_uxTaskGetStackHighWaterMark</code>, which the project sets to 1. It returns the fewest free words ever seen, which the header describes as "the minimum amount of stack space that has remained for the task since the task was created" (<code>include/task.h</code>), the <a href="../reference/glossary.html#high-water-mark">high-water mark</a> being the name for that low point, so the smaller the number of free words, the closer the task came to overflowing.
+  </p>
+  <p>
+    The high-water mark is a record of the past, correct for the paths that actually ran, so a rarely taken branch making a deep call can still overflow after a test passed without the mark giving any warning. The procedure is therefore to size the stack for the worst path that can be reasoned about from the code, run the system through its busiest scenario for long enough, read the mark and keep a margin, the project using 16 words, 64 bytes.
+  </p>
+
+  <h2>Worked example: checking one stack against its margin</h2>
+  <p>
+    Suppose the fast task was created with a depth of 128 words and the report prints a high-water mark of 40 free words for it, numbers made up for the arithmetic, the order of the steps being what matters. Before reading on, predict whether this stack survives a rare branch needing 50 more words than the test used.
+  </p>
+  <ol class="steps">
+    <li><strong>Convert the free space to bytes.</strong> Each word is 4 bytes, so 40 words is 40 × 4 = 160 bytes free.</li>
+    <li><strong>Find the peak use.</strong> The peak use is the depth minus the fewest free words ever seen, 128 − 40 = 88 words, or 88 × 4 = 352 bytes, and as a check, 352 bytes used plus 160 bytes free make 512 bytes, the whole 128-word stack, so two numbers that do not add up to the depth reveal a wrong unit.</li>
+    <li><strong>Compare with the margin.</strong> The project asks for at least 16 free words, 64 bytes, and the task has 40, so it passes with 24 words to spare.</li>
+    <li><strong>Ask what the mark did not see.</strong> If a rarely taken branch makes a call chain needing 50 more words than the test ever used, the peak becomes 88 + 50 = 138 words, and since the stack has only 128, the call overflows by 10 words, although the test passed with 40 free words, because that branch never ran, so the margin of 40 words, the only protection against this case, is not enough here.</li>
+    <li><strong>Choose a fix.</strong> Raising the depth to 192 words, 768 bytes, leaves the measured paths 192 − 88 = 104 words free and the rare path 192 − 138 = 54, both above the 16-word margin, at a cost of 256 bytes more RAM for this task, which the team should record next to the measurement so that the trade-off is visible in review.</li>
+  </ol>
+
+  <p>
+    The widget below repeats the worked example on a painted stack. Run the tested paths and read the mark, then take the rare branch, and finally change the depth to 192 words and run both again.
+  </p>
+  <div class="widget stackmark"></div>
+
+  <h2>Stack overflow detection at task switches</h2>
+  <p>
+    A high-water mark tells about the past, while a stack overflow check reports the moment one happens, controlled by the option <a href="../reference/glossary.html#stack-overflow-hook">configCHECK_FOR_STACK_OVERFLOW</a>, which the project sets to 2. At that level the kernel checks at every task switch whether the saved stack pointer has gone below the stack's limit and whether the fill pattern is still present at the bottom of the stack (the four words checked holding the <code>0xa5a5a5a5</code> pattern, in the macro in <code>include/stack_macros.h</code>), calling <code>vApplicationStackOverflowHook()</code> if either check fails.
+  </p>
+  <p>
+    The check is a warning that does not stop the write, since an overflow has already overwritten memory by the next switch, and what it buys is the moment of detection, without which the corrupted memory keeps being used and the symptom appears elsewhere, usually in a task that has nothing to do with the overflowing stack.
+  </p>
+  <p>
+    The hook is a function you write with the signature <code>void vApplicationStackOverflowHook(TaskHandle_t t, char *name)</code>, the project's version deliberately doing nothing but loop forever, which stops the system at the moment of the bug so that a debugger shows which task overflowed and where, whereas a hook that returns quietly hides the bug and lets the corrupted memory spread. Real systems often log the task name to non-volatile memory and then reset, on the same principle that a stack overflow is a bug and the system must not continue as if it were not.
+  </p>
+  <div class="warning">The check runs at task switches. A task that overflows and then blocks in a way that does not switch can corrupt memory before the hook runs. The high-water mark and the hook catch most overflows, not every one. This is one reason for the margin.</div>
+
+  <h2>The sizing code line by line</h2>
+  <p>
+    The project's sizing is spread over a few lines, the definitions giving the margin and the stack depth of the fast task.
+  </p>
+  <pre><code class="language-c">#define FAST_STACK_WORDS   128U
+#define STACK_MARGIN_WORDS 16U</code></pre>
+  <p>
+    <code>FAST_STACK_WORDS</code> is the depth in words the task is created with, its <code>U</code> suffix making it an unsigned constant matching the unsigned type of the kernel's arguments, and <code>STACK_MARGIN_WORDS</code> is the smallest number of free words the report accepts. Keeping both as named constants shows the sizing decision in one place and makes any change visible in review, and the solution's comment also gives the margin in bytes, so the unit is never a guess.
+  </p>
+  <p>
+    The <code>xTaskCreate()</code> call shown above takes the task function, a name string for debugging, the depth in words, a parameter of <code>NULL</code> because the task takes no data, the priority and a pointer receiving the task's handle, the value the report later needs to ask the kernel about this task, while the priority argument is the subject of lesson <a href="0096-timing-analysis.html">96</a>. The report function reads the high-water mark for one task.
+  </p>
+  <pre><code class="language-c">UBaseType_t free_words = uxTaskGetStackHighWaterMark(h);
+uint32_t used_words = depth_words - free_words;
+return free_words &gt;= STACK_MARGIN_WORDS;</code></pre>
+  <p>
+    The first line asks the kernel for the fewest free words the task has ever had, using the handle <code>h</code> stored at creation, and the second subtracts it from the depth requested at creation, giving the peak use in words, so the report multiplies both by four before printing bytes. The last line compares the free words with the margin and returns the result for the caller to print as a verdict, and the starter's version of this function is the one you change in the hands-on task. The overflow hook is a single line in the solution.
+  </p>
+  <pre><code class="language-c">void vApplicationStackOverflowHook(TaskHandle_t t, char *name) { (void)t; (void)name; for (;;) {} }</code></pre>
+  <p>
+    The kernel calls the hook with the handle and the name of the task that overflowed, the two <code>(void)</code> casts telling the compiler that the parameters are deliberately unused, which keeps the warning list clean, and the empty <code>for (;;)</code> loop never returns, so the system stops at the point of the overflow where a debugger can read the state, the same pattern as the project's malloc hook and the usual way to stop on a fatal error in firmware.
+  </p>
+
+  <h2>Try it: measure the stacks</h2>
+  <p>
+    The project <code>projects/0096-stack-and-timing</code> runs a fast task every 10 ms, a slow task every 100 ms and a report task every second, the report printing each task's stack use, its free words and its worst measured time in microseconds. Lesson <a href="0096-timing-analysis.html">96</a> uses the timing half of the same project and this lesson the stack lines, which end in <code>STACK OK</code> if every free margin is at least 16 words.
+  </p>
+  <div class="warning">
+    <strong>Known issue: the simulator may print nothing.</strong> The projects in this lesson build, but they cannot run in Wokwi. Its STM32 model lacks working interrupt masking and handles PendSV wrongly, so FreeRTOS cannot start its tasks there (see the open issue in <code>CHANGELOG.md</code> at the workspace root). In the simulator the output stops after the first task's first output, or prints nothing, so the report may never appear. The steps below are still how you check the work. Build and read the code. Compare your report with the expected output in <code>projects/0096-stack-and-timing/solution/main.c</code>, which is what a real Blue Pill prints.
+  </div>
+  <ol class="steps">
+    <li>Open <code>projects/0096-stack-and-timing/starter</code> in VS Code, build with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, which should finish without errors, and start the simulator with <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>.</li>
+    <li>In <code>report_one()</code>, find the <code>TODO(learner)</code>, replace the placeholder value of <code>free_words</code> with the call <code>uxTaskGetStackHighWaterMark(h)</code> and delete the <code>(void)h;</code> line, since the handle is now used, leaving the priority <code>TODO(learner)</code> in <code>main()</code> for lesson 96.</li>
+    <li>Build again and simulate, and although the report may not appear in the simulator, on a real Blue Pill it should show a stack line for each task with its used and free bytes and the verdict line <code>STACK OK: every task keeps a margin</code>, each task having at least 64 free bytes, the 16-word margin.</li>
+    <li>Predict before changing anything, then change <code>FAST_STACK_WORDS</code> in the starter from <code>128U</code> to <code>256U</code>, build and simulate, and if the task's peak use stays the same, its free bytes should rise by 512 bytes, 128 words, while its used bytes stay about the same, so write down your prediction and compare it with the report.</li>
+    <li>Restore <code>FAST_STACK_WORDS</code> to <code>128U</code> and compare the stack lines with the solution's output in <code>projects/0096-stack-and-timing/solution/main.c</code>, comparing the size of each number rather than its digits, which depend on the simulated run.</li>
+  </ol>
+  <details>
+    <summary>Hint</summary>
+    <p><code>uxTaskGetStackHighWaterMark()</code> takes one argument, the task handle, and returns the fewest free words as a value of type <code>UBaseType_t</code>, so assign its result to <code>free_words</code>, which is already declared, and the rest of the function will use it.</p>
+  </details>
+  <p>
+    The report task measures nothing and runs at the lowest priority, so it cannot delay the other two, but its own stack is still reported, because an overflow in the report task would also corrupt memory.
+  </p>
+
+  <div class="win">You read the stack high-water mark of each task in bytes, checked each margin against the 16-word rule and predicted how a change in depth moves the free space.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>The placeholder left in the report</h3>
+  <p>
+    Every task shows <code>free=0 B</code> and the verdict says <code>STACK LOW</code>, even for a stack with plenty of room, because the starter's <code>report_one()</code> sets the free words to 0 until the kernel function is called. Call <code>uxTaskGetStackHighWaterMark(h)</code> and remove the placeholder, remembering that a report always printing the same value is not a measurement, which a quick change of a stack depth reveals when the number fails to move.
+  </p>
+  <h3>Words confused with bytes</h3>
+  <p>
+    The heap runs out sooner than expected, because a stack sized in bytes by mistake, passing 512 for 512 bytes, gives the task 512 words, 2 048 bytes, so each task reserves four times the memory planned. Read the header comment of <code>xTaskCreate</code>, keep one unit throughout the code and put the conversion in one place, as the report does.
+  </p>
+  <h3>The high-water mark read too early</h3>
+  <p>
+    The first report shows a comfortable margin, yet the stack overflows in the field when a rare command arrives, because the mark was read a few milliseconds after startup, before the deepest path had run. Read the mark after the system has run its busiest scenario and keep a margin on top, the project's report task reading the marks every second, a practical habit, since the kernel keeps the worst value, so the last reading is the peak so far.
+  </p>
+  <h3>An empty overflow hook</h3>
+  <p>
+    A task behaves strangely long afterwards without any error message, because a hook that returns, or a missing <code>configCHECK_FOR_STACK_OVERFLOW</code>, makes an overflow silent. Write a hook that stops the system, as in the project, only a few lines of code, and read the task name in a debugger session.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Stack measurements as test evidence</h2></summary>
+  <p>
+    Teams shipping RTOS products treat stack use as a measured quantity, a common practice being to record the high-water mark of every task after a long soak test and keep it in the test report, so that a change using more stack shows up as a number in code review rather than a crash in the field. Some teams also keep the stack check on in the production build, so that a field overflow stops the system instead of corrupting memory without a trace.
+  </p>
+  <p>
+    In a code review a senior engineer expects each stack size to be justified by a number rather than left at a default or a round guess, the number to come from the busiest scenario the team can produce with a margin on top for unexercised paths, and the overflow check and its hook to be enabled, so that a bug stops the system. Be ready to say that the high-water mark covers only the paths that ran and that the context saved by a switch sits on the same stack as the task's calls.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>Each FreeRTOS task has its own stack whose depth in <code>xTaskCreate()</code> is in words, 4 bytes each on the Cortex-M3.</li>
+    <li>A switch saves 16 words of context on the task's own stack, eight by the hardware and eight by the switch handler.</li>
+    <li>The kernel paints each new stack with <code>0xa5</code>, and <code>uxTaskGetStackHighWaterMark()</code> returns the fewest free words the task has had, a record of the paths that ran.</li>
+    <li>Peak use is the depth minus the high-water mark, with a margin on top for paths the test did not reach.</li>
+    <li><code>configCHECK_FOR_STACK_OVERFLOW</code> set to 2 checks at each task switch and calls <code>vApplicationStackOverflowHook()</code> when the stack limit or the bottom pattern fails.</li>
+    <li>The hook should stop the system rather than return, because a hook that returns hides the bug and lets the corrupted memory spread.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "The report task's stack is 160 words on a Cortex-M3. How many bytes is that?",
+        "answer": 640, "tolerance": 0.05, "unit": "B",
+        "wrong": [
+          { "answer": 160, "feedback": "That is the count in words. A word on the Cortex-M3 is 32 bits, so multiply by 4 to get bytes." }
+        ],
+        "hint": "A word on the Cortex-M3 is 32 bits, which is 4 bytes.",
+        "why": "160 × 4 = 640 bytes. The depth argument of xTaskCreate() is in words, but the memory on the chip is counted in bytes, so a report that mixes the two is off by a factor of four."
+      },
+      { "type": "number",
+        "prompt": "A task was created with 128 words of stack. Its report shows 40 free words. The team doubles the depth to 256 words, and the task's peak use stays the same. How many words are free now?",
+        "answer": 168, "tolerance": 0.05, "unit": "words",
+        "wrong": [
+          { "answer": 40, "feedback": "That is the free space at 128 words. The stack is bigger now, so the free space grows by the same 128 words." }
+        ],
+        "hint": "Work out the peak use first: 128 minus 40.",
+        "why": "The peak use is 128 − 40 = 88 words, and it does not change. With 256 words of stack, 256 − 88 = 168 words are free. The tempting answer, 40, forgets that the extra words are free space, not used space."
+      },
+      { "type": "formula",
+        "prompt": "A task was created with a stack depth of D words. Its high-water mark reports F free words, the fewest it ever had. Write the peak use in words, using D and F.",
+        "vars": ["D", "F"],
+        "answer": "D-F",
+        "display": "peak use = D − F",
+        "examples": ["D - F", "-F+D", "D+(-F)"],
+        "wrong": [
+          { "answer": "F", "feedback": "That is the free space, the part that was never used. The peak use is the depth minus it." },
+          { "answer": "F-D", "feedback": "That is negative. The free words are subtracted from the depth, not the other way round." }
+        ],
+        "hint": "The mark is the fewest free words ever seen, so subtract it from the depth.",
+        "why": "With D = 128 and F = 40, the peak use is 88 words, or 352 bytes. The margin is the 40 free words, which is above the 16-word margin the project asks for."
+      },
+      { "type": "mc",
+        "prompt": "The serial report shows every task with free=0 B and STACK LOW, although each stack was sized at 128 words. What is the likely cause?",
+        "options": ["The stacks are too small, and need about 1000 words", "The report still prints a placeholder, not the high-water mark", "The overflow hook fires at every single task switch", "The report task runs at a higher priority than the others"],
+        "answer": 1,
+        "feedback": [
+          "A stack of 128 words with a real high-water mark would show its real margin. The same value for every task is a sign of a placeholder, not of a stack problem.",
+          "Right. A placeholder value never changes when the stacks change. Call uxTaskGetStackHighWaterMark() and check that the number moves.",
+          "The hook runs only when the stack check fails. It is not an alarm at every switch, so this is not what the report shows.",
+          "Priority changes when the report runs, not the value of its free words. The placeholder would print 0 at any priority."
+        ],
+        "hint": "Does the number on the report change when you change the stack size?",
+        "why": "A report that prints the same value every time is not a measurement. This is mistake 1 in the lesson, and the test for it is simple: change a stack size and see whether the number moves."
+      },
+      { "type": "mc",
+        "prompt": "A team reads the high-water marks two seconds after boot. Every task has 60 words free, and the report says STACK OK. A week later a rare command overflows a task's stack. What went wrong?",
+        "options": ["The stacks were sized in bytes, so the report misread them.", "The mark was read before the rare command ran.", "The overflow hook was not enabled in the report task.", "The report task ran at too low a priority to print the marks."],
+        "answer": 1,
+        "feedback": [
+          "Units do not change what was measured. Words and bytes describe the same stack, and the report already converts between them.",
+          "Right. The mark records only the paths that ran before it was read, so the deeper path that ran a week later was never measured.",
+          "The overflow hook is one setting for the whole kernel, not one per task. It runs only when a check fails, and it was not what missed the peak.",
+          "Priority decides when the report runs, not what the stack held. The mark would still show only the paths that had run."
+        ],
+        "hint": "When was the mark read, and which paths had run by then?",
+        "why": "This is mistake 3. A mark read early is a correct reading of an early moment. The fix is to read it after the busiest scenario, and to keep a margin for the paths that have not run yet."
+      },
+      { "type": "mc",
+        "prompt": "A task is switched out by the scheduler many times a second. Before any of its own function calls, how many words of its stack does its saved context occupy?",
+        "options": ["4 words, one per saved register", "8 words, the hardware frame only", "16 words, the frame plus R4 to R11", "32 words, one per CPU register"],
+        "answer": 2,
+        "feedback": [
+          "A word is 4 bytes, and the switch saves more than four registers. The hardware frame alone is eight words.",
+          "The hardware frame is eight words, but the switch handler also saves R4 to R11 on the same stack.",
+          "Right. The hardware stacks eight words on exception entry, and the switch handler stacks eight more (R4 to R11). The stack must hold that before the task's own calls.",
+          "Not every register is saved on a switch. The saved context is the hardware frame and R4 to R11, which is sixteen words in total."
+        ],
+        "hint": "Lesson 91 counted the frame the hardware pushes and the registers the switch handler pushes.",
+        "why": "The context of a switched-out task lives on that task's stack. The high-water mark already counts those words, because they are written to the same stack, but the plan for the depth must include them before the calls the task makes."
+      },
+      { "type": "reflect",
+        "prompt": "A teammate says: 'After a day of testing the high-water mark still shows 60 words free, so the 128-word stack is safe.' Why might the team still be wrong, and what would you do?",
+        "hint": "What does the mark record, and what does it not record?",
+        "answer": "The high-water mark records only the paths that ran during the test. A rare command with a deeper call chain may not have run, so the real peak can be higher than the mark. Run the busiest scenarios, reason about the deepest path by reading the code, keep a margin on top, and leave the overflow check and the hook on, so an overflow stops the system at once if it happens in the field."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "A stack has a canary word at its lowest reserved address, as in lesson 80. At the end of a run the canary has changed. What does that tell you?",
+        "options": ["The stack is safe, because the canary only guards the top of the stack.", "The task has been switched out, which always changes the canary.", "The stack has written past its limit, and the write has already happened.", "The MPU has stopped the write before it reached the canary."],
+        "answer": 2,
+        "feedback": [
+          "The canary sits at the bottom, the lowest reserved address, because the stack grows down toward it. The top is where the stack starts.",
+          "A switch saves registers on the stack, but it does not change the canary word. A changed canary means a write into that word, not a switch.",
+          "Right. A canary tells you after the damage. It does not stop the write, which is why lesson 80 lists the MPU guard as a separate check.",
+          "A canary is not an MPU guard. The MPU stops a write. The canary only shows a write that has already happened."
+        ],
+        "hint": "Which end of the stack does the canary sit at, and what does a changed value prove?",
+        "why": "This applies the canary from lesson 80 to a real run. The canary reports an overflow after it happens, so it is useful for diagnosis but not for protection. An MPU guard at the bottom of the stack is the check that stops the write itself."
+      },
+      { "type": "mc",
+        "prompt": "A super-loop firmware has one stack for all of its jobs. The team moves the same three jobs into three FreeRTOS tasks. How should they size the stacks?",
+        "options": ["Keep one stack of the old size, since the jobs have not changed", "Give each task its own depth, measured for its own calls and context", "Give every task the largest depth, so all stacks match", "Let the tasks share one stack, since the kernel switches it"],
+        "answer": 1,
+        "feedback": [
+          "The jobs are the same, but the structure is not. Each FreeRTOS task has its own stack, so one shared old size does not fit three separate stacks.",
+          "Right. Each task gets its own stack when it is created, so each depth comes from that task's calls and its saved context (lesson 91).",
+          "Matching every stack to the largest one wastes RAM. Each task needs only what its own calls and context use, and the measurement shows that.",
+          "The kernel gives each task its own stack, and it switches the stack pointer between them. Two tasks writing one stack would overwrite each other's frames."
+        ],
+        "hint": "How many stacks does a FreeRTOS system have, and whose calls use each one?",
+        "why": "A super-loop has one stack for everything it runs. Moving to tasks gives each task its own stack, so the sizing becomes one measurement per task, not one number for the whole program."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://github.com/FreeRTOS/FreeRTOS-Kernel-Book" target="_blank" rel="noopener">Mastering the FreeRTOS Real Time Kernel</a>: read the material on stack overflow and run-time statistics. For the exact behaviour, read the kernel source: <code>third_party/FreeRTOS-Kernel/tasks.c</code> line 120 (the fill byte), line 130 (when new stacks are filled), and line 6429 (<code>uxTaskGetStackHighWaterMark</code>); and <code>include/stack_macros.h</code> for the overflow check.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "A stack is 96 words, and its high-water mark shows 30 free words after a soak test. What is the peak use, and what would you still check before you accept it with the 16-word margin?"
+    Related: <a href="0080-memory.html">Lesson 80: Memory, stack vs heap and stack overflow</a>, <a href="0090-freertos-setup-tasks-and-scheduling.html">Lesson 90: FreeRTOS setup, tasks and scheduling</a>, <a href="0091-context-switching-at-the-register.html">Lesson 91: Context switching at the register</a>, <a href="0094-mutexes-priority-inversion-and-deadlock.html">Lesson 94: Mutexes, priority inversion and deadlock</a>, and <a href="0096-timing-analysis.html">Lesson 96: Timing analysis</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+<script src="../assets/kernel.js"></script>
+</body>
+</html>

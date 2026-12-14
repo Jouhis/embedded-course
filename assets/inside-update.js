@@ -6,9 +6,9 @@
  * erased (it then reads 0xFF) and programmed page by page (256-byte chunks). The image's header carries a
  * magic value and the CRC-32 of the image; the receiver recomputes it. Only a good image is marked pending,
  * in a metadata record kept twice with a sequence number and its own check, so a record cut off by a power
- * loss fails and the other copy is used (lessons 106, 107). The bootloader runs a pending image as a trial
+ * loss fails and the other copy is used (lessons 110, 111). The bootloader runs a pending image as a trial
  * with a counter; the image confirms itself after its self-test, or the watchdog resets it and the counter
- * runs out, and the bootloader rolls back to the old slot (lesson 106).
+ * runs out, and the bootloader rolls back to the old slot (lesson 110).
  * The CRC-32 (reflected polynomial 0xEDB88320) is computed for real over a made-up 48 KB image.
  * Illustrative: slot sizes, 50 ms per sector erase, 22 ms per chunk, the 2 s self-test, 2 trials, boot time.
  * Time is in seconds.
@@ -84,7 +84,7 @@
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
-    I.section(s, { x: SX, x2: RX, y: 40, title: "BOOT AND UPDATE STATES", lessons: [106, 56] });
+    I.section(s, { x: SX, x2: RX, y: 40, title: "BOOT AND UPDATE STATES", lessons: [110, 56] });
     const MID = (SX + SX2) / 2;
     const sm = I.stateMachine(s, {
       w: SW, stop: [],
@@ -95,19 +95,19 @@
                "TRIAL>RUN": `M${MID + SW} 210 H${SX2 + SW + 10} V78 H${SX2 + SW + 2}` },
       labels: [["image ok", (SX + SW + SX2) / 2, 69, "mid"], ["update", SX2 + 66, 116, ""], ["last chunk", (SX + SW + SX2) / 2, 166, "mid"],
                ["CRC ok", SX + 36, 116, ""], ["bad", SX + SW + 4, 128, ""], ["confirmed", SX2 + SW + 8, 194, "end"], ["no confirm", SX - 6, 236, ""]] });
-    I.section(s, { x: SX, x2: RX, y: 262, title: "RAM", lessons: [20, 105], sep: true });
+    I.section(s, { x: SX, x2: RX, y: 262, title: "RAM", lessons: [20, 107], sep: true });
     const ram = I.ram(s, SX, 286);
     I.section(s, { x: SX, x2: RX, y: 444, title: "UART LOG", lessons: [53], sep: true });
     const uart = I.uart(s, { x: SX, y: 466, n: 9, fmt: t => "[" + t.toFixed(2).padStart(6, " ") + "]" });
 
     // ---- callouts
     const co = I.callouts(s, [
-      ["uart", 188, 150, 150, "Image over UART", ["256-byte chunks, written", "into the other slot while", "the app keeps running."], [53, 105], [300, 240]],
-      ["power", 340, 16, 140, "Pull the power", ["Allowed at any moment:", "the running slot is not", "touched until the end."], [106, 107], [470, 155]],
+      ["uart", 188, 150, 150, "Image over UART", ["256-byte chunks, written", "into the other slot while", "the app keeps running."], [53, 107], [300, 240]],
+      ["power", 340, 16, 140, "Pull the power", ["Allowed at any moment:", "the running slot is not", "touched until the end."], [110, 111], [470, 155]],
       ["led", 490, 16, 140, "Status LED", ["Slow blink: running.", "Fast: bootloader.", "Double: trial image."], [51], [751, 126]],
-      ["slots", 240, 500, 190, "Two slots", ["The bootloader never erases", "the image it runs from. The", "new one goes in the other."], [106, 68], [MX + 5 * (CW + 2) + CW / 2, ROWS.B + 28]],
-      ["crc", 40, 500, 190, "Magic and CRC-32", ["Erased flash reads 0xFF. The", "header's magic and the image", "CRC prove the copy is whole."], [106, 105], [MX + CW / 2, ROWS.B + 28]],
-      ["meta", 440, 500, 186, "Metadata, twice", ["Two copies, each with a", "sequence number and a check:", "a torn write loses to the other."], [107], [MX + 330, ROWS.meta + 28]]]);
+      ["slots", 240, 500, 190, "Two slots", ["The bootloader never erases", "the image it runs from. The", "new one goes in the other."], [110, 70], [MX + 5 * (CW + 2) + CW / 2, ROWS.B + 28]],
+      ["crc", 40, 500, 190, "Magic and CRC-32", ["Erased flash reads 0xFF. The", "header's magic and the image", "CRC prove the copy is whole."], [110, 107], [MX + CW / 2, ROWS.B + 28]],
+      ["meta", 440, 500, 186, "Metadata, twice", ["Two copies, each with a", "sequence number and a check:", "a torn write loses to the other."], [111], [MX + 330, ROWS.meta + 28]]]);
     s.append(co.hot(I.hotspot({ x: 40, y: 20, width: 260, height: 90 }), "uart"), co.hot(I.hotspot({ x: 470, y: 130, width: 120, height: 50 }), "power"),
              co.hot(I.hotspot({ x: 745, y: 110, width: 30, height: 30 }), "led"), co.hot(I.hotspot({ x: 46, y: ROWS.A - 4, width: 560, height: 76 }), "slots"),
              co.hot(I.hotspot({ x: 46, y: ROWS.meta - 4, width: 560, height: 36 }), "meta"));

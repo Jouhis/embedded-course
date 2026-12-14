@@ -1,7 +1,7 @@
 /* Race stepper: two contexts share memory, and you choose who runs the next instruction.
  * Load after course.js.
  *
- *   <div class="widget racestep" data-preset="cores"></div>     presets: cores (lesson 64), isr-flag (57), odr (47), volatile (46)
+ *   <div class="widget racestep" data-preset="cores"></div>     presets: cores (lesson 66), isr-flag (57), odr (47), volatile (46)
  *
  * A context is either a "core" (it steps one instruction per click) or an "isr" (it runs to the end in one
  * go, unless interrupts are masked: then it is pending and runs when they are restored). The guard option

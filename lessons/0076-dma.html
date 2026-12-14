@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DMA · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0076" data-concept>
+<main>
+  <p class="lesson-meta"></p>
+  <h1>DMA</h1>
+  <p class="subtitle">Peripheral-to-memory copies without the CPU</p>
+
+  <div class="goal">
+    By the end of this lesson you can set up a DMA transfer on paper: choose the direction, the count and the increment settings, use circular mode with half-transfer and transfer-complete interrupts to build a receive buffer, and explain when cache coherence matters.
+  </div>
+
+  <div class="note"><strong>Concept-only lesson.</strong> The Wokwi simulator does not model DMA on the Blue Pill. The course's <code>NOTES.md</code> records this, and the Wokwi Blue Pill documentation lists DMA as not implemented. So this lesson has no Wokwi project. The exercises below are calculations and configuration reasoning. To try the transfers yourself, use a real Blue Pill or an STM32 Nucleo board with the CMake build used in these projects, and the HAL from lesson 71.</div>
+
+  <h2>Copy work that the CPU should not do</h2>
+  <p>
+    Lesson <a href="0072-usart-and-exti-interrupts-with.html">72</a> received UART bytes with an interrupt, each byte raising an interrupt whose handler reads the data register and stores the byte in a ring buffer. That works well at 115 200 baud but has a cost, because every byte is a separate interrupt with its own entry and exit and the CPU stops its main work for each one. Lessons <a href="0073-timers.html">73</a> and <a href="0075-systick-and-a-millisecond-time.html">75</a> added timers and a SysTick time base, but in all the firmware written so far the CPU has remained the only place where work happens.
+  </p>
+  <p>
+    A sensor sending a stream of bytes must have every byte stored while the firmware also runs control code, drives a display and answers buttons, as when a 3D printer controller receives serial data from a host or a battery monitor samples an ADC many times a second. The copy work is repetitive and the CPU is the wrong tool for it, so a direct memory access (DMA) controller, a small piece of hardware whose only job is to copy data between a peripheral and memory, does the copying with no CPU involvement once it has been set up.
+  </p>
+
+  <h2>The DMA controller as a second bus master</h2>
+  <p>
+    DMA rests on one idea from computer architecture (lesson 37). The CPU reads and writes memory and peripherals over a bus carrying an address, a direction and data, and anything on the bus that starts transfers is a bus master. Normally the CPU is the only master, while a DMA controller is a second one, able to issue reads and writes on the same bus on its own while the CPU is busy elsewhere.
+    <span class="sidenote">On the STM32F1 the bus matrix (<a href="../reference/glossary.html#bus-matrix-crossbar">bus matrix</a>) connects the CPU and the DMA to flash and SRAM. When both want the same memory in the same cycle, the matrix picks one and the other waits a few cycles.</span>
+  </p>
+  <p>
+    A DMA transfer reads a value from a peripheral's data register, a memory-mapped address, and writes it to an address in SRAM, each read and write being an ordinary bus access. The DMA does not know what the bytes mean, only where to read, where to write and how many items to move, and those three values are the core of every DMA setup.
+  </p>
+
+  <h2>The four registers of a DMA channel</h2>
+  <p>
+    The STM32F1 has two DMA controllers, DMA1 and DMA2, each with several channels, a channel being one independent copy engine with four registers of its own. The CMSIS header describes them as the structure <code>DMA_Channel_TypeDef</code> with four members in this order, <code>CCR</code> (the control register), <code>CNDTR</code> (the number of data to transfer), <code>CPAR</code> (the peripheral address) and <code>CMAR</code> (the memory address), which the reference manual places at offsets 0x08, 0x0C, 0x10 and 0x14 (RM0008 Rev 21, sections 13.4.3 to 13.4.6). The layout can be checked in <code>third_party/cmsis-device-f1/Include/stm32f103xb.h</code>, and these names appear in every STM32F1 DMA example.
+  </p>
+  <ul>
+    <li><code>CPAR</code> holds the address the DMA reads from or writes to on the peripheral side, for a UART receive the address of the receive data register.</li>
+    <li><code>CMAR</code> holds the address in memory, for a receive buffer the first element of the array.</li>
+    <li><code>CNDTR</code> holds how many items are still to move, starting at the buffer length and counting down one per transfer.</li>
+    <li><code>CCR</code> holds the control bits, selecting the direction, the sizes, the increments and the interrupt enables, together with the enable bit <code>EN</code> that starts the channel.</li>
+  </ul>
+  <p>
+    The reference manual defines the bits of <code>CCR</code>, and those this lesson uses are <code>DMA_CCR_EN</code> (channel enable), <code>DMA_CCR_DIR</code> (the direction), <code>DMA_CCR_CIRC</code> (circular mode), <code>DMA_CCR_PINC</code> and <code>DMA_CCR_MINC</code> (peripheral and memory increment), <code>DMA_CCR_PSIZE</code> and <code>DMA_CCR_MSIZE</code> (the data width on each side), and <code>DMA_CCR_HTIE</code>, <code>DMA_CCR_TCIE</code> and <code>DMA_CCR_TEIE</code> (the half-transfer, transfer-complete and transfer-error interrupt enables) <a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21, section 13.4.3, DMA channel configuration register</a>.
+  </p>
+
+  <h2>DMA requests, channels and interrupt flags</h2>
+  <p>
+    A peripheral does not talk to a DMA channel directly but raises a <em>DMA request</em> when, for example, the UART has a byte ready, a signal asking for a transfer now, which the controller serves on the channel wired to that peripheral. Each peripheral request is fixed to a channel, so the programmer chooses the channel that matches the peripheral from the mapping table in RM0008 Rev 21, section 13.3.7 (Tables 78 and 79), which is not repeated here and should be read for the part in use rather than trusted from memory.
+  </p>
+  <p>
+    Each channel also has its own interrupt line in the vector table, the CMSIS header defining <code>DMA1_Channel1_IRQn</code> through <code>DMA1_Channel7_IRQn</code> (<code>stm32f103xb.h</code>), with each channel's flags in the <code>DMA_ISR</code> register, so that <code>DMA_ISR_HTIF5</code>, for example, says that channel 5 has reached the halfway point (RM0008 Rev 21, sections 13.4.1 and 13.4.2). A flag is cleared by writing a one to the matching bit of <code>DMA_IFCR</code>, such as <code>DMA_IFCR_CHTIF5</code>, and since the interrupt does not clear itself, a handler that forgets the clear runs again and again.
+  </p>
+
+  <h2>Transfer sizes and address increments</h2>
+  <p>
+    Each side of a transfer has a size, telling the DMA whether each item is 8, 16 or 32 bits wide, and an increment setting, telling it whether the address moves after each item. A UART data register is one fixed address, so the peripheral side does not increment, while the buffer is an array, so the memory side does, which is the difference between <code>PINC</code> and <code>MINC</code> and the source of one of the commonest DMA bugs.
+  </p>
+  <p>
+    The sizes must match what the peripheral produces, a UART delivering one 8-bit byte per request, so its peripheral size is 8 bits, and an ADC with 12-bit results 16-bit words, so its peripheral size is 16 bits. With mismatched sizes the DMA reads the wrong number of bytes per item, and the buffer contents come out shifted or garbled.
+  </p>
+
+  <h2>Normal mode and circular mode</h2>
+  <p>
+    In normal mode a transfer stops when <code>CNDTR</code> reaches zero, the channel stopping with the buffer full (RM0008 Rev 21, section 13.3.3), which suits a single block of known length, such as one frame sent over the UART.
+  </p>
+  <p>
+    In circular mode, with <code>DMA_CCR_CIRC</code> set, the controller reloads the count and the address at the end of the buffer (RM0008 Rev 21, section 13.3.3), so the transfer restarts from the beginning and the DMA writes into the buffer forever, and the receive buffer never runs out. The CPU reads behind the write position, as the producer and consumer of lesson 72 shared a ring buffer, the difference being that the producer is now the DMA rather than an interrupt handler.
+  </p>
+
+  <div class="analogy">
+    <p>Circular mode resembles a conveyor loop that never stops, the DMA filling the belt from the start again and again, with the half-transfer and transfer-complete interrupts as two bells, the first announcing that the first half is full and ready to read, the second the same for the second half while the DMA is already rewriting the first, so one half is read while the other fills. A real conveyor stops when its far end is blocked, however, whereas the DMA never waits for the reader and simply overwrites a half that has not been read in time.</p>
+  </div>
+  <p>
+    The half-transfer interrupt (<code>DMA_CCR_HTIE</code>) fires when the DMA has written the first half of the buffer, and the transfer-complete interrupt (<code>DMA_CCR_TCIE</code>) when it has written the second half, the point where it wraps back to the start, the half-transfer flag being set when half the bytes are transferred and the transfer-complete flag at the end of the transfer (RM0008 Rev 21, sections 13.3.3 and 13.3.6). The handler processes the half that is ready while the DMA fills the other, as Figure 1 shows.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 560 150" role="img" aria-label="A circular buffer split into two halves. The DMA writes in one half while the CPU reads the other." style="max-width:728px">
+      <defs><marker id="ah52" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor" stroke="none"/></marker></defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <rect x="50" y="50" width="460" height="40" rx="0"/>
+        <path d="M280 50 V90"/>
+        <path d="M480 90 C480 130 70 130 70 90" marker-end="url(#ah52)"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace">
+        <text x="165" y="75" text-anchor="middle" font-size="12">first half</text>
+        <text x="395" y="75" text-anchor="middle" font-size="12">second half</text>
+        <text x="165" y="40" text-anchor="middle" font-size="12">HT: first half full</text>
+        <text x="280" y="140" text-anchor="middle" font-size="12">TC: second half full, the DMA wraps to the start</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. Circular mode with half-transfer (HT) and transfer-complete (TC) interrupts. The CPU processes whichever half is ready.</figcaption>
+  </figure>
+
+  <p>
+    The same double-buffer arrangement serves output streams as well as input, with the CPU refilling one half while the DMA empties the other.
+  </p>
+
+  <div class="example">
+    <p>Audio playback works this way. A digital-to-analogue converter needs one sample every 1/48000 s, about 21 µs, without a gap. A circular DMA feeds it from a buffer, and at each half-transfer interrupt the CPU refills the half that has just been played. The CPU can be late by up to half a buffer and the sound still never stutters.</p>
+  </div>
+
+  <h2>Worked example: the timing budget of a UART receive</h2>
+  <p>
+    Before writing any code, check that the handler can keep up, the calculation that decides the buffer size and the one most easily skipped. We take a UART receiving at 115 200 baud into a 256-byte circular buffer, each byte sent as 10 bits, a start bit, eight data bits and a stop bit, so the time for one byte is
+  </p>
+  <p class="eq"><span>t<sub>byte</sub> = bits per byte ÷ baud rate</span><span class="eq-n">(1)</span></p>
+  <p>
+    where the baud rate is the number of bits per second on the line, giving 10 ÷ 115 200 = 86.8 µs. Before reading the code below, predict how long one half of the 256-byte buffer takes to fill.
+  </p>
+  <pre><code class="language-plaintext">one byte  = 10 bits ÷ 115200 bits/s  = 86.8 µs
+half buffer = 128 bytes × 86.8 µs        = 11.11 ms</code></pre>
+  <p>
+    The DMA fills the first half in 11.11 ms and the second in another 11.11 ms, so the half-transfer handler has that long, from the moment its interrupt fires, to finish reading the first half before the DMA returns to overwrite it. The handler must therefore be faster than the time to fill one half, with margin for the interrupt entry.
+  </p>
+  <p>
+    In the per-byte design of lesson 72 a byte arrives every 86.8 µs, each interrupt costing a few microseconds of entry and exit, paid 11 520 times a second, whereas with DMA the CPU is interrupted only twice per 256 bytes, 90 times a second. The arithmetic is simple, but it explains why DMA is the usual answer for a high-speed byte stream.
+  </p>
+
+  <p>
+    The widget below checks the budget with other numbers. Start from the worked example, then raise the baud rate, shrink the buffer or slow the handler until the DMA overwrites a half that has not been read, the table comparing the interrupt load with one interrupt per byte.
+  </p>
+  <div class="widget dmaring"></div>
+
+  <h2>Building the CCR control word bit by bit</h2>
+  <p>
+    The register value itself comes next, for a circular channel with memory increment, the half-transfer and transfer-complete interrupts enabled and the default direction and sizes. Each bit has a power-of-two value, so the control word is the sum of the bits set.
+  </p>
+  <pre><code class="language-plaintext">DMA_CCR_CIRC  bit 5  = 0x20
+DMA_CCR_MINC  bit 7  = 0x80
+DMA_CCR_HTIE  bit 2  = 0x04
+DMA_CCR_TCIE  bit 1  = 0x02
+sum                  = 0xA6
+then DMA_CCR_EN bit 0 = 0x01, written last: 0xA7</code></pre>
+  <p>
+    The bit positions come from the header, <code>DMA_CCR_TCIE_Pos</code> being 1, <code>DMA_CCR_HTIE_Pos</code> 2, <code>DMA_CCR_CIRC_Pos</code> 5 and <code>DMA_CCR_MINC_Pos</code> 7, and the direction bit stays clear, the normal setting for a peripheral-to-memory copy (DIR = 0 is a read from the peripheral, RM0008 Rev 21, section 13.4.3). The enable bit is set last, so that the channel never starts with a half-configured address or count (RM0008 Rev 21, section 13.3.3, channel configuration procedure, step 6), and the sizes are zero, meaning 8 bits on both sides (section 13.4.3), which is what the UART delivers.
+  </p>
+
+  <h2>A USART1 receive ring on DMA1 channel 5</h2>
+  <p>
+    The following sketch sets up a receive ring buffer for USART1 on DMA1 channel 5, where Table 78 of RM0008 (section 13.3.7) places USART1_RX, using only register names from the CMSIS header, each of which is worth checking against the header.
+  </p>
+  <pre><code class="language-c">static uint8_t rx_buf[256U];        /* the ring buffer, in SRAM */
+
+void uart_rx_dma_start(void) {
+    RCC-&gt;AHBENR |= RCC_AHBENR_DMA1EN;              /* 1: clock the DMA1 block */
+    DMA1_Channel5-&gt;CCR &amp;= ~DMA_CCR_EN;             /* 2: make sure the channel is off */
+    DMA1_Channel5-&gt;CPAR = (uint32_t)&amp;USART1-&gt;DR; /* 3: where the bytes come from */
+    DMA1_Channel5-&gt;CMAR = (uint32_t)rx_buf;         /* 4: where they go */
+    DMA1_Channel5-&gt;CNDTR = 256U;                   /* 5: how many items */
+    DMA1_Channel5-&gt;CCR = DMA_CCR_CIRC | DMA_CCR_MINC
+                         | DMA_CCR_HTIE | DMA_CCR_TCIE; /* 6: mode and interrupts */
+    USART1-&gt;CR3 |= USART_CR3_DMAR;                 /* 7: UART requests DMA */
+    DMA1_Channel5-&gt;CCR |= DMA_CCR_EN;              /* 8: start the channel */
+}</code></pre>
+  <p>
+    Line 1 turns on the DMA block's clock, without which its registers read as their reset values, so a missing clock looks like a DMA that never fires. Line 2 clears the enable bit before the other registers are written, since the reference manual requires the channel to be disabled while its address and count registers change (RM0008 Rev 21, sections 13.4.4 to 13.4.6), and line 3 sets the peripheral address to that of <code>USART1-&gt;DR</code>, the receive data register, the <code>&amp;</code> taking the register's fixed address rather than its value.
+  </p>
+  <p>
+    Line 4 gives the memory address, the first element of the buffer, and line 5 writes the count, 256, which the DMA counts down with each transfer. Line 6 writes the control word of the previous section, overwriting the whole register safely because the channel is off, and line 7 tells the UART to make a DMA request for each byte it receives (RM0008 Rev 21, section 27.3.13), without which the UART never asks and the DMA waits forever. Line 8 sets the enable bit, and the transfers begin.
+  </p>
+  <p>
+    The handler is short, because all the byte work happens in the interrupt-free copy, and it runs whenever either half is ready.
+  </p>
+  <pre><code class="language-c">void DMA1_Channel5_IRQHandler(void) {
+    if (DMA1-&gt;ISR &amp; DMA_ISR_HTIF5) {
+        DMA1-&gt;IFCR = DMA_IFCR_CHTIF5;               /* clear the flag first */
+        process_bytes(&amp;rx_buf[0U], 128U);       /* the first half is full */
+    }
+    if (DMA1-&gt;ISR &amp; DMA_ISR_TCIF5) {
+        DMA1-&gt;IFCR = DMA_IFCR_CTCIF5;               /* clear the flag first */
+        process_bytes(&amp;rx_buf[128U], 128U);     /* the second half is full */
+    }
+}</code></pre>
+  <p>
+    The handler reads the status register, <code>DMA1-&gt;ISR</code>, to see which event happened, and clears the flag by writing to <code>DMA1-&gt;IFCR</code>, the interrupt flag clear register, before doing the work, so that a new event during the work is not lost. The two <code>if</code> blocks handle the two halves, the handler needing no knowledge of where the DMA is inside the buffer, because the two interrupts say which half is safe to read, and <code>process_bytes()</code>, the consumer, must finish before the DMA writes that half again.
+  </p>
+
+  <div class="win">You can lay out a DMA receive transfer on paper, with the direction, the count, circular mode, the half and full interrupts and a buffer size that keeps the handler in time.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <p>
+    Beginners make the same few DMA mistakes, each with a symptom visible without a debugger once you know what to look for.
+  </p>
+  <h3>Memory increment left off</h3>
+  <p>
+    The buffer holds one repeated value, the last byte received, because <code>DMA_CCR_MINC</code> is missing from the control word, so the DMA writes every byte to the same address, <code>CMAR</code>. Set <code>MINC</code>, which advances the memory pointer by one item after each transfer, and check by reading the buffer after a known string such as <code>ABCDEFGH</code>, confirming that all eight letters are there.
+  </p>
+  <h3>Sizes that do not match the peripheral</h3>
+  <p>
+    The values look like two interleaved sensors, or about half of what is expected, in a pattern repeating every few samples, because the memory size was set to 8 bits while the peripheral delivers 16-bit ADC results, so each item is read at the wrong width. Set <code>PSIZE</code> and <code>MSIZE</code> to the width the peripheral produces and the width of the array element, equal when copying into an array of the same type.
+  </p>
+  <h3>A handler that never clears its flag</h3>
+  <p>
+    The handler runs continuously and the main loop barely gets time, a debugger showing the same interrupt line pending again and again, because without a write to <code>DMA1-&gt;IFCR</code> the flag stays set and the interrupt fires again as soon as the handler returns. Clear the flag at the start of the handler, before the work.
+  </p>
+  <h3>A handler too slow for the buffer</h3>
+  <p>
+    The data is correct for the first part of each buffer and then drops or repeats bytes, with errors appearing only under load, because a handler that takes longer than one half's fill time lets the circular DMA overwrite bytes it has not read. Shorten the handler, copy each half into a larger software queue or enlarge the buffer, and recompute the deadline with the arithmetic of the worked example.
+  </p>
+  <h3>The DMA clock left off</h3>
+  <p>
+    The buffer keeps its initial value and no interrupt fires while the UART itself works fine, because the DMA's registers are not clocked. Set <code>RCC_AHBENR_DMA1EN</code> (RM0008 Rev 21, section 7.3.6, bit 0) before writing the DMA registers, the rule for every peripheral whose clock-enable pattern lesson 71 showed in the HAL.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Cache coherence on Cortex-M7 parts</h2></summary>
+  <p>
+    A DMA writes to RAM directly, without going through the CPU, so if the CPU has a data cache, the cache can hold an old copy of part of that RAM and the CPU reads the stale value, the data having changed behind the cache's back. This is a coherence problem, and any device that writes memory directly can cause it, not only DMA.
+  </p>
+  <p>
+    The fix is to invalidate the buffer's cache lines before the CPU reads it, or to place the buffer in a memory region the cache does not cover. The Cortex-M3 of the STM32F1 has no data cache, so the issue cannot arise on the course's Blue Pill, but Cortex-M7 parts have one, which makes the habit worth learning now. The course's Cortex-M3 reference is in lesson 74.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>DMA in production firmware</h2></summary>
+  <p>
+    Production firmware uses DMA for most bulk data movement, a serial link to a host, a sensor streaming audio or telemetry, an ADC scanning several channels in a battery monitor and a display receiving a frame buffer, usually with a circular buffer for an endless stream and a normal-mode transfer for a block of known size. Reviewers check the buffer size against the worst-case handler time, the sizes and increments against the peripheral's data width and the ownership of each buffer, which must not be shared with another DMA channel or the CPU without a rule about who owns it at each moment.
+  </p>
+  <p>
+    On the Cortex-M7 parts used in many larger products reviewers also ask about the cache, because a buffer that a DMA writes and the CPU reads needs either an invalidate before the read or an address range marked non-cacheable in the memory protection setup.
+  </p>
+  <p>
+    Vendor HALs hide most of the register work behind calls such as <code>HAL_UART_Receive_DMA()</code>, which is why the course's Lab 4 uses the HAL, but the registers are worth learning first, because a HAL call that fails silently has the same causes as the mistakes above and can only be debugged by knowing which register it wrote.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>DMA is a second bus master, copying data between a peripheral and memory without the CPU through the same bus accesses the CPU would make.</li>
+    <li>Each channel has four registers, <code>CPAR</code> (peripheral address), <code>CMAR</code> (memory address), <code>CNDTR</code> (count, counting down) and <code>CCR</code> (control bits).</li>
+    <li>Circular mode reloads the count and the address at the end of the buffer, so a receive buffer never runs out.</li>
+    <li>The half-transfer and transfer-complete interrupts tell the CPU which half of the buffer is safe to read.</li>
+    <li>The buffer is sized from the baud rate, a 256-byte buffer at 115 200 baud and 10 bits per byte filling each half in 11.11 ms, which the handler must beat.</li>
+    <li><code>EN</code> is written last, interrupt flags are cleared in the handler and <code>MINC</code> is set whenever the memory address must advance.</li>
+    <li>Cache coherence matters on Cortex-M parts with a data cache, and the Cortex-M3 of the Blue Pill has none.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "Your board receives GPS sentences at 115200 baud into a 256-byte circular DMA buffer. Each byte takes 10 bit times on the line (start, 8 data, stop). How many milliseconds pass before the DMA has written the first 128 bytes? Give 2 decimal places.",
+        "answer": 11.11, "tolerance": 0.01, "unit": "ms",
+        "wrong": [
+          { "answer": 1.11, "feedback": "That counts 1 bit per byte. A byte on the line is 10 bit times, so multiply the 128 bytes by 10 before you divide by the baud rate." },
+          { "answer": 8.89, "feedback": "That counts only the 8 data bits. The start and stop bits also take line time, which is why one byte is 10 bit times." }
+        ],
+        "hint": "Work in bits first: 128 bytes × 10 bits per byte, then divide by 115200 bits per second.",
+        "why": "128 × 10 = 1280 bit times, and 1280 ÷ 115200 = 0.01111 s, or 11.11 ms. The handler's real deadline is the same length again: the DMA needs another 11.11 ms to fill the second half, and then it wraps to the first half. That is the window the handler has to read a half and get out of the way." },
+      { "type": "mc",
+        "prompt": "Your UART receive buffer ends up holding only the last byte received, repeated in all 256 slots. CNDTR counts down normally and the channel keeps running. Which CCR bit is most likely missing?",
+        "options": [
+          "Memory increment, DMA_CCR_MINC",
+          "Circular mode, DMA_CCR_CIRC",
+          "Half transfer, DMA_CCR_HTIE",
+          "Channel enable, DMA_CCR_EN"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. Without MINC the memory address never moves, so every byte is written to the same slot. With the bit set, each byte gets its own address.",
+          "Circular mode decides what happens at the end of the buffer. It does not change where bytes go inside the buffer, so this symptom would stay.",
+          "HTIE only decides when the CPU is interrupted. It has no effect on where the DMA writes, so the buffer would still fill with one byte.",
+          "EN starts the channel. The symptom says the channel keeps running, so the enable bit is not the missing piece."
+        ],
+        "hint": "Ask what moves the write address from one slot to the next, and which bit controls that.",
+        "why": "The address only steps through the buffer when the memory increment bit is set. A quick test confirms the fix: send ABCDEFGH and check that all eight letters are in the buffer. This is the most common DMA bug, and its symptom is always the same repeated byte." },
+      { "type": "number",
+        "prompt": "The handler for this buffer calls a logging function that takes 14 ms per half. The UART runs at 115200 baud with 10 bit times per byte. What is the smallest total buffer size, in bytes, so that one half takes longer than 14 ms to fill? Both halves are the same size.",
+        "answer": 324, "tolerance": 0, "unit": "bytes",
+        "wrong": [
+          { "answer": 322, "feedback": "That gives 161 bytes per half, which fills in 13.98 ms. That is less than 14 ms, so the logger would still fall behind. Find the half size first, then double it." },
+          { "answer": 256, "feedback": "256 bytes is the size from the lesson's example, where a half fills in 11.11 ms. The logger is slower than that, so the handler loses bytes." }
+        ],
+        "hint": "Find how many bytes arrive in 14 ms, then double the answer, because the buffer has two halves.",
+        "why": "In 14 ms the line delivers about 161.3 bytes at 86.8 µs each, so a half must be at least 162 bytes, and the buffer 324 bytes. Real designs round up and leave margin, because the handler also needs time to enter and leave. The buffer size is a timing decision, not a guess." },
+      { "type": "number",
+        "prompt": "A debugger shows CNDTR at 200 on a receive channel that was started with CNDTR = 256 and has not wrapped yet. How many bytes has the DMA written since it started?",
+        "answer": 56, "tolerance": 0, "unit": "bytes",
+        "wrong": [
+          { "answer": 200, "feedback": "200 is the count still to go, not the count done. CNDTR counts down from 256, so 200 left means 56 written." }
+        ],
+        "hint": "CNDTR counts down. Subtract what is left from the starting value.",
+        "why": "256 − 200 = 56. Reading the register the wrong way round is a common debugging slip. CNDTR holds what is left to move, so the written count is the part that is missing from the start value." },
+      { "type": "mc",
+        "prompt": "Your teammate adds a cache invalidate before the CPU reads the DMA buffer on the Blue Pill (STM32F103, a Cortex-M3). Is that call needed?",
+        "options": [
+          "Needed, because the DMA writes RAM and the CPU may read stale data",
+          "Not needed, because the Cortex-M3 on the F1 has no data cache",
+          "Needed only when circular mode is switched on in CCR",
+          "Needed only when the memory increment bit is set"
+        ],
+        "answer": 1,
+        "feedback": [
+          "That is the cache problem in general, but this core has no data cache to hold a stale copy. The CPU reads RAM directly, so the DMA's writes are already visible.",
+          "Right. The problem needs a stale copy in a data cache. The F1 core has none, so the invalidate is not needed here. On a Cortex-M7 it would be.",
+          "Circular mode controls what happens at the end of the buffer. Whether the CPU needs an invalidate depends on the core, not on the DMA mode.",
+          "MINC moves the memory address. It does not decide whether the CPU's reads go through a cache."
+        ],
+        "hint": "What does an invalidate remove? Then ask whether this core keeps a data cache.",
+        "why": "The problem is a cache holding old data while the DMA changes RAM behind its back. The Cortex-M3 on the STM32F1 has no data cache, so no stale copy can exist. The Cortex-M7 parts in larger products do have one, and there the invalidate, or a non-cacheable buffer, is the fix. The core decides the answer." },
+      { "type": "mc",
+        "prompt": "Your handler should process bytes 0 to 127 while the DMA fills bytes 128 to 255. Which CCR enable bit gives you the interrupt that says bytes 0 to 127 are full?",
+        "options": [
+          "DMA_CCR_HTIE",
+          "DMA_CCR_TCIE",
+          "DMA_CCR_TEIE",
+          "DMA_CCR_DIR"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. HTIE fires at the half-way point, when the first half is full, so the handler can read it while the DMA works on the second half.",
+          "TCIE fires when the second half is full and the DMA wraps. It tells you bytes 128 to 255 are ready, which is the other half.",
+          "TEIE reports a transfer error. It says nothing about how far the buffer has filled.",
+          "DIR sets the direction of the copy. It enables no interrupt, so the handler would never run."
+        ],
+        "hint": "Which event happens at the half-way point of the buffer?",
+        "why": "The two interrupts split the buffer into halves that take turns being safe to read. The half-transfer interrupt covers the first half and the transfer-complete interrupt covers the second. Enable both, as the lesson's code does, so the handler never has to guess which half is ready." },
+      { "type": "mc",
+        "prompt": "A circular receive channel has just written its 256th byte and wrapped to the start. What value should CNDTR show now?",
+        "options": [
+          "0, because the channel has stopped",
+          "256, because the count reloads for the next lap",
+          "1, because one slot is always kept free",
+          "255, because the last slot was just used"
+        ],
+        "answer": 1,
+        "feedback": [
+          "That is normal mode. In circular mode the channel does not stop at the end: the count is reloaded and the DMA keeps writing.",
+          "Right. Circular mode reloads CNDTR and the address at the end of the buffer, so the next lap starts at once.",
+          "The DMA has no reader index to protect. The hardware reloads the full count, and it is the reader that has to stay behind the writer.",
+          "The count is not one short. The reload happens at the end, so the value is the full 256 again."
+        ],
+        "hint": "In normal mode the count runs down to zero and stops. What does circular mode do at zero instead?",
+        "why": "The reload is what makes the buffer a ring. The DMA does not wait for the reader, so after the reload it overwrites the start of the buffer if the handler has not finished. That is why the half-transfer and transfer-complete interrupts exist." },
+      { "type": "reflect",
+        "prompt": "A colleague wants to replace the DMA receive with one interrupt per byte, because a circular buffer with half and full interrupts is hard to size. Using the numbers from this lesson, argue for or against the change at 115200 baud.",
+        "hint": "Count the interrupts per second in each design, and compare the time each handler gets with the work it does.",
+        "answer": "Against, for this case. Per byte at 115200 baud is one interrupt every 86.8 µs, about 11,520 a second, and each one pays the entry and exit cost. The handler then has under 87 µs for all its work. With DMA and a 256-byte buffer, the CPU is interrupted about 90 times a second, and the handler has 11.11 ms for each half. Sizing is one calculation: bytes per half × 10 bits ÷ baud rate must be longer than the handler's worst-case time. Per-byte interrupts are fine at low rates or when the CPU has spare time, but for a steady stream the DMA design has far more margin." }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "Your board runs from its internal 8 MHz HSI oscillator, which it uses straight after reset (lesson 40). The UART is set to 115200 baud. How many CPU clock cycles fit in one bit time? Give 1 decimal place.",
+        "answer": 69.44, "tolerance": 0.001, "unit": "cycles",
+        "wrong": [
+          { "answer": 694.4, "feedback": "That is the number of cycles in a whole byte, which is 10 bit times. One bit time is 8,000,000 ÷ 115,200 = 69.44 cycles." }
+        ],
+        "hint": "Cycles per second divided by bits per second gives cycles per bit.",
+        "why": "A bit lasts 1 ÷ 115200 s, and each clock cycle lasts 1 ÷ 8 MHz, so a bit spans 69.44 cycles. The baud divider is calculated from the clock, so a wrong clock setting gives a wrong baud rate, and the receiver then samples the bits in the wrong place." },
+      { "type": "mc",
+        "prompt": "The DMA handler sets half_ready to 1 when the first half is full. The main loop spins on while (!half_ready) with an empty body. With optimisation switched on, the loop never ends. What is the right fix?",
+        "options": [
+          "Declare half_ready volatile",
+          "Declare half_ready const",
+          "Make half_ready a local in main",
+          "Call printf inside the loop"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. volatile tells the compiler that the handler can change the flag at any time, so every check reads memory instead of a copy kept in a register.",
+          "const forbids writes, so the handler could not set the flag at all. That makes the problem worse.",
+          "A local is private to main. The handler still writes its own copy, and the loop never sees the change.",
+          "Slowing the loop down does not fix it. The compiler may still keep the flag in a register, so the loop can still miss the change."
+        ],
+        "hint": "Which keyword tells the compiler that a variable can change outside the code it can see?",
+        "why": "The rule from lesson 46 applies: any flag written by an interrupt handler must be volatile. The DMA's own registers follow the same rule, because the hardware changes them behind the compiler's back." }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008, STM32F101/102/103 reference manual</a>: read section 13.3.3 for the channel configuration procedure and circular mode, section 13.3.6 for the interrupts, section 13.3.7 for the channel map (Tables 78 and 79), section 13.4.3 for the CCR bits, and section 27.3.13 for USART DMA reception. Then compare the bit names with <code>third_party/cmsis-device-f1/Include/stm32f103xb.h</code>.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Write the DMA setup for a 256-byte UART receive ring buffer on an STM32F1, step by step, and show where the half-transfer handler goes."
+    Related: <a href="0072-usart-and-exti-interrupts-with.html">Lesson 72: USART and EXTI interrupts with a ring buffer</a>, <a href="0037-bus-architecture.html">Lesson 37: Bus architecture</a>, and <a href="../reference/glossary.html">Glossary</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+<script src="../assets/budget.js"></script>
+</body>
+</html>

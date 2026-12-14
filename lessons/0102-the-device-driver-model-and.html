@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The device driver model, and the GPIO and I2C APIs · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<body data-lesson="0102">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>The device driver model and the GPIO and I2C APIs</h1>
+  <p class="subtitle">Generic driver APIs found through the devicetree</p>
+
+  <div class="goal">
+    By the end of this lesson you can <strong>read WHO_AM_I from the MYS-1 sensor at 0x48 with <code>i2c_write_read_dt</code>, and count button presses from a GPIO interrupt callback, with the sensor and the button both described in an overlay</strong>.
+  </div>
+
+  <h2>Portable device code across boards</h2>
+  <p>
+    Lesson <a href="0100-devicetree.html">100</a> showed where Zephyr keeps the hardware description, the chip's nodes, the board's nodes and your overlay merged into one file at build time, and introduced aliases, so that the C code can ask for <code>sw0</code> instead of a pin number. This lesson uses that tree for two kinds of device, a button, a GPIO input whose change should be heard at once, the interrupt idea of lesson <a href="0057-interrupts-in-practice.html">57</a>, and a sensor, an I2C device read by writing a register address and then reading the answer, as lesson <a href="0061-the-i2c-protocol.html">61</a> described on the wire.
+  </p>
+  <p>
+    The problem is portability, because if the same MYS-1 sensor sits on a Pico in one product and on another board in the next, C code containing <code>i2c_write(i2c0, ...)</code> and the button's GPIO number must be rewritten for each board. With the driver model the C code names a node and the overlay says which bus and address that node uses, so the code stays the same while only the description changes, which teams maintaining several boards rely on.
+  </p>
+
+  <h2>Drivers as tables of functions</h2>
+  <p>
+    A <a href="../reference/glossary.html#device-driver">device driver</a> is the code that knows how one kind of hardware works, written in Zephyr as a table of function pointers, an <a href="../reference/glossary.html#ops-table">ops table</a>, plus the driver's private data. The GPIO driver's table is <code>struct gpio_driver_api</code> (<code>include/zephyr/drivers/gpio.h:934</code>), whose entries are the operations any GPIO driver must provide, filled in by the chip-specific code.
+  </p>
+  <p>
+    A <em>device</em> is one instance of a driver, one GPIO port or one I2C bus, represented as a <code>struct device</code>, the devicetree saying which instances exist and the build creating them at start-up. <code>DEVICE_DT_GET(node)</code> (<code>include/zephyr/device.h:323</code>) gives a pointer to one and <code>device_is_ready()</code> (<code>include/zephyr/device.h:906</code>) tells whether its driver started successfully, while your code never touches the chip's registers but calls a generic function such as <code>gpio_pin_get_dt()</code>, which looks up the device's ops table and calls the right entry.
+  </p>
+
+  <div class="analogy">
+    <p>A Zephyr driver resembles a universal remote whose buttons are the same for every television, the API such as <code>gpio_pin_set_dt()</code>, while behind each button the remote is programmed for one brand, the driver's table of functions, so your code presses buttons without learning which brand it talks to. The comparison breaks at the build, though, because a remote is reprogrammed at run time, whereas the devicetree fixes which driver sits behind each device when the firmware is compiled.</p>
+  </div>
+  <p>
+    The indirection costs one function-pointer call per operation, and the program carries the code for every driver it links, in exchange for which the same application code compiles against any board whose devicetree names a GPIO or an I2C bus. Lesson <a href="0049-function-pointers-and-callbacks.html">49</a> introduced function pointers, and this is the same idea at the scale of a whole driver.
+  </p>
+
+  <h2>Logical GPIO levels, active low and pull-ups</h2>
+  <p>
+    A <a href="../reference/glossary.html#gpio-general-purpose-input-output">GPIO</a> pin is one wire that software can read or drive as a level, the button in this lesson being wired from GP14 to ground, so that with nothing pressing it an internal pull-up resistor holds the pin at 1 (high), while a press connects it to ground and it reads 0 (low).
+  </p>
+  <p>
+    The overlay says <code>GPIO_ACTIVE_LOW</code>, meaning the button is <em>active</em> when the physical level is low, and since Zephyr's GPIO API works with the <em>logical</em> level, <code>gpio_pin_get_dt()</code> returns 1 when the button is pressed whichever way the wire is pulled, which is why the solution never tests for 0. The flag belongs to the hardware description, so a later board wiring the button to 3V3 changes only the overlay, the logical-level idea being the one lesson <a href="0016-logic-levels-pull-ups-open.html">16</a> introduced for pull-ups.
+  </p>
+
+  <h2>GPIO interrupts and callbacks</h2>
+  <p>
+    Polling a pin means reading it on a timer, as the polled button of lesson <a href="0101-threads-and-kernel-services.html">101</a> does, which can miss a short press, whereas an <a href="../reference/glossary.html#interrupt">interrupt</a> reverses the arrangement, the GPIO hardware noticing the change and the CPU running an <a href="../reference/glossary.html#interrupt-service-routine-isr">interrupt service routine (ISR)</a>. The GPIO driver's ISR then calls the functions you registered, which Zephyr calls callbacks, firing them from its handler, for example in <code>gpio_rpi_isr</code> in <code>drivers/gpio/gpio_rpi_pico.c:387</code>, which calls <code>gpio_fire_callbacks</code>.
+  </p>
+  <p>
+    A flag chooses the trigger, <code>GPIO_INT_EDGE_TO_ACTIVE</code> being defined as an interrupt "on pin state change to logical level 1" (<code>include/zephyr/drivers/gpio.h:210</code>), and since the button is active low, logical 1 means pressed, so the callback fires once per press and not per release. An <em>edge</em> is a change from one level to the other, and this flag asks for one kind of edge only.
+  </p>
+
+  <h2>I2C addresses and the register pointer</h2>
+  <p>
+    <a href="../reference/glossary.html#i2c">I2C</a> connects many devices on two wires, SDA carrying data and SCL the clock, the master starting each transaction by sending a 7-bit address that each device on the bus compares with its own. Lesson 61 covers the frame format, and what matters here is that the address has seven bits, the eighth saying whether the master writes or reads, the MYS-1 datasheet giving its address as <code>0x48</code>, the 7-bit form (section 2, the table of the I2C interface in <code>projects/0064-mystery-sensor/MYSTERY-SENSOR-DATASHEET.html</code>).
+  </p>
+  <p>
+    The sensor has a <a href="../reference/glossary.html#register-pointer">register pointer</a>, set by the first byte the master writes after the address, a read returning the register the pointer names, and the datasheet's section 3.2 gives the sequence for reading one register as start, address with write, the register number, a <a href="../reference/glossary.html#repeated-start">repeated start</a>, address with read, one data byte and a stop. The repeated start is the second start condition in the same transaction, through which the master keeps the bus, so no other master can take it between the register write and the read.
+  </p>
+
+  <h2>Worked example: the WHO_AM_I read byte by byte</h2>
+  <p>
+    The sensor's WHO_AM_I register is at address <code>0x0F</code>, its reset value being <code>0xA7</code> according to the datasheet's table in section 3.1, and the read can be followed step by step as the bus carries it. Before reading on, predict the two address bytes that appear on the bus.
+  </p>
+  <ol class="steps">
+    <li><strong>The address byte for the write.</strong> The 7-bit address 0x48, 0100 1000 in binary, shifts left by one bit to 1001 0000, with the low bit 0 for a write, giving <code>0x90</code>, which the bus carries before waiting for an acknowledge.</li>
+    <li><strong>The register byte.</strong> The master sends <code>0x0F</code>, which the MYS-1 acknowledges and stores as the register pointer.</li>
+    <li><strong>The repeated start and the read address.</strong> The master sends a repeated start, then the address with the low bit set to 1 for a read, 0x90 with the low bit set giving <code>0x91</code>.</li>
+    <li><strong>The data byte.</strong> The sensor sends the byte at the pointer, <code>0xA7</code>, and the master acknowledges nothing more, the standard way to end a read, before sending a stop.</li>
+  </ol>
+  <p>
+    The driver never shows these bytes, because <code>i2c_write_read_dt()</code> builds the two messages, the write message without a stop flag and the read message with <code>I2C_MSG_RESTART</code>, <code>I2C_MSG_READ</code> and <code>I2C_MSG_STOP</code> set (<code>include/zephyr/drivers/i2c.h:1141</code> for the flags in the two-message form and <code>i2c.h:1662</code> for the helper), so the library call includes the repeated start and your code adds nothing for it.
+  </p>
+
+  <h2>The sensor code line by line</h2>
+  <p>
+    The solution is in <code>projects/0102-device-driver-i2c/solution/src/main.c</code>, starting with the sensor part.
+  </p>
+  <pre><code class="language-c">static const struct i2c_dt_spec sensor = I2C_DT_SPEC_GET(DT_NODELABEL(mystery));</code></pre>
+  <p>
+    <code>DT_NODELABEL(mystery)</code> names the overlay node labelled <code>mystery</code>, and <code>I2C_DT_SPEC_GET</code> reads that node's parent bus and its <code>reg</code> property into a struct (<code>include/zephyr/drivers/i2c.h:180</code>) with a <code>bus</code> pointer, the <code>struct device</code> of <code>i2c0</code>, and an <code>addr</code> field, 0x48, so the code never mentions the bus by name.
+  </p>
+  <pre><code class="language-c">#define MYS_REG_WHO_AM_I    0x0Fu
+#define MYS_WHO_AM_I_VALUE  0xA7u</code></pre>
+  <p>
+    Both values are named constants, the register address from the datasheet's section 3.1 and that register's reset value, so a reviewer can check each number against the datasheet and no magic numbers remain in the code path.
+  </p>
+  <pre><code class="language-c">static int read_who_am_i(uint8_t *id)
+{
+    uint8_t reg = MYS_REG_WHO_AM_I;
+    return i2c_write_read_dt(&amp;sensor, &amp;reg, 1, id, 1);
+}</code></pre>
+  <p>
+    The write part sends one byte from <code>reg</code> and the read part fills one byte at <code>id</code>, both lengths being passed explicitly, so the function never guesses how many bytes to move, and the return value is 0 on success and a negative error code otherwise, which is why the caller checks <code>rc</code> before looking at <code>id</code>.
+  </p>
+  <pre><code class="language-c">if (!i2c_is_ready_dt(&amp;sensor)) {
+    printk("I2C bus not ready\n");
+    return 0;
+}</code></pre>
+  <p>
+    <code>i2c_is_ready_dt()</code> asks whether the bus driver started (<code>include/zephyr/drivers/i2c.h:630</code>), a check that fails when the subsystem is not compiled in, the message saying so, and the mistakes section explains the Kconfig symbol that fixes it.
+  </p>
+
+  <h2>The button interrupt code</h2>
+  <p>
+    The button part counts presses in a callback.
+  </p>
+  <pre><code class="language-c">static volatile uint32_t presses;
+
+static void button_pressed(const struct device *port, struct gpio_callback *cb, uint32_t pins)
+{
+    presses++;
+}</code></pre>
+  <p>
+    The callback has the signature that <code>gpio_callback_handler_t</code> declares (<code>include/zephyr/drivers/gpio.h:757</code>), receiving the port, the callback record and the pin mask, all three ignored here, because it only counts. <code>presses</code> is <code>volatile</code>, telling the compiler that the value can change outside the code it sees, namely in the ISR, because without it the compiler may keep a copy in a register while the main thread reads it.
+  </p>
+  <pre><code class="language-c">gpio_pin_interrupt_configure_dt(&amp;button, GPIO_INT_EDGE_TO_ACTIVE);
+gpio_init_callback(&amp;button_cb, button_pressed, BIT(button.pin));
+gpio_add_callback_dt(&amp;button, &amp;button_cb);</code></pre>
+  <p>
+    The three calls set up the interrupt in order, <code>gpio_pin_interrupt_configure_dt</code> first enabling the interrupt on the pin with the edge flag (<code>gpio.h:1106</code>), <code>gpio_init_callback</code> then storing the handler and a mask of the pins it cares about (<code>gpio.h:1935</code>), <code>BIT(button.pin)</code>, so that only this pin's events call the handler, and <code>gpio_add_callback_dt</code> finally linking the callback record into the GPIO port's list (<code>gpio.h:1992</code>), before which nothing calls your function.
+  </p>
+  <pre><code class="language-c">while (1) {
+    k_sleep(K_SECONDS(2));
+    printk("button presses %u\n", presses);
+}</code></pre>
+  <p>
+    The main thread sleeps, wakes every two seconds and prints the count, reading <code>presses</code> without a lock, which is acceptable here because the read is a single 32-bit access and the ISR the only writer, so a value changing under the reader gives a stale count rather than a corrupt one. Lesson 101 used a mutex because its update was a read-modify-write across two threads, whereas this counter has only one writer.
+  </p>
+
+  <h2>Try it in Wokwi</h2>
+  <p>
+    The starter configures the button as an input and leaves the MYS-1 node, the interrupt setup, the counter and the sensor read as TODO(learner) notes.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0102-device-driver-i2c/starter</code> in VS Code and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> to build.</li>
+    <li>In <code>boards/rpi_pico.overlay</code>, add the <code>mystery</code> node under <code>&amp;i2c0</code> at <code>0x48</code> with the compatible <code>vnd,mystery-sensor</code>, as in the snippet above, the binding file <code>dts/bindings/sensor/vnd,mystery-sensor.yaml</code> being already in the folder.</li>
+    <li>In <code>prj.conf</code>, add <code>CONFIG_I2C=y</code>.</li>
+    <li>In <code>src/main.c</code>, add the sensor spec with <code>I2C_DT_SPEC_GET</code>, check <code>i2c_is_ready_dt()</code>, read WHO_AM_I with <code>i2c_write_read_dt()</code> and print <code>MYSTERY WHO_AM_I 0x%02x</code> when the value is 0xA7.</li>
+    <li>Still in <code>main.c</code>, call <code>gpio_pin_interrupt_configure_dt</code> with <code>GPIO_INT_EDGE_TO_ACTIVE</code>, then <code>gpio_init_callback</code> and <code>gpio_add_callback_dt</code>, and finish the callback with the increment.</li>
+    <li>Build, start the simulator and read the serial monitor, the changes having worked when <code>MYSTERY WHO_AM_I 0xa7</code> appears once near the start, followed by <code>button presses N</code> every two seconds, and press the button (the <kbd>b</kbd> key in the diagram) to check that N rises.</li>
+  </ol>
+  <div class="warning">In the Wokwi simulator, Zephyr's I2C driver for the RP2040 gets no answer from the MYS-1 chip: the transfer times out (error -116), even though the same chip and wiring answer the Pico SDK code of lesson 64. So in the simulator this lab prints <code>MYSTERY no answer, error -116</code> instead of the WHO_AM_I line; the button count still works. The code is right for a real Pico; test the I2C part on the board.</div>
+  <details>
+    <summary>Hint</summary>
+    <p>If the bus is "not ready", check <code>build/zephyr/.config</code> for <code>CONFIG_I2C=y</code>. If the read fails, check the address in <code>reg</code>. The count only rises after the interrupt is configured, so check that call first.</p>
+  </details>
+  <p>
+    The reference solution is in <code>projects/0102-device-driver-i2c/solution</code>, to be compared after you have tried. The chip in the diagram is the MYS-1 Wokwi chip from lesson 64, compiled to WebAssembly (<code>mystery.chip.wasm</code>) and listed in <code>wokwi.toml</code> with <code>[[chip]]</code>, and since our lint does not check custom chips, the wiring was checked by hand against the chip's pin list. We have not seen this run pass unattended in the simulator, so treat the expected lines above as the target.
+  </p>
+
+  <div class="win">You read a register from a sensor through the devicetree and the generic I2C API and counted button presses from a GPIO interrupt, without writing a register address into the button code.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>CONFIG_I2C left out</h3>
+  <p>
+    The console prints <code>I2C bus not ready</code>, because <code>i2c_is_ready_dt()</code> returns false when the I2C driver is not compiled, which happens without <code>CONFIG_I2C=y</code>, since the DesignWare driver that the Pico's <code>i2c0</code> uses is declared inside the <code>if I2C</code> block of <code>drivers/i2c/Kconfig</code>, at line 163, a block ending at line 320. Add the line to <code>prj.conf</code> and do a clean build, so that the generated <code>.config</code> updates.
+  </p>
+  <h3>A wrong or 8-bit address in reg</h3>
+  <p>
+    The read fails and the solution's code prints <code>MYSTERY no answer, error</code> followed by the negative return code, because the overlay says <code>reg = &lt;0x90&gt;</code>, the 8-bit write address copied from a bus trace, so the driver addresses a device that is not there. The datasheet's table gives the 7-bit address, the 8-bit form being only the bus byte with the R/W bit added, so check the overlay against section 2 of the datasheet and the wiring on the diagram, where the sensor should sit on GP4 and GP5 with its pull-ups.
+  </p>
+  <h3>The active-low flag missing from the button</h3>
+  <p>
+    The count rises when your finger leaves the button rather than when it presses, lagging the presses by one, because the overlay dropped <code>GPIO_ACTIVE_LOW</code>, so logical 1 now means a high pin, the released button, and <code>GPIO_INT_EDGE_TO_ACTIVE</code> fires on release. Put the active-low flag back in the overlay rather than compensating in the C code.
+  </p>
+  <h3>A callback without the interrupt</h3>
+  <p>
+    The printed line stays <code>button presses 0</code> forever while the sensor line prints normally, because <code>gpio_init_callback</code> and <code>gpio_add_callback_dt</code> were added but <code>gpio_pin_interrupt_configure_dt</code> was forgotten, so the pin never raises an interrupt and the handler is never called. Add the first of the three calls above.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Driver-based code in production firmware</h2></summary>
+  <p>
+    Production code uses the driver model so that a board change is an overlay change, a reviewer checking in a driver-using change that every device has its devicetree node and binding, that every call checks readiness before use and that every interrupt callback does only what the ISR context allows, the last point being explained in lesson 101.
+  </p>
+  <p>
+    Industry sensor drivers, such as those for a real MEMS accelerometer, follow the same pattern of a register map, a read helper doing the repeated start and an interrupt line telling the host when a sample is ready, whereas the MYS-1 uses a polled DRDY flag instead of an interrupt, which the datasheet describes in section 4.2, so the course keeps the interrupt example on the button.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A driver is an ops table plus private data, and a <code>struct device</code> is one instance, found through the devicetree with <code>DEVICE_DT_GET</code>.</li>
+    <li><code>GPIO_ACTIVE_LOW</code> in the overlay makes <code>gpio_pin_get_dt()</code> return 1 when the button is pressed.</li>
+    <li><code>GPIO_INT_EDGE_TO_ACTIVE</code> fires a callback on the change to logical 1, which for an active-low button is the press.</li>
+    <li>An interrupt is set up in three steps, configuring the edge, initialising the callback with a pin mask and adding it.</li>
+    <li>The MYS-1 address is 0x48 in 7-bit form, which appears on the bus as 0x90 for a write and 0x91 for a read.</li>
+    <li><code>i2c_write_read_dt()</code> sends the register pointer and the repeated start for you.</li>
+    <li>The I2C driver needs <code>CONFIG_I2C=y</code>, and the callback needs its interrupt configured.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "After you add the mystery node, the console prints <em>I2C bus not ready</em>. The overlay is correct, but prj.conf has no CONFIG_I2C line. What is the fix?",
+        "options": ["Add CONFIG_I2C=y and clean build", "Set reg to 0x90 in the overlay", "Add GPIO_ACTIVE_LOW to the overlay", "Call gpio_pin_interrupt_configure_dt"],
+        "answer": 0,
+        "feedback": [
+          "Right. The I2C driver is compiled only when CONFIG_I2C=y. After the change, a clean build updates the generated .config.",
+          "reg is the device address. Not ready means the bus driver did not start, so the address is not the cause.",
+          "That flag belongs to a button. It does not start an I2C bus.",
+          "That configures a GPIO interrupt. It has no effect on the I2C bus."
+        ],
+        "hint": "Which Kconfig symbol holds the I2C driver behind it?",
+        "why": "The overlay describes the sensor, but the driver that serves the node has to be built. The symptom is a readiness check that fails, not a read that fails, and that points at the bus driver rather than at the address." },
+      { "type": "mc",
+        "prompt": "The MYS-1 read returns a negative error, and nothing answers at the address. The overlay has <code>reg = &lt;0x90&gt;</code>. What is the problem?",
+        "options": ["reg holds the 8-bit write byte", "The sensor is dead; change nothing", "reg should be 0x0F, WHO_AM_I", "The bus speed is set too low"],
+        "answer": 0,
+        "feedback": [
+          "Right. The sensor answers to 0x48, which is seven bits. 0x90 is the write byte with the direction bit added, so no device matches it.",
+          "Nothing in the symptom says the sensor failed. Nothing answering at one address points at the address first.",
+          "0x0F is a register inside the sensor, read after the address. It is not an address on the bus.",
+          "Bus speed does not explain a missing answer at one address. Check the address first."
+        ],
+        "hint": "Is 0x90 a 7-bit address or an 8-bit bus byte?",
+        "why": "The datasheet gives the 7-bit form, and the 8-bit form is the bus byte with the direction bit added. Copying the bus byte from a trace is a common slip, and the check is to compare the overlay with the datasheet's address table." },
+      { "type": "number",
+        "prompt": "The button is pressed ten times with GPIO_ACTIVE_LOW set, and each press is also followed by a release. The main thread then prints the count. What is printed?",
+        "answer": 10, "tolerance": 0, "unit": "",
+        "wrong": [
+          { "answer": 20, "feedback": "20 would count the releases too. The flag fires on the change to logical 1, which for an active-low button is the press, once each time." }
+        ],
+        "hint": "Which change does the flag fire on?",
+        "why": "Each press makes one change to logical 1, so the callback runs once per press, and the count is ten. The release is a change back to logical 0, and this flag does not fire on it." },
+      { "type": "mc",
+        "prompt": "A student's overlay loses GPIO_ACTIVE_LOW, and the count now rises when the finger leaves the button. What did the flag do?",
+        "options": ["It set which level counts as 1", "It turned the pull-up on", "It set the callback priority", "It configured the UART"],
+        "answer": 0,
+        "feedback": [
+          "Right. Without it, logical 1 is the pin high, which is the released button. The edge trigger then fires on release.",
+          "The pull-up is set separately. ACTIVE_LOW only decides which physical level counts as logical 1.",
+          "The callback priority is not set by a GPIO flag. This flag only chooses the active level.",
+          "The UART is not part of the button. Nothing in this flag concerns serial output."
+        ],
+        "hint": "Which physical level is logical 1 once the flag is gone?",
+        "why": "The active-low flag is the one place the wiring is described, so the callback fires on the press with no inversion in C. Without it, the event flips to the release." },
+      { "type": "formula",
+        "prompt": "The MYS-1 uses a 7-bit address <em>a</em>. The bus byte for a write is an 8-bit value <em>W</em>. Write <em>W</em> in terms of <em>a</em>.",
+        "vars": ["a"],
+        "answer": "2*a",
+        "display": "W = 2 × a",
+        "examples": ["a*2", "a+a", "2×a"],
+        "range": [0, 127],
+        "wrong": [
+          { "answer": "a", "feedback": "That is the 7-bit address, without the shift. The bus carries the address one bit to the left, and bit 0 holds the direction." },
+          { "answer": "2*a+1", "feedback": "That is the read byte. Bit 0 is 1 for a read and 0 for a write, so the write byte has no plus one." }
+        ],
+        "hint": "Shift the 7-bit address left by one bit. What does shifting left do to a number?",
+        "why": "The 7-bit address moves into bits 7 to 1 of the bus byte, and bit 0 carries the direction. For 0x48 that gives 0x90 for the write, and the read byte 0x91 differs only in that low bit." },
+      { "type": "mc",
+        "prompt": "The main loop reads presses every two seconds with no lock. Why is that acceptable here?",
+        "options": ["One writer; the read is one access", "Locks are not allowed in main", "volatile makes the lock unnecessary", "The count is read only at startup"],
+        "answer": 0,
+        "feedback": [
+          "Right. Only the interrupt writes the count, so the main thread can read a slightly old value, never a torn one. A stale count is a delay, not corruption.",
+          "Main may take a lock. This counter does not need one, because only one context writes it.",
+          "volatile stops the compiler from caching the value. It does not make a read-modify-write safe, which lesson 46 warns about.",
+          "The loop reads the count every two seconds, not only at startup."
+        ],
+        "hint": "How many contexts write the count?",
+        "why": "The rule is about who writes. A variable with one writer and a single-access read can be out of date, but not garbled. A variable with two writers, or a read-modify-write across threads, needs a mutex, as lesson 101 showed." },
+      { "type": "mc",
+        "prompt": "The button is set up as an input and the callback is added, but the count stays at 0. Which call is missing?",
+        "options": ["gpio_pin_interrupt_configure_dt call", "CONFIG_I2C=y in prj.conf file", "A second callback for release", "GPIO_ACTIVE_HIGH in the overlay"],
+        "answer": 0,
+        "feedback": [
+          "Right. Until the interrupt is configured for the edge, the pin never raises it, so the handler is never called.",
+          "The I2C line is for the sensor. It does not affect the button's interrupt.",
+          "One callback is enough for presses. A second one would not make the first one run.",
+          "ACTIVE_HIGH is the setting for the on-board LED. It does not stop the callback from being called."
+        ],
+        "hint": "The lesson gives three calls in order. Which one comes first?",
+        "why": "Three calls set up an interrupt in order, and the edge configure is the first. Adding the callback without it is a silent failure: the code compiles, the sensor prints, and the count never moves." },
+      { "type": "reflect",
+        "prompt": "Explain how the driver model lets the same button and sensor code run on a board with different pins and buses, and what the code still has to know.",
+        "hint": "Which parts are named in the code, and which parts come from the overlay?",
+        "answer": "The code asks for nodes by name: DT_ALIAS for the button, and DT_NODELABEL for the sensor. Each board's overlay says which pin, which bus and which address the node uses, and the build turns that into the generated macros. So a new board changes the overlay and the bindings, not the C. The code still has to know what the device does: its register numbers, the meaning of the values it returns, and the active level of the button."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "The MYS-1 makes a new sample every 500 ms. Your loop reads the temperature only every two seconds. What do you get on each read?",
+        "options": ["The newest sample; older ones are gone", "All four samples, in order", "The oldest sample, held for you", "A reading that waits for the read"],
+        "answer": 0,
+        "feedback": [
+          "Right. Samples are not queued, so each new sample replaces the last one that was not read. You get the latest one, and the three before it are lost.",
+          "Samples are not queued. Only the newest one survives, so the three older ones are lost.",
+          "The older value is the one that is lost, not the newer one. The sensor keeps no held reading for you.",
+          "The sensor does not hold a reading until you ask. A new sample arrives on its own schedule."
+        ],
+        "hint": "The sensor measures on its own schedule. What happens to a sample nobody reads?",
+        "why": "The MYS-1 measures on its own schedule, so a slow reader sees only the latest sample. Lesson 64 says that if you need every sample, you must read at least as often as they arrive, or use the DRDY flag to know when a new one is ready." },
+      { "type": "mc",
+        "prompt": "An interrupt increments <code>presses</code>, and main waits with <code>while (presses == 0) { }</code>. The variable is not declared volatile. What can go wrong?",
+        "options": ["The loop may never see the update", "The loop always sees the update", "The build fails with an error", "The count is counted twice"],
+        "answer": 0,
+        "feedback": [
+          "Right. The compiler may read presses once and keep it in a register, so the loop never looks at memory again. volatile makes each read real.",
+          "Not guaranteed without volatile. The compiler may keep an old copy, so the loop can spin forever.",
+          "Nothing in this code is a build error. The problem is at run time, where the loop may not see the write.",
+          "An interrupt that runs once adds once. The risk is that the loop misses the update, not a double count."
+        ],
+        "hint": "What does the compiler assume about a variable that only main reads?",
+        "why": "Lesson 46 gives the rule: a value an interrupt changes must be volatile, or the compiler may cache it. The same loop with volatile re-reads the variable on every pass." }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://docs.zephyrproject.org/4.5.0/hardware/peripherals/gpio.html" target="_blank" rel="noopener">Zephyr documentation: GPIO</a> (the devicetree macros and the interrupt section), and <a href="https://docs.zephyrproject.org/4.5.0/hardware/peripherals/i2c.html" target="_blank" rel="noopener">Zephyr documentation: I2C</a> (the <code>i2c_write_read_dt</code> helper). Read both, then compare with the sensor's section 3.2 in the datasheet.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Walk me through the interrupt path from the button press to my callback, including what the GPIO driver does."
+    Related: <a href="0100-devicetree.html">Lesson 100: Devicetree</a>, <a href="0064-writing-a-driver-from-a.html">Lesson 64: Writing a driver from a datasheet</a>, <a href="../reference/zephyr.html">Zephyr cheat sheet</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

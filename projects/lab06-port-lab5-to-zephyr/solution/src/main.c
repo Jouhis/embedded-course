@@ -53,7 +53,7 @@ static void wait_for_start(void)
     k_sem_give(&app_ready);
 }
 
-/* Wrap-safe deadline check (lesson 73), as in app/app.c. */
+/* Wrap-safe deadline check (lesson 75), as in app/app.c. */
 static bool due(uint32_t now, uint32_t deadline)
 {
     return (int32_t)(now - deadline) >= 0;

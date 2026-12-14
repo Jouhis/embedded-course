@@ -1,5 +1,5 @@
 /* ssd1306.c: SSD1306 commands and data, sent through hal_i2c_write().
- * This is the Lab 3 driver (lesson 61) with the SDK calls replaced by hal.h. */
+ * This is the Lab 3 driver (lesson 62) with the SDK calls replaced by hal.h. */
 #include <stddef.h>
 #include <string.h>
 

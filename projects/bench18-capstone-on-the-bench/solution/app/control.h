@@ -1,5 +1,5 @@
-/* control.h: the heater controller of lesson 118, a bang-bang (on/off) controller with hysteresis.
- * Lesson 119 replaces it with the PID controller. Keeping the same call shape makes the swap small. */
+/* control.h: the heater controller of lesson 124, a bang-bang (on/off) controller with hysteresis.
+ * Lesson 125 replaces it with the PID controller. Keeping the same call shape makes the swap small. */
 #ifndef CONTROL_H
 #define CONTROL_H
 

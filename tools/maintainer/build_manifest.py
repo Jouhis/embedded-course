@@ -46,7 +46,7 @@ def main() -> int:
         if in_bench:
             # Bench labs: optional hands-on labs on real boards, listed in the Bench Track section and
             # kept out of the main outline. "Part 4" groups them by the part that unlocks them:
-            # "- 🔬⭐ **Bench lab 7: The flaky LED strip** (after lesson 65). Details."
+            # "- 🔬⭐ **Bench lab 7: The flaky LED strip** (after lesson 67). Details."
             m = re.match(r"^Part (\d+)$", line)
             if m:
                 bench_part = int(m.group(1))

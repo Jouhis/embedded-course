@@ -1,12 +1,12 @@
 /* Timers and interrupts. Load after course.js and plot.js.
  *
- * 1. PWM and timer configurator (lessons 59 and 71):
+ * 1. PWM and timer configurator (lessons 59 and 73):
  *      <div class="widget pwmcalc" data-chip="stm32"></div>      data-chip: stm32 | rp2040
  *    With data-chip, only that chip's presets show and the chip cannot be switched; without it, both.
  *    STM32 general-purpose timer: f = f_clk / ((PSC + 1)(ARR + 1)), duty = CCR / (ARR + 1), PWM mode 1.
  *    RP2040 PWM slice: f = clk_sys / (DIV × (TOP + 1)), DIV = 1.0 to 255 + 15/16, duty = CC / (TOP + 1).
  *    Shows the counter, the compare line and the output, and what forgetting the + 1 costs.
- * 2. Interrupt timeline (lesson 72), STM32F103 NVIC with 4 priority bits:
+ * 2. Interrupt timeline (lesson 74), STM32F103 NVIC with 4 priority bits:
  *      <div class="widget irqtimeline"></div>
  *    Sources with a stored priority (0 to 15), split by PRIGROUP into preemption and sub-priority.
  *    A pending interrupt preempts only if its preemption value is lower than the running handler's.
@@ -52,7 +52,7 @@
 
   // ---------------------------------------------------------------- PWM
   const PW_PRESETS = [
-    ["Lesson 71: 1 kHz, 25 % on the Blue Pill", { chip: "stm32", clk: 8, psc: 7, arr: 999, ccr: 250 }],
+    ["Lesson 73: 1 kHz, 25 % on the Blue Pill", { chip: "stm32", clk: 8, psc: 7, arr: 999, ccr: 250 }],
     ["The plus-one bug: ARR = 1000", { chip: "stm32", clk: 8, psc: 7, arr: 1000, ccr: 250 }],
     ["A 50 Hz servo frame, 1.5 ms pulse (STM32)", { chip: "stm32", clk: 8, psc: 7, arr: 19999, ccr: 1500 }],
     ["Capstone fan: 25 kHz, 50 %", { chip: "stm32", clk: 8, psc: 7, arr: 39, ccr: 20 }],
@@ -142,7 +142,7 @@
   // ---------------------------------------------------------------- IRQ timeline
   const GROUPS = { 3: [4, 0], 4: [3, 1], 5: [2, 2], 6: [1, 3], 7: [0, 4] };
   const IQ_PRESETS = {
-    lesson: { title: "Lesson 72: a slow button handler and a fast timer", group: 3, T: 40, mask: null, src: [
+    lesson: { title: "Lesson 74: a slow button handler and a fast timer", group: 3, T: 40, mask: null, src: [
       { name: "TIM2", irq: 28, prio: 0, first: 4, every: 10, dur: 0.3, sw: false }, { name: "EXTI0", irq: 6, prio: 2, first: 1, every: 0, dur: 30, sw: true }] },
     same: { title: "The same, with both at priority 2", group: 3, T: 40, mask: null, src: [
       { name: "TIM2", irq: 28, prio: 2, first: 4, every: 10, dur: 0.3, sw: false }, { name: "EXTI0", irq: 6, prio: 2, first: 1, every: 0, dur: 30, sw: true }] },
@@ -151,7 +151,7 @@
     mask: { title: "A long critical section in main()", group: 3, T: 20, mask: [2, 9], src: [
       { name: "TIM2", irq: 28, prio: 0, first: 4, every: 10, dur: 0.3, sw: false }, { name: "EXTI0", irq: 6, prio: 2, first: 3, every: 0, dur: 1, sw: false }] },
   };
-  const IQ_LABELS = [["lesson", "Lesson 72 example"], ["same", "Equal priorities"], ["sub", "Sub-priority only"], ["mask", "Interrupts disabled"]];
+  const IQ_LABELS = [["lesson", "Lesson 74 example"], ["same", "Equal priorities"], ["sub", "Sub-priority only"], ["mask", "Interrupts disabled"]];
   const IQ_COL = ["#d9480f", "#1c7ed6", "#7048e8", "#2f9e44"];
 
   function simIrq(sc) {

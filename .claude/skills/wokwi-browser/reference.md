@@ -2,7 +2,7 @@
 
 Read the section you need; SKILL.md says when.
 
-## Custom chips (0063, 0100, lab03–lab06, bench08)
+## Custom chips (0064, 0102, lab03–lab06, bench08)
 
 Add the chip files once per page load. Click the dropdown next to the file tabs (about
 (160, 29)), click "Upload file(s)..." (about (200, 95)), then `file_upload` `mystery.chip.c`
@@ -18,7 +18,7 @@ uploaded firmware. Its first reading can take a second (`T=none`).
 - `tail` holds only the last 300 characters. A lab that prints its pass line and then floods
   the monitor (bench03) can report `passed: false` while the line is there: check
   `__serial().includes('...')`.
-- Wokwi picks the firmware type from the file extension. A Rust ELF (0112,
+- Wokwi picks the firmware type from the file extension. A Rust ELF (0118,
   `target/thumbv6m-none-eabi/release/blink`) has none: copy it to
   `.wokwi-tmp/blink-solution.elf` in the repo root first, and delete that folder afterwards.
 - Never `await` Wokwi's `uploadFirmware` editor action: it only resolves once a file is
@@ -29,18 +29,18 @@ uploaded firmware. Its first reading can take a second (`T=none`).
 STM32 (Blue Pill) core:
 - No fault exceptions: unaligned loads with UNALIGN_TRP, `udf`, divide by zero with DIV_0_TRP
   and loads from unmapped addresses all just run on; a call to an even address resets the
-  chip. `svc` does reach SVC_Handler. Fault-handler labs (0084) are `SIM: skip`.
+  chip. `svc` does reach SVC_Handler. Fault-handler labs (0086) are `SIM: skip`.
 - RCC_APB2ENR reads back as 0 (0037).
-- No input capture or encoder mode (0071).
+- No input capture or encoder mode (0073).
 - FreeRTOS: see CHANGELOG 0.0.3 known issues (no interrupt masking, PendSV loops). The
-  FreeRTOS labs (0088–0094, lab05, 0118, 0119) can be laid out, but their runs say nothing.
+  FreeRTOS labs (0090–0096, lab05, 0124, 0125) can be laid out, but their runs say nothing.
   Don't run them.
 
 RP2040/RP2350:
 - Zephyr's RP2040 I2C driver gets no answer from a custom chip (timeout -116), while the Pico
-  SDK driver works with the same chip and wiring (0100 and lab06 are `SIM: skip`).
+  SDK driver works with the same chip and wiring (0102 and lab06 are `SIM: skip`).
 - The RP2350 doesn't reset on the watchdog (bench14 is `SIM: skip`).
-- USB CDC isn't simulated (0104).
+- USB CDC isn't simulated (0106).
 
 ## Pin positions and pin order
 
@@ -63,8 +63,8 @@ its own entry, `"<type>@<degrees>"`, measured with the rotation set.
 - The Pico has GP4 (SDA) above GP5 (SCL), but the SSD1306 and the mystery chip list SCL first
   in every rotation, so each I2C part left of a Pico costs one crossing. The Blue Pill has PB6
   (SCL) above PB7 (SDA), so its I2C wires run straight.
-- 3V3 sits above the Pico's ADC pins (0058, 0108); the 74HC595's DS lies left of its clocks
-  (0062).
+- 3V3 sits above the Pico's ADC pins (0058, 0112); the 74HC595's DS lies left of its clocks
+  (0063).
 - Pushbutton pins 1.l/1.r are one contact and 2.l/2.r the other: pick whichever side avoids a
   crossing.
 

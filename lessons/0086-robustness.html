@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robustness · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0086">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Robustness</h1>
+  <p class="subtitle">Watchdogs, fault handlers and assertions</p>
+
+  <div class="goal">
+    By the end of this lesson you can <strong>write a HardFault handler that prints the stacked PC and the fault registers, and decode that PC to a source line with <code>arm-none-eabi-addr2line</code></strong>.
+  </div>
+
+  <h2>A field failure without a debugger</h2>
+  <p>
+    This lesson builds on four earlier ones, <a href="0034-exceptions-and-interrupt-entry.html">lesson 34</a> having shown how the core enters an exception and pushes registers onto the stack, <a href="0039-the-mpu-and-how-faults.html">lesson 39</a> the faults and the System Control Block (SCB) that reports them, <a href="0042-startup-code-and-the-vector.html">lesson 42</a> the vector table deciding where the core goes on a fault, and <a href="0080-memory.html">lesson 80</a> how a stack that grows too deep becomes a hang or a corrupted variable.
+  </p>
+  <p>
+    A product in a customer's building resets a few times a month and a support engineer asks why, but no debugger is attached, the serial port is unplugged and the device sits in a cabinet. The firmware must therefore recover on its own, so that the device keeps working, record evidence, so that the next engineer knows what happened, and check its own assumptions, so that a broken invariant is found where it breaks rather than three functions later, each job having a tool in this lesson, a watchdog, a HardFault handler and an assertion.
+  </p>
+
+  <h2>Watchdog timers</h2>
+  <p>
+    A <strong>watchdog</strong> is a counter that resets the chip unless software clears it in time (glossary: <a href="../reference/glossary.html#watchdog">watchdog</a>), normal code clearing it on a schedule, which is called a <strong>kick</strong> or a refresh. If the program hangs in a loop, waits on a lock that never opens or sits in a fault handler that never returns, the kicks stop and the counter reaches zero and resets the system, which recovers the device where a hung one would not. A stack overflow is one common cause of such a hang, and lesson 80 shows how to see the stack depth before it becomes one.
+  </p>
+  <p>
+    The STM32F1 has two watchdogs, described in the reference manual RM0008 Rev 21 in chapter 19 (the independent watchdog, IWDG) and chapter 20 (the window watchdog, WWDG), which differ in their clock and their rules.
+  </p>
+  <table>
+    <thead><tr><th>Watchdog</th><th>Clock</th><th>Rule</th><th>Use it for</th></tr></thead>
+    <tbody>
+      <tr><td>Independent (IWDG)</td><td>Its own low-speed RC, so it keeps running if the main clock stops (section 19.1)</td><td>Once started, it cannot be stopped except by a reset (sections 5.3.4 and 19.3). You kick it inside a fixed time</td><td>The last line of defence against a hang</td></tr>
+      <tr><td>Window (WWDG)</td><td>Derived from the APB1 clock</td><td>You must kick it inside a window. Too early is a reset as well as too late (sections 20.1 and 20.3)</td><td>Catching code that runs too fast, such as a loop that skips its work</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The IWDG's counter is a 12-bit value, its reload register <code>IWDG_RLR</code> having a field <code>RL</code> with a mask of 0xFFF, defined in the device header <code>third_party/cmsis-device-f1/Include/stm32f103xb.h</code>, which the manual gives as RL[11:0] with a reset value of 0x0FFF (RM0008 Rev 21, section 19.4.3). The largest reload value is therefore 4 095, from which the counter counts down (section 19.3), the number the quiz asks about.
+  </p>
+  <div class="note">
+    In this course's simulator, NOTES.md records that the Blue Pill's IWDG is <em>not</em> simulated, and WWDG is. The Pico's watchdog (<code>hardware_watchdog</code> in the SDK) has not been checked in the simulator, so treat its behaviour here as unverified.
+  </div>
+
+  <h2>Task check-in before the watchdog kick</h2>
+  <p>
+    A watchdog kicked from one timer interrupt proves only that the interrupt runs, since the main loop could be stuck while the interrupt keeps the watchdog satisfied. A better design checks in, each task setting its own bit when it has made progress and a supervisor kicking the watchdog only when every expected bit is set, then clearing the bits for the next round, so that a hung task never sets its bit, the kick stops and the chip resets. This task check-in pattern (glossary: <a href="../reference/glossary.html#task-check-in">task check-in</a>) also reveals which task was stuck when the log of lesson 88 is read.
+  </p>
+  <div class="analogy">
+    <p>A watchdog resembles a train's dead man's switch, a pedal the driver must press every so often, the system assuming that a driver who stops pressing is unable to act and stopping the train, so kicking the watchdog from a timer interrupt that keeps running while the main loop is stuck amounts to taping the pedal down, satisfying the switch while protecting nothing. The comparison breaks on the response, though, because the train stops and waits for help, whereas a watchdog restarts the chip at once, and a fault that recurs at every boot turns into a reset loop.</p>
+  </div>
+  <p>
+    Check-in works best when each task has its own event queue and never blocks the others, the design of <a href="0079-layered-and-event-driven-architecture.html">lesson 79</a>, because a task blocking on a slow sensor can miss its check-in window, and the watchdog then resets the device for a reason that is not a bug in the task. The design question is how long each task may take between check-ins, a number that should be written down.
+  </p>
+
+  <div class="widget anim" data-title="Check in before kicking: one stuck task resets the chip">
+    <svg viewBox="0 0 660 250" role="img" aria-label="Three tasks set check-in bits; the supervisor kicks the watchdog only when all three are set; when comms hangs its bit stays clear, the kicks stop and the watchdog resets the chip">
+      <text class="sm" x="20" y="22">tasks</text>
+      <rect class="box" x="20" y="32" width="140" height="44" rx="4"/>
+      <text class="lbl" x="32" y="52">sensor</text>
+      <text class="sm" x="32" y="68">running</text>
+      <path class="wire arr" d="M160 54 H236" data-on="2"/>
+      <rect class="box" x="20" y="88" width="140" height="44" rx="4" data-bad="4-"/>
+      <text class="lbl" x="32" y="108">comms</text>
+      <text class="sm" x="32" y="124" data-text="1:running|4:stuck in a loop">running</text>
+      <path class="wire arr" d="M160 110 H236" data-on="2"/>
+      <rect class="box" x="20" y="144" width="140" height="44" rx="4"/>
+      <text class="lbl" x="32" y="164">ui</text>
+      <text class="sm" x="32" y="180">running</text>
+      <path class="wire arr" d="M160 166 H236" data-on="3"/>
+      <text class="sm" x="240" y="22">check-in bits</text>
+      <rect class="box" x="240" y="38" width="40" height="32" rx="3" data-good="2-"/>
+      <text class="lbl mid" x="260" y="59" data-text="1:0|2:1">0</text>
+      <text class="sm" x="288" y="59">bit 0</text>
+      <rect class="box" x="240" y="94" width="40" height="32" rx="3" data-good="2-3"/>
+      <text class="lbl mid" x="260" y="115" data-text="1:0|2:1|4:0">0</text>
+      <text class="sm" x="288" y="115">bit 1</text>
+      <rect class="box" x="240" y="150" width="40" height="32" rx="3" data-good="3-"/>
+      <text class="lbl mid" x="260" y="171" data-text="1:0|3:1">0</text>
+      <text class="sm" x="288" y="171">bit 2</text>
+      <rect class="box" x="350" y="70" width="140" height="76" rx="4" data-on="3" data-bad="5-6"/>
+      <text class="ttl" x="362" y="92">supervisor</text>
+      <text class="sm" x="362" y="112">all bits set?</text>
+      <text class="lbl" x="362" y="134" data-text="1:no: wait|2:110: no kick|3:111: kick, clear|4:101: no kick|5:101: no kick|6:never">no: wait</text>
+      <path class="wire good arr" d="M490 108 H536" data-s="3" data-cls="3:fast"/>
+      <text class="lbl good" x="494" y="94" data-s="3">kick</text>
+      <text class="sm" x="540" y="22">watchdog</text>
+      <rect class="box" x="540" y="160" width="100" height="30" rx="3"/>
+      <rect class="fill warn" style="fill-opacity:.55" x="540" y="160" width="100" height="30" rx="3" data-s="1,2,3,4,5"/>
+      <rect class="box" x="540" y="126" width="100" height="30" rx="3"/>
+      <rect class="fill warn" style="fill-opacity:.55" x="540" y="126" width="100" height="30" rx="3" data-s="1,2,3,4"/>
+      <rect class="box" x="540" y="92" width="100" height="30" rx="3"/>
+      <rect class="fill warn" style="fill-opacity:.55" x="540" y="92" width="100" height="30" rx="3" data-s="1,3,4"/>
+      <rect class="box" x="540" y="58" width="100" height="30" rx="3"/>
+      <rect class="fill warn" style="fill-opacity:.55" x="540" y="58" width="100" height="30" rx="3" data-s="1,3"/>
+      <text class="lbl bad mid" x="590" y="216" data-s="6">reset</text>
+      <text class="lbl acc" x="20" y="240" data-text="1:each task sets its bit when it makes progress|2:two of three: the supervisor waits, the watchdog keeps counting|3:all three: kick and clear for the next round|4:comms hangs; sensor and ui still check in|5:bit 1 never sets, so no kick|6:the watchdog expires and resets the chip">each task sets its bit when it makes progress</text>
+    </svg>
+    <ol>
+      <li>Three tasks each own one check-in bit. The watchdog counts down from its timeout; only the supervisor may kick it.</li>
+      <li>sensor and comms have done their work and set bits 0 and 1. ui has not yet, so the supervisor does not kick. The watchdog keeps counting down.</li>
+      <li>ui checks in. All three bits are set, so the supervisor kicks the watchdog and clears the bits for the next round.</li>
+      <li>In the next round comms gets stuck in a loop. sensor and ui are healthy and set their bits again.</li>
+      <li>Bit 1 never sets, so the supervisor never kicks. A watchdog kicked from a timer interrupt would still be fed here, because the interrupt keeps running while comms is stuck.</li>
+      <li>The watchdog expires and resets the chip: the hang is caught, and the reset reason tells you after boot that it was the watchdog.</li>
+    </ol>
+  </div>
+
+  <h2>The stacked exception frame and EXC_RETURN</h2>
+  <p>
+    On a fault the core behaves as on any other exception entry, pushing a fixed set of eight words onto the active stack before it runs the handler (lesson 34; PM0056 Rev 7, section 2.3.7). This <strong>stacked frame</strong> (glossary: <a href="../reference/glossary.html#stacked-frame">stacked frame</a>) holds R0, R1, R2, R3, R12, LR, PC and xPSR in that order from the lowest address, word 0 lying at the frame pointer, word 6 at the frame pointer plus 24 bytes and word 7 at 28 bytes.
+  </p>
+  <p>
+    The PC in the frame is the address of the instruction running when the fault happened, and for a precise fault, the case in this lesson, the instruction that caused the fault is the one whose address is stacked, which makes the PC the main clue to where the code was. The LR word holds whatever the link register held, which in general is not the caller, so it is a weaker clue.
+  </p>
+  <p>
+    The handler needs to know which stack received the frame, the core choosing the main stack pointer (MSP) or the process stack pointer (PSP) by the mode it was in and reporting the choice in the exception return value EXC_RETURN (glossary: <a href="../reference/glossary.html#exc-return">EXC_RETURN</a>), whose bit 2 is 0 when the frame is on the MSP and 1 when it is on the PSP (PM0056 Rev 7, section 2.3.7, Table 17). The firmware in this lesson has no operating system, so the frame goes to the MSP.
+  </p>
+
+  <h2>The fault status registers</h2>
+  <p>
+    The stacked frame says where the code was, and the fault status registers say why. They live in the System Control Block (SCB), a block of registers at address 0xE000ED00 (PM0056 Rev 7, section 4.4.15), which the CMSIS header defines as a structure with each register at a fixed offset from the base, and the offsets that matter here are listed below (PM0056 Rev 7, sections 4.4.10 to 4.4.13).
+  </p>
+  <table>
+    <thead><tr><th>Register</th><th>Address</th><th>What to look at</th></tr></thead>
+    <tbody>
+      <tr><td>CFSR</td><td>0xE000ED28</td><td>The cause: bits for MemManage, BusFault and UsageFault events</td></tr>
+      <tr><td>HFSR</td><td>0xE000ED2C</td><td>Bit 30, FORCED: a configurable fault was escalated to HardFault. Bit 1, VECTTBL: an error reading the vector table</td></tr>
+      <tr><td>MMFAR</td><td>0xE000ED34</td><td>The MemManage address. The Blue Pill has no MPU, so ignore it there</td></tr>
+      <tr><td>BFAR</td><td>0xE000ED38</td><td>The BusFault address, valid only when CFSR bit 15 (BFARVALID) is set</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The CFSR is one 32-bit word with three fields, the MemManage field starting at bit 0, the BusFault field at bit 8 and the UsageFault field at bit 16, each with its own named bits, which the header positions the same way for every field. BFARVALID is bit 7 of the BusFault field, so bit 15 of CFSR, UNALIGNED bit 8 of the UsageFault field, so bit 24 of CFSR, and MMARVALID, also defined in the header, bit 7 of the MemManage field, so bit 7 of CFSR, the manual giving the same layout (PM0056 Rev 7, section 4.4.10).
+  </p>
+  <p>
+    The bit positions come from the CMSIS header <code>third_party/CMSIS_5/CMSIS/Core/Include/core_cm3.h</code>, while the reference for the fault register descriptions is the Cortex-M3 programming manual PM0056 Rev 7, sections 4.4.9 to 4.4.13. The offsets and bit positions in this lesson were read from the header the course build uses, and they match the names in the code and the values in PM0056.
+  </p>
+  <p>
+    One more register matters for the lesson's fault, the configuration control register, CCR, at offset 0x14 in the SCB, whose bit 3, UNALIGN_TRP, makes an unaligned access fault instead of being fixed up by the core (PM0056 Rev 7, section 4.4.7). The header calls the mask <code>SCB_CCR_UNALIGN_TRP_Msk</code>, with the value 8, and the solution sets this bit on purpose to create a fault.
+  </p>
+
+  <h2>A naked HardFault handler stub</h2>
+  <p>
+    The handler has two parts, a small assembly stub that finds the stacked frame and a C function that reads and prints it, and the stub must come first, written so that the compiler adds nothing in front of it. A C function starts with a prologue, code the compiler adds to save registers and set up the stack, and a prologue running before the handler reads the stack pointer can change the very stack the handler is about to read, whereas a <strong>naked function</strong> (glossary: <a href="../reference/glossary.html#naked-function">naked function</a>) has no prologue, so its body controls every register.
+  </p>
+  <pre><code class="language-c">void HardFault_Handler(void) __attribute__((naked));
+void HardFault_Handler(void) {
+    __asm volatile(
+        "tst lr, #4          \n"   /* bit 2 of EXC_RETURN: which stack? */
+        "ite eq              \n"
+        "mrseq r0, msp       \n"   /* 0: frame is on MSP */
+        "mrsne r0, psp       \n"   /* 1: frame is on PSP */
+        "b hard_fault_report \n"   /* R0 = pointer to the eight stacked words */
+    );
+}</code></pre>
+  <p>
+    The stub's four instructions do the whole job. <code>tst</code> sets the zero flag if bit 2 of LR is clear, <code>ite</code> is the if-then-else instruction for the next two, and <code>mrseq</code> and <code>mrsne</code> copy MSP or PSP into R0 according to that flag, R0 being the first argument of a C function under the Arm procedure call standard, so <code>b</code> jumps into <code>hard_fault_report</code> with the frame pointer in R0. The jump is a branch rather than a call, so no return address is pushed and the handler never returns to the fault.
+  </p>
+  <div class="warning">
+    The startup file gives <code>HardFault_Handler</code> a weak default that loops forever. The default is an alias of <code>Default_Handler</code>, which runs <code>b Infinite_Loop</code>. Your own definition with the same name overrides the default, so you do not edit the startup file. If you forget to define it, a fault makes the chip hang silently, and the serial monitor shows nothing after the last line the program printed.
+  </div>
+
+  <h2>Assertions that log and reset</h2>
+  <p>
+    An <strong>assertion</strong> checks an invariant and stops the program when it is false (glossary: <a href="../reference/glossary.html#assertion-firmware">assertion</a>), an invariant being a condition the code assumes always holds, such as "this pointer is not null because the caller checked it". In firmware the useful version records the file and line and then resets, so the device recovers while the log explains why, and the sketch below shows the idea, which lesson 88 implements in full with a log that survives the reset.
+  </p>
+  <pre><code class="language-c">#define ASSERT(expr) do { if (!(expr)) assert_failed(__FILE__, __LINE__); } while (0)
+
+void assert_failed(const char *file, int line) {
+    log_line_for(file, line);   /* survives the reset (lesson 88) */
+    NVIC_SystemReset();         /* does not return */
+}</code></pre>
+  <p>
+    <code>NVIC_SystemReset</code> is a CMSIS function that writes the system reset request bit, <code>SCB_AIRCR_SYSRESETREQ</code>, bit 2 of the application interrupt and reset control register, after which the core resets, so nothing after the call runs, which is why the header marks the function as not returning.
+  </p>
+  <p>
+    <span class="sidenote">Use assertions for bugs, such as a pointer that should never be null. Do not use them for input from the outside world. A bad sensor reading needs an error path, not a reset.</span>
+    Compile-time assertions, written with <code>_Static_assert</code>, catch layout bugs before the build succeeds at no run-time cost, the two kinds answering different questions, a static assertion checking the program's structure and a run-time assertion the state the program reaches.
+  </p>
+
+  <h2>Decoding the stacked PC with addr2line</h2>
+  <p>
+    The PC in the frame is an address in flash, which the tool <code>arm-none-eabi-addr2line</code> maps to a function and a source line using the debug information in the <code>.elf</code> file. A debugger does the same when breaking on a fault, but addr2line works on a log printed in the field without any debugger, and its options are <code>-e</code> naming the ELF file, <code>-f</code> printing the function name, <code>-C</code> demangling names and <code>-i</code> following inlined code.
+  </p>
+
+  <h2>Worked example: the deliberate crash in the solution</h2>
+  <p>
+    The solution causes a fault on purpose, and each step is a fact that can be checked in the build. Before following them, predict which fault the core finally reports, given that the UsageFault is never enabled.
+  </p>
+  <ol class="steps">
+    <li><strong>Arm the fault.</strong> <code>trigger_unaligned_load</code> sets bit 3 of the CCR with <code>SCB-&gt;CCR |= SCB_CCR_UNALIGN_TRP_Msk</code>, which in the disassembly is the <code>orr.w r3, r3, #8</code> followed by the store to offset 20 (0x14), bit 3 being the value 8, so the store is the CCR write.</li>
+    <li><strong>Use an odd address.</strong> The code makes a pointer to 0x20000001, an address in RAM, which starts at 0x20000000, lying one byte past a word boundary, and the instruction <code>ldr.w r3, [r3, #1]</code> loads a 32-bit word from it.</li>
+    <li><strong>Escalate the fault.</strong> With UNALIGN_TRP set, an unaligned word access raises a UsageFault and sets the UNALIGNED bit, bit 24 of CFSR, but since the solution never sets USGFAULTENA, bit 18 of SHCSR, the UsageFault is disabled, so the core escalates the fault to HardFault and sets HFSR bit 30, FORCED, the path described by the solution's comment in <code>main.c</code>.</li>
+    <li><strong>Push the frame.</strong> <code>main</code> runs on the main stack, so the core pushes eight words to MSP, the PC word being the address of the faulting load, 0x08000262, because the fault is precise, and the stub reads EXC_RETURN bit 2, finds it clear and passes MSP to C in R0.</li>
+    <li><strong>Print the report.</strong> <code>hard_fault_report</code> prints frame word 6, the PC, and by the bit positions above the expected CFSR is 0x01000000, with only UNALIGNED set, and the expected HFSR 0x40000000, with only FORCED set, predictions from the register layout that must be checked on a run reaching the fault rather than assumed.</li>
+    <li><strong>Check the decode.</strong> The faulting instruction is found with objdump and the PC decoded with addr2line, both steps following in the hands-on section.</li>
+  </ol>
+
+  <h2>Try it on the Blue Pill</h2>
+  <ol class="steps">
+    <li>Open <code>projects/0086-robustness/starter</code> in VS Code and build it with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, which passes with one warning, <code>'uart_put_hex32' defined but not used</code>, a function your code will use, so the warning disappears once you do.</li>
+    <li>Read <code>main.c</code>, in which the program prints <em>boot: triggering a fault</em> and then calls <code>trigger_unaligned_load()</code>, which sets <code>UNALIGN_TRP</code> and does a word load from the odd address <code>0x20000001</code>.</li>
+    <li>Write <code>hard_fault_report()</code> so that it prints <em>HardFault PC=</em> followed by the value of <code>frame[6]</code> and then loops forever, following the four steps in the comment marked TODO(learner).</li>
+    <li>Start the simulator with <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>, where your handler would print <em>HardFault PC=0x</em> followed by eight hex digits, but <strong>in the simulator this line does not appear</strong>, because Wokwi's STM32 core raises no fault exceptions, so the unaligned load simply runs and the program carries on without calling any handler, yours or the solution's. The simulator still checks that your code builds, the decode steps below run on your PC without it, and on a real Blue Pill the line appears.</li>
+  </ol>
+  <details>
+    <summary>Hint</summary>
+    <p>Use <code>uart_puts</code> for the label and <code>uart_put_hex32(frame[6])</code> for the value, and avoid <code>printf</code> in a fault handler, since it may depend on state the fault left broken, such as a heap or a lock that the fault interrupted.</p>
+  </details>
+  <div class="warning">
+    Why the simulator shows nothing: probing Wokwi's STM32 core found that it raises no fault exceptions. An unaligned load with <code>UNALIGN_TRP</code> set, a <code>udf</code> instruction, a divide by zero with <code>DIV_0_TRP</code> set, and loads from unmapped addresses all run without a fault, and a call to an even (non-Thumb) address resets the chip instead. Exceptions as such do work there (an <code>svc</code> reaches <code>SVC_Handler</code>). So a fault handler can only be tested on a real board. The decode steps below work on the solution's <code>.elf</code> without one.
+  </div>
+
+  <h3>Decoding the address with objdump and addr2line</h3>
+  <p>
+    The solution's faulting load is the instruction at <code>0x08000262</code>, which you can find yourself with objdump from Git Bash after building the solution, the command below printing the function and the instructions following its label, with the real output of the build.
+  </p>
+  <pre><code class="language-armasm">"/c/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/14.2 rel1/bin/arm-none-eabi-objdump.exe" -d build/blink.elf | grep -A7 "&lt;trigger_unaligned_load&gt;:"
+08000254 &lt;trigger_unaligned_load&gt;:
+ 8000254:	4a04      	ldr	r2, [pc, #16]	@ (8000268 &lt;trigger_unaligned_load+0x14&gt;)
+ 8000256:	6953      	ldr	r3, [r2, #20]
+ 8000258:	f043 0308 	orr.w	r3, r3, #8
+ 800025c:	6153      	str	r3, [r2, #20]
+ 800025e:	f04f 5300 	mov.w	r3, #536870912	@ 0x20000000
+ 8000262:	f8d3 3001 	ldr.w	r3, [r3, #1]
+ 8000266:	4770      	bx	lr</code></pre>
+  <p>
+    The listing follows the steps above, the <code>ldr r2</code> loading the SCB base address from a literal pool, the <code>ldr</code> and <code>str</code> at offset 20 reading and writing the CCR and <code>orr.w ... #8</code> setting bit 3. Then <code>mov.w r3, #536870912</code> loads 0x20000000, the start of RAM, and <code>ldr.w r3, [r3, #1]</code> at 0x08000262 reads the word at 0x20000001, the load that faults.
+  </p>
+  <p>
+    The address itself is decoded from the <code>.elf</code> that your build puts in <code>build/</code>, with the following command run from the solution folder.
+  </p>
+  <pre><code class="language-plaintext">"/c/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/14.2 rel1/bin/arm-none-eabi-addr2line.exe" -e build/blink.elf -f -C -i 0x08000262
+trigger_unaligned_load
+C:/Users/juhos/embedded-course/projects/0086-robustness/solution/main.c:90</code></pre>
+  <p>
+    The output names the function, <code>trigger_unaligned_load</code>, and the source line, 90, which is <code>(void)*p;</code>, the faulting read, while line 89 declares the pointer <code>p</code> without running a load, so the faulting line is the one below it. These two lines are the real output of the solution's build on this machine, and on a real board the PC your handler prints should equal the address of the faulting instruction found with objdump, the check to make before trusting the decode.
+  </p>
+  <div class="note">
+    Check the mapping before you trust it. The map file (<code>blink.map</code>, lesson 41) shows where each function sits, and objdump shows the instruction. Two sources agreeing is the evidence you want in a fault report.
+  </div>
+  <p>
+    The same method works on a field log, a crash log printing <em>HardFault PC=0x</em> and an address on which addr2line is run with the matching <code>.elf</code> from that exact build, and since a different build has a different <code>.elf</code>, the <code>.elf</code> of every release must be kept.
+  </p>
+
+  <div class="win">You can make a fault announce itself with the address that caused it and turn that address into a source line, the first thing a field crash report needs.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>No HardFault_Handler defined</h3>
+  <p>
+    The device stops without output, the last printed line being the last before the fault, because the developer never defined the handler, so the startup file's weak default took over and looped forever. Define <code>HardFault_Handler</code> in your own code under the same name, letting it override the default, without editing the startup file.
+  </p>
+  <h3>A C handler with a prologue</h3>
+  <p>
+    The printed PC does not match the faulting instruction, or the handler hangs or prints garbage, because the developer wrote <code>void HardFault_Handler(void)</code> as an ordinary C function reading the stack, and the compiler's prologue saved registers and moved the stack pointer, so the frame read is no longer the one the core pushed. Use the naked stub above, which passes the true frame pointer to C.
+  </p>
+  <h3>printf in the fault handler</h3>
+  <p>
+    The report stops after its first line, or never appears, because the developer used <code>printf</code> for a tidy report, and the library may need a heap, a lock or a buffer that the fault left in an unknown state. Write bytes to the UART with a plain routine such as <code>uart_puts</code> and <code>uart_put_hex32</code>, which depend on nothing else.
+  </p>
+  <h3>BFAR read without checking BFARVALID</h3>
+  <p>
+    The report contains an address unrelated to the crash, because the developer prints BFAR after every BusFault, although the register holds a valid address only when CFSR bit 15 is set and stale or meaningless data otherwise. Read CFSR first and print BFAR only when bit 15 is set.
+  </p>
+  <h3>A decode with the wrong ELF</h3>
+  <p>
+    A fix does nothing in the field, because a report came in from release 2.3 and the engineer ran addr2line on the ELF of release 2.4, the one on their desk, which returned a plausible function and line in the wrong place. Keep the ELF of every release and check the decode with objdump on the same file.
+  </p>
+  <h3>An assertion for bad input</h3>
+  <p>
+    The log fills with assertions for values the hardware is allowed to produce and the customer sees a reboot at every sensor glitch, because a developer asserted that the sensor reading is in range. Give bad input an error path that rejects the value, and keep assertions for places where the code itself has broken its own rule.
+  </p>
+  <h3>The watchdog kicked from an interrupt</h3>
+  <p>
+    The device hangs in the field and never resets, because the watchdog is kicked from a timer interrupt that keeps running while the main loop is stuck. Use task check-in, in which each task reports progress and the kick waits for all of them.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Reset records and watchdog timing in products</h2></summary>
+  <p>
+    A product team treats a reset as data, the firmware recording the reset reason at boot (lesson 88) while the crash record survives the reset, and the team keeps the ELF and the map file of every release, usually in the same archive as the firmware image, so that the decode can always be repeated. A field report then becomes a short list of facts, the reset reason, the PC, the fault registers and the release number, which the engineer reads before asking the customer for anything else.
+  </p>
+  <p>
+    Teams also design the watchdog timing as a requirement, each task having a maximum time between check-ins and the supervisor's kick interval being shorter than the shortest of them, with the values written into the design document, and a reviewer asks what happens when a task is slow as well as when it is stuck.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A watchdog resets a hung chip unless software kicks it in time, the IWDG running from its own clock and unstoppable once started, while the WWDG must be kicked inside a window.</li>
+    <li>Every task checks in before the kick, so that one stuck task causes a reset.</li>
+    <li>On a fault the core pushes eight words, word 6 being the PC of the faulting instruction for a precise fault.</li>
+    <li>EXC_RETURN bit 2 says whether the frame is on MSP or PSP, and a naked stub passes the right pointer to C without a prologue.</li>
+    <li>HFSR shows the escalation and CFSR the cause, while BFAR is read only when BFARVALID (CFSR bit 15) is set.</li>
+    <li>The weak HardFault_Handler default loops forever, so firmware defines its own handler.</li>
+    <li>The stacked PC is decoded with addr2line and the ELF of the same build, then checked with objdump.</li>
+    <li>Assertions are for bugs, whereas bad input needs an error path rather than a reset.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "A timer interrupt kicks the watchdog every millisecond, and the main loop has hung. What happens?",
+          "options": [
+            "The chip never resets, because the interrupt keeps kicking",
+            "The watchdog resets the chip at once, as a hang",
+            "The HardFault handler runs and reports the stuck loop",
+            "The watchdog kicks itself and stops the timer"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The kick proves only that the interrupt runs. Check-in from each task makes the kick depend on the work actually being done.",
+            "The kick keeps arriving, so no reset comes. A reset would happen only if the kick stopped.",
+            "A hang with no fault does not enter a HardFault. Nothing reports the stuck loop here.",
+            "A watchdog does not kick itself. The timer is the kicker, and it keeps running."
+          ],
+          "hint": "What does the kick prove, and what does it not prove?",
+          "why": "This is the seventh common mistake in lesson 86. The fix is task check-in: the supervisor kicks only after every task reports progress."
+        },
+        {
+          "type": "mc",
+          "prompt": "Three tasks check in to a supervisor: sensor, control and logger. The logger hangs before its check-in. Does the supervisor kick the watchdog?",
+          "options": [
+            "No. A missing bit stops the kick, and the chip resets",
+            "Yes, two of three bits is enough to show progress",
+            "Yes, because the kick runs from the timer alone",
+            "Only if the logger was the first task to check in"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The supervisor kicks only when every expected bit is set. The logger's bit stays clear, the kick stops, and the log shows which bit was missing.",
+            "Two of three is not all of them. One stuck task is exactly what the watchdog must catch.",
+            "Then one hung task would be hidden. The kick must wait for the tasks, not for the timer.",
+            "Order does not matter. Every expected bit must be set before a kick."
+          ],
+          "hint": "What does the supervisor require before it kicks?",
+          "why": "Each task sets its own bit when it makes progress. The supervisor kicks only when all the bits are set, then clears them for the next round."
+        },
+        {
+          "type": "number",
+          "prompt": "The IWDG reload register has a 12-bit field. What is the largest reload value the field can hold, in decimal?",
+          "answer": 4095,
+          "tolerance": 0,
+          "unit": "",
+          "wrong": [
+            {
+              "answer": 4096,
+              "feedback": "4096 is the number of values, 0 to 4095. The largest value is 4095."
+            }
+          ],
+          "hint": "Twelve bits give 2 to the power 12 possible values, counted from 0.",
+          "why": "Twelve bits hold the values 0 to 4095. The header's mask for the field is 0xFFF, which is the same number in hexadecimal."
+        },
+        {
+          "type": "mc",
+          "prompt": "A field report shows CFSR = 0x01000000 and HFSR = 0x40000000. What most likely happened?",
+          "options": [
+            "An unaligned access was escalated to a HardFault",
+            "A bus error at the address held in BFAR",
+            "A stack overflow, reset by the watchdog",
+            "A power-on reset with no fault at all"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. Bit 24 of CFSR is UNALIGNED, and bit 30 of HFSR is FORCED. The usage fault was escalated, which is the lesson's worked example.",
+            "A bus error would set a BusFault bit, in bits 8 to 15 of CFSR. Here the set bit is 24, which is the usage-fault field.",
+            "Neither value shows a watchdog. The watchdog reset is recorded in RCC_CSR, not in CFSR or HFSR.",
+            "These two registers describe a fault. A reset cause is recorded in RCC_CSR, as lesson 88 explains, not here."
+          ],
+          "hint": "Work out which bit of each register is set, then look up its name in the lesson.",
+          "why": "Read HFSR for the escalation and CFSR for the cause. Decode the set bits against the header, and check that they match the fault you expect."
+        },
+        {
+          "type": "mc",
+          "prompt": "A device prints its normal lines, then goes quiet after a fault and no report appears. The startup file has a weak <code>HardFault_Handler</code>. What is the most likely cause?",
+          "options": [
+            "The program never defined its own HardFault_Handler",
+            "The watchdog reset the chip at once",
+            "The core went back to the faulting instruction",
+            "The stacked PC was zero, so nothing printed"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The weak default loops forever, so the device looks hung. Define HardFault_Handler in your own code, and it overrides the default.",
+            "The default does not reset. A reset would look different: the device would start again. Here it waits in a loop.",
+            "A fault cannot return to the faulting code. The default never returns at all.",
+            "A zero PC does not stop the output. The loop in the default is the cause."
+          ],
+          "hint": "What does the default HardFault_Handler do when nothing overrides it?",
+          "why": "The startup file's default loops forever. Forgetting your own handler is the first mistake in lesson 86, and its symptom is a silent stop."
+        },
+        {
+          "type": "mc",
+          "prompt": "A HardFault handler is plain C and reads the stack pointer itself. Its printed PC does not match the faulting instruction. Why?",
+          "options": [
+            "The compiler's prologue changed the stack before it was read",
+            "The PC is always the handler's own address",
+            "The handler should read the stack from the PSP only",
+            "C cannot read the frame, only assembly can read it"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. A prologue saves registers and moves the stack pointer, so the frame the handler reads is not the one the core pushed. A naked stub passes the true frame pointer to C.",
+            "The stacked PC is the faulting instruction's address. If it matched the handler, the stack was read from the wrong place.",
+            "The stub chooses MSP or PSP from bit 2 of EXC_RETURN. Always using PSP would be wrong when the frame sits on MSP.",
+            "C can read the frame once it has a pointer to it. The problem is the prologue, not the language."
+          ],
+          "hint": "What does the compiler add before the first line of a C function?",
+          "why": "The naked stub is the lesson's answer: it has no prologue, so its body controls every register before C sees the frame."
+        },
+        {
+          "type": "mc",
+          "prompt": "A sensor sometimes reports a value outside its range, which the hardware is allowed to produce. What is the right response?",
+          "options": [
+            "Reject the value through an error path, and log it",
+            "Assert on the range, so the device resets",
+            "Call NVIC_SystemReset when the value is seen",
+            "Clamp it, and never write a log line"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. A value from outside needs a path that handles it. An assertion is for a broken rule in the code itself, not for a value the sensor may produce.",
+            "A reset for a value the sensor may legally report makes the customer see reboots. Assertions are for broken invariants.",
+            "That is a reset by another name, with the same cost. Use an error path instead.",
+            "A silent clamp hides the fault from the next engineer. Log it, so a field report shows the pattern."
+          ],
+          "hint": "Is the value a bug in your code, or a value the world may send?",
+          "why": "This is the sixth common mistake in lesson 86. Put assertions where the code breaks its own rule, and an error path where the world can send bad data."
+        },
+        {
+          "type": "number",
+          "prompt": "In CFSR, BFARVALID says the address in BFAR is valid. Which bit number is it?",
+          "answer": 15,
+          "tolerance": 0,
+          "unit": "",
+          "wrong": [
+            {
+              "answer": 7,
+              "feedback": "7 is its position inside the BusFault field. The BusFault field starts at bit 8, so BFARVALID is bit 15 of CFSR."
+            }
+          ],
+          "hint": "The BusFault field starts at bit 8, and BFARVALID is bit 7 of that field.",
+          "why": "The BusFault field starts at bit 8, and BFARVALID is bit 7 inside it, so the position in CFSR is 8 plus 7, which is 15."
+        },
+        {
+          "type": "formula",
+          "prompt": "The stacked frame starts at address <em>p</em>. Each word is 4 bytes. Write the address of word <em>k</em> of the frame, counting from 0, using p and k.",
+          "vars": [
+            "p",
+            "k"
+          ],
+          "answer": "p+4*k",
+          "display": "address = p + 4 × k",
+          "examples": [
+            "p+4*k",
+            "4*k+p",
+            "p+4k",
+            "p+k*4"
+          ],
+          "wrong": [
+            {
+              "answer": "p+k",
+              "feedback": "That steps one byte per word. Each word is four bytes, so word k sits 4k bytes past p."
+            },
+            {
+              "answer": "4*p+k",
+              "feedback": "That multiplies the frame address by four. Only the word index is multiplied."
+            }
+          ],
+          "hint": "Count how many 4-byte words lie before word k.",
+          "why": "The PC is word 6, so it sits at p + 24 bytes. A fault report gives you the frame address, and this arithmetic finds any word in it."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A field report gives a stacked PC from release 2.3. Explain how you turn it into a source line, and what evidence you check before you trust that line.",
+          "hint": "Which ELF file must you use, and what can you compare the result with?",
+          "answer": "Take the PC from the logged frame and run arm-none-eabi-addr2line on the ELF from exactly release 2.3, with -f, -C and -i. Then check the same address with objdump to see the instruction, and use the map file to confirm the function's place. Sources that agree are the evidence you want. An ELF from another release gives a plausible but wrong line, so the desk copy must not be used."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "number",
+          "prompt": "From lesson 75: a 2 ms supervisor tick runs off SysTick on an 8 MHz core. What reload value gives that period?",
+          "answer": 15999,
+          "tolerance": 0,
+          "unit": "",
+          "wrong": [
+            {
+              "answer": 16000,
+              "feedback": "16000 is the cycle count for the 2 ms tick. The reload is one less, because the counter runs from the reload down to zero and includes zero."
+            }
+          ],
+          "hint": "How many cycles are in 2 ms at 8 MHz?",
+          "why": "At 8 MHz, 2 ms is 16000 cycles, and the reload is that count minus one. A supervisor tick with an off-by-one reload runs a little longer than its budget."
+        },
+        {
+          "type": "number",
+          "prompt": "From lesson 34: a HardFault on the Cortex-M3 pushes eight words onto the stack. How many bytes is one stacked frame?",
+          "answer": 32,
+          "tolerance": 0,
+          "unit": "bytes",
+          "wrong": [
+            {
+              "answer": 8,
+              "feedback": "8 is the word count. Each Cortex-M3 word is 4 bytes, so the frame is 8 times 4, which is 32 bytes."
+            }
+          ],
+          "hint": "Each word on the Cortex-M3 is 32 bits.",
+          "why": "The frame holds R0 to xPSR, eight words of 4 bytes each. A fault report that shows the frame's fields depends on this size."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://www.st.com/resource/en/programming_manual/pm0056-stm32f10xxx20xxx21xxxl1xxxx-cortexm3-programming-manual-stmicroelectronics.pdf" target="_blank" rel="noopener">PM0056: STM32F10xxx Cortex-M3 Programming Manual</a>, the fault section (the System Control Block fault registers, sections 4.4.7 and 4.4.9 to 4.4.13). For the watchdogs, use chapter 19 (IWDG) and chapter 20 (WWDG) of <a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008</a> Rev 21. The register offsets and bit positions in this lesson were read from the CMSIS header in the course's third_party folder, and the PM0056 sections above give the same values for the fault registers.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Walk me through what the core pushes on the stack during a HardFault, and why the naked handler reads it before any C prologue runs."
+    Related: <a href="0039-the-mpu-and-how-faults.html">Lesson 39: the MPU and how faults happen</a>, <a href="0042-startup-code-and-the-vector.html">Lesson 42: startup code and the vector table</a>, and <a href="../reference/cortex-m.html">the Cortex-M reference sheet</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+<script src="../assets/anim.js"></script>
+</body>
+</html>

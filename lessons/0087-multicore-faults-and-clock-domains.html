@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Multicore faults and clock domains · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0087" data-concept>
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Multicore faults and clock domains</h1>
+  <p class="subtitle">Faults, failure signals and time on a chip with two cores</p>
+
+  <div class="goal">
+    By the end of this lesson you can <strong>design how a fault on one core is noticed and reported by the other core, and place events from two cores, each with its own clock, on one time axis</strong>.
+  </div>
+
+  <h2>A second core that stops without a sound</h2>
+  <p>
+    <a href="0066-multicore-on-the-rp2040.html">Lesson 66</a> started the RP2040's second core and shared data between the cores through the FIFOs and the hardware spinlocks. <a href="0086-robustness.html">Lesson 86</a> then gave one core a HardFault handler, a watchdog and a task check-in, and <a href="0040-clock-tree-and-plls.html">lesson 40</a> showed where the clocks come from. This lesson puts those pieces together and asks what happens when only one of two cores fails.
+  </p>
+  <p>
+    Picture a pump controller with core 0 running the display and the serial link and core 1 running the motor loop. A customer reports that the screen still updates but the pump has stopped, and the unit did not reset. Core 1 took a HardFault and sits in its handler, while core 0 carries on and keeps the watchdog fed. Nothing in the hardware told core 0 that its partner had died, so the rest of this lesson builds the parts that do.
+  </p>
+
+  <h2>A fault belongs to the core that caused it</h2>
+  <p>
+    A fault is an exception raised by the instruction that broke a rule, so the core that ran the instruction takes it. On the RP2040 each core has its own Nested Vectored Interrupt Controller (NVIC), the block that decides which exception or interrupt the core handles next, and its own exception state (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 datasheet, sections 2.3.2 and 2.4.1.2</a>). A bad pointer on core 1 therefore sends core 1 into its HardFault handler, and core 0 sees no exception at all. Its program counter, its stack and its interrupts carry on exactly as before.
+  </p>
+  <p>
+    Both cores, however, run the same handler code. When the Pico SDK launches core 1 it passes core 0's Vector Table Offset Register (VTOR) value, so both cores look up their handlers in one table (<a href="https://github.com/raspberrypi/pico-sdk/blob/master/src/rp2_common/pico_multicore/multicore.c" target="_blank" rel="noopener">pico-sdk, <code>multicore.c</code>, <code>multicore_launch_core1()</code></a>). A single <code>isr_hardfault</code> function therefore serves both cores, and it has to ask which core it is running on. The answer is the SIO's CPUID register at 0xD0000000, which reads 0 on core 0 and 1 on core 1 (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.3.1.1</a>). The SDK's default handler is a single breakpoint instruction (<code>crt0.S</code>, <code>decl_isr_bkpt</code>), so without a handler of your own the faulting core simply stops and nothing records why.
+  </p>
+  <p>
+    The two cores of the RP2040 are Cortex-M0+ cores, which have no separate MemManage, BusFault or UsageFault exceptions. Every fault, including an MPU violation, arrives as a HardFault (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.4.6</a>). On a chip with Cortex-M3, M4 or M7 cores, each core also has its own fault status registers, so the CFSR you read in lesson 86 describes only the core that reads it.
+  </p>
+
+  <h2>Bus errors return to the core that asked</h2>
+  <p>
+    Some faults start outside the core, when a load or a store reaches an address where nothing answers. On the RP2040 an access to an unmapped address makes the bus fabric return an error response (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.2</a>). That response has to find its way back through the crossbar, which connects four bus masters to ten slave ports, and the datasheet describes how. Each upstream port has a splitter that routes requests to the right slave and routes the responses, read data and bus errors alike, back to the master that asked (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.1.1</a>).
+  </p>
+  <p>
+    The routing means that a bus error caused by core 1 reaches core 1 and nobody else, even while core 0 is using the same memory. The error is matched to its request by the hardware path, never by time, and so the speed of either core plays no part in it. Figure 1 shows the two paths side by side.
+  </p>
+
+  <figure>
+    <svg font-family="JetBrains Mono, monospace" viewBox="0 0 600 260" role="img" aria-label="Core 0 and core 1 each have their own NVIC and their own bus port into the crossbar. Core 1's request to an unmapped address returns a bus error to core 1 only. Both cores read the same vector table in SRAM.">
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <rect x="20" y="16" width="200" height="84" rx="4"/>
+        <rect x="380" y="16" width="200" height="84" rx="4"/>
+        <rect x="210" y="132" width="180" height="54" rx="4"/>
+        <rect x="20" y="200" width="200" height="48" rx="4"/>
+        <rect x="380" y="200" width="200" height="48" rx="4"/>
+      </g>
+      <g font-size="12" fill="currentColor">
+        <text x="32" y="38" font-weight="bold">Core 0</text>
+        <text x="32" y="58">own NVIC</text>
+        <text x="32" y="74">own exception state</text>
+        <text x="32" y="90">CPUID reads 0</text>
+        <text x="392" y="38" font-weight="bold">Core 1</text>
+        <text x="392" y="58">own NVIC</text>
+        <text x="392" y="74">HardFault taken here</text>
+        <text x="392" y="90">CPUID reads 1</text>
+        <text x="222" y="154" font-weight="bold">Crossbar</text>
+        <text x="222" y="172">splitters, arbiters</text>
+        <text x="32" y="220">SRAM</text>
+        <text x="32" y="238">one vector table</text>
+        <text x="392" y="220">Unmapped address</text>
+        <text x="392" y="238">nothing answers</text>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <path d="M120 100 V116 H260 V132"/>
+        <path d="M500 100 V116 H350 V132"/>
+        <path d="M250 186 V222 H220"/>
+        <path d="M360 186 V216 H380"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="6 4">
+        <path d="M380 232 H340 V186"/>
+        <path d="M330 132 V108 H480 V100"/>
+      </g>
+      <path d="M474 108 L480 100 L486 108 Z" fill="currentColor"/>
+      <g font-size="11" fill="currentColor">
+        <text x="402" y="152">bus error goes back</text>
+        <text x="402" y="166">to core 1 only</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. Each core has its own NVIC and its own port into the crossbar. A bus error travels back along the path of the request that caused it (dashed), so only core 1 sees it. Both cores still read their handlers from the one vector table the SDK sets up.</figcaption>
+  </figure>
+
+  <h3>Imprecise faults point at the wrong instruction</h3>
+  <p>
+    On a Cortex-M3 or larger core a store can be placed in a write buffer, and the core moves on to the next instructions before the store reaches the bus. If that store then gets a bus error, the fault is <a href="../reference/glossary.html#imprecise-fault">imprecise</a>: the CFSR bit IMPRECISERR is set, no address is written to BFAR, and the return address in the stacked frame belongs to a later instruction (<a href="https://www.st.com/resource/en/programming_manual/pm0056-stm32f10xxx20xxx21xxxl1xxxx-cortexm3-programming-manual-stmicroelectronics.pdf" target="_blank" rel="noopener">PM0056 Rev 7, section 4.4.10</a>). The error still arrives at the right core, but the addr2line method of lesson 86 then names an innocent line. While you debug, setting the DISDEFWBUF bit in the Auxiliary Control Register makes every bus fault precise, at the cost of making each store wait for the bus (<a href="https://www.keil.com/dd/docs/datashts/arm/cortex_m3/r2p0/ddi0337g_cortex_m3_r2p0_trm.pdf" target="_blank" rel="noopener">Cortex-M3 TRM DDI0337G, Auxiliary Control Register, page 8-8</a>).
+  </p>
+
+  <h2>Three ways for one core to learn that the other has failed</h2>
+  <p>
+    Since the hardware tells only the faulting core, the firmware must carry the news to the other one. There are three channels, and a robust design uses all of them, because each catches a failure that the others miss.
+  </p>
+  <ol>
+    <li><strong>A message from the fault handler.</strong> The faulting core writes a word into the inter-core FIFO, or on chips without one, sets a flag that raises an interrupt on the other core. It is the fastest channel, but it works only when the handler runs. A core that is stuck in a loop never enters a handler and sends nothing.</li>
+    <li><strong>A <a href="../reference/glossary.html#heartbeat">heartbeat</a> that stops.</strong> The watched core increments a shared counter every time it completes a cycle of work, and the other core checks that the counter keeps moving. A fault, an endless loop and a wait on a lock that never opens all look the same here, since the counter stops in each case.</li>
+    <li><strong>The watchdog.</strong> It is the only channel that works when both cores are stuck, because it needs no software at all to fire. On the RP2040 there is one watchdog for the whole chip, and the WDSEL registers choose which blocks its reset reaches (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">sections 2.13.3 and 4.7.1</a>).</li>
+  </ol>
+  <p>
+    The three channels fit together into one rule: <strong>the core that kicks the watchdog must kick only while every core shows progress</strong>. It is the task check-in of lesson 86, lifted from tasks to cores. In the pump controller, core 0 kicked the watchdog from its own loop, so the watchdog proved only that core 0 was alive. Had core 0 kicked only while core 1's heartbeat was moving, the stopped motor would have caused a reset within a fraction of a second.
+  </p>
+  <div class="analogy">
+    <p>Two climbers on one rope have the same problem. If one slips into a crevasse out of sight, the other learns of it only by a shout, by the rope going slack, or by the rescue service noticing that neither has checked in. The shout is the FIFO message, the slack rope is the heartbeat and the rescue service is the watchdog. The comparison breaks at the end, because a rescue service brings back the climber who fell, whereas a watchdog restarts both cores, including the one that was fine.</p>
+  </div>
+
+  <h2>Locks held by a core that stopped</h2>
+  <p>
+    A failed core leaves its shared state behind, and the most dangerous part of that state is a lock it was holding. An RP2040 hardware spinlock is a single bit: a read claims it and a write of any value releases it (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.3.1.3</a>). The hardware records only that the lock is taken, never which core took it. If core 1 faults between claiming a lock and releasing it, the bit stays set, and core 0 spins forever at its next <code>spin_lock_blocking()</code> on that lock.
+  </p>
+  <p>
+    A fault on one core has thus become a hang on the other. The watchdog still saves the device, because core 0 stops kicking while it spins, but the log will blame core 0's code, and the cause sits on core 1. That is a good reason to keep every spinlock section short, a few loads and stores with no calls that could fault. Releasing the lock from core 0 is possible, since any write releases it, but the data the lock protected may be half updated, and only a restart puts it back in a known state.
+  </p>
+  <p>
+    Chips designed for cores that fail on their own do better. The STM32H745 has a hardware semaphore block (HSEM) whose locks store the ID of the core that took them, and one write to its clear register releases every semaphore held by a given core ID (<a href="https://www.st.com/resource/en/reference_manual/rm0399-stm32h745755-and-stm32h747757-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0399 Rev 5, section 11.3.6</a>). The manual names the use case directly: a bus master that is not working correctly, whose locks another master releases.
+  </p>
+
+  <div class="widget anim" data-title="Core 1 faults while holding a spinlock" data-ms="2600">
+    <svg viewBox="0 0 660 230" role="img" aria-label="Core 1 claims spinlock 5, then faults. Its heartbeat stops and the lock stays set. Core 0 tries to claim the lock and spins, stops kicking the watchdog, and the watchdog resets the chip.">
+      <rect class="box" x="20" y="30" width="170" height="70" rx="4" data-bad="5-"/>
+      <text class="ttl" x="32" y="52">Core 0</text>
+      <text class="sm" x="32" y="72" data-text="1:display and link|4:checks heartbeat|5:spin_lock_blocking(5)|6:still spinning|7:reset">display and link</text>
+      <text class="sm" x="32" y="90" data-text="1:kicks the watchdog|5:no kick|7:restarting">kicks the watchdog</text>
+      <rect class="box" x="470" y="30" width="170" height="70" rx="4" data-bad="3-6"/>
+      <text class="ttl" x="482" y="52">Core 1</text>
+      <text class="sm" x="482" y="72" data-text="1:motor loop|2:claims lock 5|3:HardFault|7:reset">motor loop</text>
+      <text class="sm" x="482" y="90" data-text="1:heartbeat 4711|2:heartbeat 4712|3:heartbeat 4712|7:restarting">heartbeat 4711</text>
+      <rect class="box" x="265" y="40" width="130" height="50" rx="4" data-warn="2-6"/>
+      <text class="lbl mid" x="330" y="62">spinlock 5</text>
+      <text class="sm mid" x="330" y="80" data-text="1:free|2:taken|7:free">free</text>
+      <path class="wire arr" d="M470 65 H397" data-on="2"/>
+      <path class="wire arr" d="M190 65 H263" data-on="5-6"/>
+      <rect class="box" x="245" y="150" width="170" height="56" rx="4" data-bad="7"/>
+      <text class="ttl" x="257" y="172">Watchdog</text>
+      <text class="sm" x="257" y="192" data-text="1:kicked every 10 ms|5:counting down|6:near zero|7:reset the chip">kicked every 10 ms</text>
+      <path class="wire arr" d="M105 100 V178 H243" data-on="1-4"/>
+    </svg>
+    <ol>
+      <li>Both cores run normally. Core 0 kicks the watchdog every 10 ms while core 1's heartbeat keeps moving.</li>
+      <li>Core 1 claims spinlock 5 to update a shared setpoint. The SIO records only that the lock is taken, not by which core.</li>
+      <li>Before it releases the lock, core 1 takes a HardFault and parks in its handler. Its heartbeat stops at 4712.</li>
+      <li>Core 0 checks the heartbeat. If it got there first, it would stop kicking now and let the watchdog act.</li>
+      <li>This time core 0 reaches the setpoint first and calls <code>spin_lock_blocking(5)</code>. The lock is still taken, so core 0 spins.</li>
+      <li>While core 0 spins it cannot kick, so the watchdog counts down. The log would blame core 0's code.</li>
+      <li>The watchdog resets the chip and both cores start again. The cause was on core 1, so the fault record must name the core.</li>
+    </ol>
+  </div>
+
+  <h2>Restarting one core or the whole chip</h2>
+  <p>
+    Once a failure is known, the supervising core chooses between two recoveries. The RP2040 can hold a single core in reset through the FRCE_OFF register of its power-on state machine, where bit 16 is PROC1 (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.13.5, Table 199</a>), and the SDK wraps this as <code>multicore_reset_core1()</code>. Restarting only core 1 keeps the display and the link alive, but every lock and every shared variable core 1 touched is now suspect. A whole-chip reset through the watchdog loses the running state of both cores and returns every one of them to a known state.
+  </p>
+  <p>
+    The STM32H745 shows the same choice in its reset logic. Each core has its own window watchdog, and the RCC_GCR register selects whether a timeout resets only that core or the whole system (<a href="https://www.st.com/resource/en/reference_manual/rm0399-stm32h745755-and-stm32h747757-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0399 Rev 5, section 9.7.36</a>). The manual then requires the system-reset setting before either window watchdog is enabled, because the behaviour is not guaranteed otherwise (section 9.5.8, under "Watchdog clocks"). After a reset each core reads its own copy of the reset flags, in RCC_C1_RSR or RCC_C2_RSR, so each one can tell why it restarted (section 9.4.4).
+  </p>
+  <p>
+    For a first design the whole-chip reset is the safe default. Restarting one core is worth the extra work only when the other core's service matters more than a clean state, and then the restart code must also release the dead core's locks and rebuild everything they protected.
+  </p>
+
+  <h2>Each core counts its own clock</h2>
+  <p>
+    A fault report is only useful if its events can be put in order, and on a multicore chip that needs a shared idea of time. The cycle counter CYCCNT in the Data Watchpoint and Trace unit (DWT) counts the clock cycles of the core it belongs to (<a href="https://www.keil.com/dd/docs/datashts/arm/cortex_m3/r2p0/ddi0337g_cortex_m3_r2p0_trm.pdf" target="_blank" rel="noopener">Cortex-M3 TRM DDI0337G, section 11.5</a>). A cycle count becomes a time only once you divide it by that core's frequency:
+  </p>
+  <p class="eq"><span>t = N / f<sub>core</sub></span><span class="eq-n">(1)</span></p>
+  <p>
+    where N is the number of cycles counted since a common starting point and f<sub>core</sub> is the clock of the core that counted them. Each core of a dual-core chip sits in its own <a href="../reference/glossary.html#clock-domain">clock domain</a> whenever the two clocks can differ. On the RP2040 both cores run from clk_sys (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 2.15.3.1, Table 206</a>), so their cycle counts agree. The STM32H745 is different: its Cortex-M7 runs at up to 480 MHz and its Cortex-M4 takes the divided bus clock rcc_hclk3, at up to 240 MHz (<a href="https://www.st.com/resource/en/reference_manual/rm0399-stm32h745755-and-stm32h747757-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0399 Rev 5, Figure 55</a>).
+  </p>
+  <p>
+    Equation 1 also assumes that f<sub>core</sub> stayed the same over the whole interval. Firmware that raises the clock for a burst of work and lowers it to save power breaks that assumption, and a cycle count then means nothing without the history of clock changes. The cure is a <a href="../reference/glossary.html#timebase">timebase</a> that both cores can read and that never changes rate. The RP2040's system timer is exactly that: one 64-bit counter that increments once per microsecond from the reference clock, whatever clk_sys does (<a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">section 4.6.1</a>).
+  </p>
+
+  <h2>Raising a core's clock safely</h2>
+  <p>
+    Raising a clock is itself a source of faults, because digital logic needs a minimum supply voltage to settle within a shorter clock period. The STM32U5 makes the rule explicit through four voltage ranges, each with a ceiling on the system clock (<a href="https://www.st.com/resource/en/reference_manual/rm0456-stm32u5-series-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0456 Rev 7, section 10.5.4</a>):
+  </p>
+  <table>
+    <thead><tr><th>Range</th><th>Typical core voltage</th><th>Highest system clock</th></tr></thead>
+    <tbody>
+      <tr><td>1, high performance</td><td>1.2 V</td><td>160 MHz</td></tr>
+      <tr><td>2, medium-high performance</td><td>1.1 V</td><td>110 MHz</td></tr>
+      <tr><td>3, medium-low power</td><td>1.0 V</td><td>55 MHz</td></tr>
+      <tr><td>4, low power</td><td>0.9 V</td><td>25 MHz</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The order of the steps follows from the table. To go faster, the firmware raises the voltage range first and waits for the VOSRDY flag. Above 55 MHz it also enables the EPOD booster and waits for BOOSTRDY, then it adds flash wait states, and only then switches to the faster clock. To go slower, it lowers the clock first and the voltage last. The manual gives no behaviour for a clock above its range's ceiling, so nothing promises a clean fault exception there. What you get instead are wrong results that no handler reports.
+  </p>
+  <p>
+    Clock hardware can also fail on its own, and some chips report it. On the STM32F1 the clock security system watches the external crystal oscillator (HSE). When the HSE fails, the hardware switches the system clock to the internal HSI oscillator and raises a non-maskable interrupt, so firmware learns that every frequency it relied on has changed (<a href="https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0008 Rev 21, section 7.2.7</a>). A loop timed in cycles then runs slower by the ratio of the two clocks, which is one more reason to give watchdog and heartbeat timeouts a margin.
+  </p>
+
+  <h2>Worked example: two cores, two clocks, one event log</h2>
+  <p>
+    A dual-core chip like the STM32H745 runs core A at 480 MHz and core B at 240 MHz. At start-up both cores zero their CYCCNT at the same moment, through a shared start signal. Later the crash log holds two entries: core A recorded "setpoint written" at CYCCNT = 1 200 000, and core B recorded "setpoint read" at CYCCNT = 900 000. Which event happened first? Before reading on, make your own prediction from the raw counts.
+  </p>
+  <ol>
+    <li>Core A's event, from equation 1: t<sub>A</sub> = 1 200 000 / 480 000 000 Hz = 2.5 ms.</li>
+    <li>Core B's event: t<sub>B</sub> = 900 000 / 240 000 000 Hz = 3.75 ms.</li>
+    <li>So the setpoint was written at 2.5 ms and read at 3.75 ms, 1.25 ms later. The raw counts suggested the opposite order, since 900 000 is smaller than 1 200 000, and they would have sent you looking for a read-before-write bug that never happened.</li>
+  </ol>
+  <p>
+    Now suppose core B started at 120 MHz and switched to 240 MHz at t = 1 ms. Over the first millisecond it counted 120 000 cycles, so its count of 900 000 means 780 000 cycles at 240 MHz after the switch, which is 3.25 ms more. The event was then at 1 ms + 3.25 ms = 4.25 ms, half a millisecond away from the 3.75 ms we found above. Without the clock history the two answers are indistinguishable.
+  </p>
+  <p>
+    The counter also wraps. CYCCNT has 32 bits, so it returns to zero after 2<sup>32</sup> cycles:
+  </p>
+  <p class="eq"><span>t<sub>wrap</sub> = 2<sup>32</sup> / f<sub>core</sub></span><span class="eq-n">(2)</span></p>
+  <p>
+    where 2<sup>32</sup> = 4 294 967 296 is the number of counts before the wrap. At 480 MHz the wrap comes after about 8.9 s, and at 240 MHz after about 17.9 s, so the two cores' counters do not even wrap together. A log that spans minutes cannot be ordered from cycle counts at all. With the RP2040's 64-bit microsecond timer as the stamp, the same two entries would have read 2 500 µs and 3 750 µs, and no conversion would have been needed.
+  </p>
+
+  <h2>A core-1 fault report and a supervisor on core 0</h2>
+  <p>
+    The code below puts the three channels together on the RP2040 with the Pico SDK. Core 1 runs the control loop and counts heartbeats, a shared HardFault handler records which core faulted and tells core 0, and core 0 kicks the watchdog only while core 1 is alive. It compiles with Pico SDK 2.3.1 when <code>pico_multicore</code> and <code>hardware_watchdog</code> are linked.
+  </p>
+  <pre><code class="language-c">#define NOTE_MAGIC       0xFA017C0Du   // marks a valid record; power-on RAM is random
+#define MSG_CORE1_FAULT  0xDEAD0001u   // the word core 1 sends when it faults
+#define CHECK_PERIOD_MS  10u           // core 0 looks at core 1 this often
+#define MISSES_ALLOWED   2u            // two silent checks in a row: core 1 is stuck
+#define WATCHDOG_MS      100u          // longer than detection, so core 0 can log first
+
+typedef struct {
+    uint32_t magic;   // NOTE_MAGIC when the record is valid
+    uint32_t core;    // the core that faulted, from the SIO CPUID register
+    uint32_t beats;   // core 1's heartbeat count when it happened
+} fault_note_t;
+
+static volatile fault_note_t __uninitialized_ram(s_note);   // not cleared at start-up
+static volatile uint32_t s_core1_beats;                      // core 1 adds one per cycle
+
+// Both cores use the same vector table, so this runs on whichever core faulted.
+void isr_hardfault(void) {
+    uint32_t core = get_core_num();
+    s_note.core = core;
+    s_note.beats = s_core1_beats;
+    s_note.magic = NOTE_MAGIC;
+    if (core == 1u &amp;&amp; multicore_fifo_wready()) {
+        sio_hw-&gt;fifo_wr = MSG_CORE1_FAULT;   // one word, never a blocking push
+        __sev();
+    }
+    for (;;) {
+        __wfe();   // park here: the heartbeat stops
+    }
+}
+
+static void core1_main(void) {
+    for (;;) {
+        control_step();
+        s_core1_beats++;
+        sleep_ms(1);
+    }
+}
+
+// Core 0 calls this every CHECK_PERIOD_MS.
+static bool core1_alive(void) {
+    static uint32_t last_beats;
+    static uint32_t misses;
+    if (multicore_fifo_rvalid() &amp;&amp; multicore_fifo_pop_blocking() == MSG_CORE1_FAULT) {
+        return false;   // core 1 reported its own fault
+    }
+    uint32_t beats = s_core1_beats;
+    misses = (beats == last_beats) ? misses + 1u : 0u;
+    last_beats = beats;
+    return misses &lt; MISSES_ALLOWED;
+}
+
+int main(void) {
+    stdio_init_all();
+    if (s_note.magic == NOTE_MAGIC) {
+        printf("last fault: core %lu after %lu beats\n",
+               (unsigned long)s_note.core, (unsigned long)s_note.beats);
+        s_note.magic = 0u;
+    }
+    multicore_launch_core1(core1_main);
+    watchdog_enable(WATCHDOG_MS, true);
+    for (;;) {
+        sleep_ms(CHECK_PERIOD_MS);
+        if (core1_alive()) {
+            watchdog_update();
+        } else {
+            printf("core 1 stopped; letting the watchdog reset the chip\n");
+            for (;;) {
+                tight_loop_contents();   // no more kicks
+            }
+        }
+    }
+}</code></pre>
+  <p>
+    The constants come first, so the timing budget sits in one place. Core 0 checks every 10 ms and declares core 1 stuck after two silent checks, so a stall is found within 20 to 30 ms. The watchdog's 100 ms is longer than that on purpose, which leaves core 0 time to print its line before the reset. The <code>fault_note_t</code> record lives in <code>__uninitialized_ram</code>, a section the start-up code does not clear, so it survives the watchdog reset exactly as lesson 88's crash log will, and the magic number tells a real record from random power-on RAM.
+  </p>
+  <p>
+    <code>isr_hardfault</code> replaces the SDK's weak breakpoint handler, and because both cores share the table it must ask <code>get_core_num()</code> which core it serves. In the compiled code, the handler's first load reads address 0xD0000000, the SIO's CPUID register. The handler writes the record before it tries to signal, so the evidence is safe even if signalling fails. It then writes one word to the FIFO only if <code>multicore_fifo_wready()</code> reports room, since a blocking push inside a fault handler could wait forever on a full FIFO. <code>__sev()</code> wakes core 0 if it is waiting for an event, and the final loop parks core 1 with <code>__wfe()</code>, so its heartbeat stops.
+  </p>
+  <p>
+    <code>core1_main</code> adds one to <code>s_core1_beats</code> after each completed control step, so the counter proves that work finished, not only that the core is running. <code>core1_alive</code> on core 0 checks the fast channel first: a waiting FIFO word that says "fault" answers the question at once. Otherwise it compares the heartbeat with the last value it saw and counts the misses. The counter is <code>volatile</code> because another core changes it, the same reason lesson 46 gave for variables an interrupt changes.
+  </p>
+  <p>
+    <code>main</code> prints any record left from before the reset, clears its magic so it is reported once, starts core 1 and only then enables the watchdog. The loop kicks with <code>watchdog_update()</code> only after <code>core1_alive()</code> returns true, the core-level check-in. When core 1 is declared dead, core 0 prints one line and stops kicking, choosing the whole-chip reset of the previous section.
+  </p>
+
+  <h2>Try it: follow the failure through both cores</h2>
+  <p>
+    Wokwi simulates only one core of the Pico (NOTES.md, simulator limits), so this lesson has no simulator project. You work through the failure with the animation above and the exercises below, which ask you to read the code and the timings the way a reviewer would. On a real Pico the same program runs with no changes.
+  </p>
+  <ol class="steps">
+    <li>Step through the animation "Core 1 faults while holding a spinlock" with the arrow buttons. At step 4, predict what core 0 would do if it reached the heartbeat check before the spinlock, then compare with the caption.</li>
+    <li>In the code above, find the line that would have to change to restart only core 1 instead of the whole chip. Write down which shared state core 0 would also have to repair before it relaunches core 1.</li>
+    <li>Work out the worst case: core 1 faults just after a check, core 0 needs two more silent checks, and the watchdog is 100 ms. How long after the fault does the chip reset at the latest? Remember that the watchdog counts from the last kick.</li>
+    <li>Answer the failure exercises below. Each one gives a symptom from a two-core device, and you name the channel that detects it and what the log would show.</li>
+  </ol>
+  <details>
+    <summary>Hint for step 3</summary>
+    <p>Find the last check that still kicks. The first check after the fault may still see the heartbeat move, the second sees one miss and still kicks, and the third gives up. The watchdog then expires 100 ms after that last kick.</p>
+  </details>
+
+  <div class="widget quiz" data-title="Failure exercises">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "A two-core sensor hub: core 1 is stuck in <code>while (!(status &amp; READY)) {}</code> on a sensor that died. Core 1's fault handler sends a FIFO message, and core 0 also watches core 1's heartbeat. Which channel catches this?",
+          "options": [
+            "The heartbeat, because the counter stops moving",
+            "The FIFO message from core 1's fault handler",
+            "Neither, because nothing has faulted",
+            "The CPUID register, which shows core 1 is stuck"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. A loop that never ends looks like a fault to the heartbeat check, since the counter stops either way.",
+            "The handler never runs, because a waiting loop is not a fault. That is why the message channel alone is not enough.",
+            "No fault means no handler, but the heartbeat still stops. The supervisor declares core 1 stuck after two silent checks.",
+            "CPUID only says which core is reading it. It reports nothing about the other core's state."
+          ],
+          "hint": "Does the code ever enter a handler?",
+          "why": "Message channels catch faults, heartbeats catch every stall, and the watchdog catches the case where the watcher is stuck too."
+        },
+        {
+          "type": "number",
+          "prompt": "In the lesson's code, core 1 faults just after core 0 has checked. Core 0 needs two more silent checks before it gives up and stops kicking at once, and the watchdog is 100 ms. Ignoring the FIFO message, what is the latest the chip resets after the fault, in ms?",
+          "answer": 120,
+          "tolerance": 0.01,
+          "unit": "ms",
+          "hint": "The first check after the fault may still see the last heartbeat move. Count the checks, then add the watchdog time.",
+          "wrong": [
+            { "answer": 130, "feedback": "That starts the watchdog when core 0 gives up at 30 ms. The watchdog counts from the last kick, which came at the check before, 20 ms after the fault." },
+            { "answer": 100, "feedback": "That is the watchdog alone. The supervisor keeps kicking until it has seen two misses." }
+          ],
+          "why": "The first check may still see the heartbeat move and the second sees one miss, so both kick, the last at 20 ms. The third gives up at 30 ms, and the watchdog expires 100 ms after the last kick, at 120 ms. The FIFO message, when the handler runs, ends the kicking at the very next check."
+        },
+        {
+          "type": "mc",
+          "prompt": "After a field reset, the crash record says core 0 hung inside <code>spin_lock_blocking(lock_cfg)</code>. Core 0's code around it is short and correct. What is the most likely cause?",
+          "options": [
+            "Core 1 faulted while it held lock_cfg",
+            "The spinlock hardware lost the release write",
+            "Core 0 claimed the lock twice in a row",
+            "The watchdog fired while the lock was free"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The lock bit stays set when its holder dies, and the next claim on the other core spins forever. The record should name both cores.",
+            "A write of any value releases a spinlock. A lost release is far less likely than a holder that never reached its release.",
+            "That is possible in principle, but you ruled it out by reading core 0's code. Look at the other core.",
+            "The record shows core 0 inside the claim, so the lock was taken when the watchdog fired."
+          ],
+          "why": "A spinlock records that it is taken, not who took it. Keep spinlock sections short and fault-free, and let the fault record name the core."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="win">You can trace a fault on one core through to its detection on the other: the handler's message, the stopped heartbeat and the watchdog. You can also turn two cores' cycle counts into one ordered timeline, or stamp the events from a shared timer so that no conversion is needed.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>The watchdog is kicked by one core only</h3>
+  <p>
+    <strong>Symptom:</strong> half the product stops, the other half keeps working, and the device never resets. <strong>Cause:</strong> the kick sits in core 0's loop and proves only that core 0 runs. <strong>Fix:</strong> kick only while every core's heartbeat moves, the check-in of lesson 86 applied to cores.
+  </p>
+  <h3>The fault handler blocks on the FIFO</h3>
+  <p>
+    <strong>Symptom:</strong> core 1 faults, but core 0 never gets the message and the record is sometimes missing. <strong>Cause:</strong> the handler calls <code>multicore_fifo_push_blocking()</code> while the FIFO is full, which waits forever, and the record was meant to be written after the push. <strong>Fix:</strong> write the record first, then push one word only if <code>multicore_fifo_wready()</code> says there is room.
+  </p>
+  <h3>Cycle counts from two cores compared directly</h3>
+  <p>
+    <strong>Symptom:</strong> the crash log shows a read before the write that fed it, and the code shows no way for that to happen. <strong>Cause:</strong> the cores run at different or changing clocks, so their CYCCNT values are on different scales. <strong>Fix:</strong> convert with each core's frequency over the whole interval, or better, stamp every entry from one shared fixed-rate timer.
+  </p>
+  <h3>The handler does not ask which core it is on</h3>
+  <p>
+    <strong>Symptom:</strong> the record always says "core 1 faulted", even after a core 0 crash. <strong>Cause:</strong> the handler was written for core 1, but both cores share the vector table, so it runs on either. <strong>Fix:</strong> read the CPUID with <code>get_core_num()</code> and store it in the record.
+  </p>
+  <h3>A clock raised before its voltage</h3>
+  <p>
+    <strong>Symptom:</strong> rare wrong results or random faults right after a performance mode is entered, and none at the low clock. <strong>Cause:</strong> the code switched the clock before the voltage range was raised and ready. <strong>Fix:</strong> follow the manual's order, raising the voltage range and waiting for its ready flag first, then the wait states, then the clock, and doing the reverse when slowing down.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>Multicore fault handling in products</h2></summary>
+  <p>
+    Teams that ship two-core products write the failure behaviour down as part of the design, much as lesson 96 will ask for deadlines. For each core, the document says who watches it, how fast a stall is found, what the other core does in the meantime and which reset follows. Reviewers then check that every lock taken on one core has a story for the case where that core dies while holding it.
+  </p>
+  <p>
+    A second habit is a shared crash record with one slot per core, each written only by its own core, so that two faults in quick succession do not overwrite each other. The record carries the timestamp from the shared timer, the core number, the reset reason each core read for itself, and the other core's heartbeat at that moment. When the device restarts, core 0 reads both slots and sends them to the log of lesson 88.
+  </p>
+  <p>
+    Processors built for safety go one step further and run two cores in lockstep, the same instructions on both with a comparator that flags any difference. Lockstep turns a silent wrong result into a detected fault, but both cores must share one clock to stay in step, so such a pair cannot raise one core's clock alone. Lesson 120 on functional safety introduces the standards that ask for this kind of hardware.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A fault is taken by the core that ran the faulting instruction. The other core sees nothing, because each core has its own NVIC and exception state.</li>
+    <li>On the RP2040 both cores share one vector table, so one HardFault handler serves both and must read the SIO CPUID to know which core faulted.</li>
+    <li>The bus fabric routes a bus error back to the master that made the request. An imprecise fault still reaches the right core but points at a later instruction.</li>
+    <li>The other core learns of a failure through a message from the handler, a heartbeat that stops or the watchdog. Kick the watchdog only while every core shows progress.</li>
+    <li>A spinlock held by a core that dies stays taken and can hang the other core. The STM32H745's HSEM records the owner and can release a dead core's locks.</li>
+    <li>CYCCNT counts its own core's clock, so convert with t = N / f<sub>core</sub>, and stamp shared logs from one fixed-rate timer such as the RP2040's 1 µs system timer.</li>
+    <li>Raise the voltage before the clock and lower the clock before the voltage. A clock above its voltage range gives wrong results, with no fault exception guaranteed.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "A pump controller: core 0 runs the display and kicks the watchdog in its main loop, core 1 runs the motor. In the field the motor stops, the display keeps updating and the unit never resets. What happened?",
+          "options": [
+            "Core 1 faulted or hung, and core 0 kept the watchdog fed",
+            "The watchdog failed, since it should reset on any fault",
+            "Core 0 faulted, so it could no longer reset the chip",
+            "The bus error went to core 0, which ignored it"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The kick proved only that core 0 was alive. Making the kick depend on core 1's heartbeat would have reset the unit.",
+            "A watchdog resets only when the kicks stop. Here core 0 kept kicking, so the watchdog did what it was told.",
+            "The display still updates, so core 0 is running. The silent failure is on core 1.",
+            "A bus error returns to the core that made the request. Core 0 never saw core 1's errors."
+          ],
+          "hint": "Which core's progress does the kick depend on?",
+          "why": "This is the opening scenario of the lesson. The fix is a core-level check-in: core 0 kicks only while core 1's heartbeat moves."
+        },
+        {
+          "type": "mc",
+          "prompt": "You write one <code>isr_hardfault</code> for an RP2040 design that uses both cores. Why must it call <code>get_core_num()</code>?",
+          "options": [
+            "Both cores use one vector table, so it runs on either core",
+            "Only core 0 can take a HardFault on the RP2040",
+            "The faulting core's number is pushed in the stacked frame",
+            "Core 1 needs its own NVIC enabled by the handler"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The SDK gives core 1 core 0's VTOR, so one handler serves both. The CPUID register tells them apart.",
+            "Each core has its own NVIC and takes its own faults. Core 1's fault runs the handler on core 1.",
+            "The stacked frame holds registers, the PC and xPSR, but not a core number. The SIO CPUID register gives that.",
+            "Each core's NVIC already exists and works. The handler's question is only which core it serves."
+          ],
+          "why": "Reading 0xD0000000, the SIO CPUID register, returns 0 on core 0 and 1 on core 1. A record without the core number sends the reader to the wrong code."
+        },
+        {
+          "type": "number",
+          "prompt": "A dual-core chip runs core A at 480 MHz. Core A's CYCCNT, zeroed at a shared start signal, reads 1 200 000 when it logs an event. How many milliseconds after the start was that?",
+          "answer": 2.5,
+          "tolerance": 0.01,
+          "unit": "ms",
+          "hint": "Use t = N / f<sub>core</sub>.",
+          "wrong": [
+            { "answer": 5, "feedback": "That uses 240 MHz, the other core's clock. Each counter is divided by its own core's frequency." },
+            { "answer": 1.2, "feedback": "That reads the count as microseconds at 1 MHz. CYCCNT counts core clock cycles." }
+          ],
+          "why": "1 200 000 / 480 000 000 Hz = 2.5 ms. Core B's 900 000 cycles at 240 MHz are 3.75 ms, so core A's event came first even though its count is larger."
+        },
+        {
+          "type": "number",
+          "prompt": "A Cortex-M4 core runs at 240 MHz. How many seconds pass before its 32-bit CYCCNT wraps back to zero?",
+          "answer": 17.9,
+          "tolerance": 0.01,
+          "unit": "s",
+          "hint": "Use t<sub>wrap</sub> = 2<sup>32</sup> / f<sub>core</sub>.",
+          "wrong": [
+            { "answer": 8.95, "feedback": "That is the wrap at 480 MHz. The slower core's counter takes twice as long." }
+          ],
+          "why": "4 294 967 296 / 240 000 000 Hz ≈ 17.9 s. A log that spans more than one wrap cannot be ordered from CYCCNT alone, while a 64-bit microsecond timer effectively never wraps."
+        },
+        {
+          "type": "mc",
+          "prompt": "An STM32U5 runs at 24 MHz in voltage range 4, and the firmware wants 160 MHz. Which order is correct?",
+          "options": [
+            "Range 1 and VOSRDY, booster, wait states, then the clock",
+            "The clock first, then range 1, then the wait states",
+            "Wait states and clock first, then range 1 and VOSRDY",
+            "Range 1 and the clock together, then the booster"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. RM0456 section 10.5.4 raises the voltage and waits for it, enables the booster above 55 MHz, sets the wait states and switches the clock last.",
+            "Running at 160 MHz in range 4, whose ceiling is 25 MHz, is outside the specification. The results may be wrong with no fault reported.",
+            "The clock still rises before the voltage is ready. The voltage range always comes first when going faster.",
+            "The booster must be ready before the clock goes above 55 MHz, so it cannot come after the switch."
+          ],
+          "why": "Going faster: voltage, booster, wait states, clock. Going slower: clock, wait states, voltage. The supply must always cover the clock that is running."
+        },
+        {
+          "type": "mc",
+          "prompt": "A Cortex-M3 HardFault report shows CFSR bit IMPRECISERR set and BFARVALID clear, and the stacked PC points to an <code>add</code>. What should you do first?",
+          "options": [
+            "Look at the stores just before that PC, or set DISDEFWBUF",
+            "Decode BFAR, since it holds the faulting address",
+            "Blame the add, because the stacked PC is the faulting instruction",
+            "Assume the other core made the access, as imprecise errors are shared"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. A buffered store faulted after the core had moved on. DISDEFWBUF in the Auxiliary Control Register makes every bus fault precise while you debug.",
+            "BFAR is not written for an imprecise fault, and BFARVALID being clear says so.",
+            "For an imprecise fault the stacked return address belongs to a later instruction, not the one that faulted.",
+            "The bus error still returned to the core that issued the store. Imprecise means late, not shared."
+          ],
+          "why": "PM0056 section 4.4.10: with IMPRECISERR set, no address goes to BFAR and the stacked return address is unrelated to the faulting instruction."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Core 1 has died and core 0 is still running the display. A colleague suggests calling <code>multicore_reset_core1()</code> and relaunching core 1 instead of letting the watchdog reset the chip. What would you ask before agreeing?",
+          "answer": "Whether core 1 might have died holding a spinlock or halfway through updating shared data. A restart of core 1 alone keeps the display alive, but every lock core 1 could have held must be released and every shared structure it wrote must be rebuilt or checked before it runs again, because the RP2040 does not record which core holds a spinlock. If that cannot be shown to be safe, the whole-chip reset is the better choice. I would also ask that the fault record is kept, so that the restart does not hide the bug."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "From lesson 66: core 0 and core 1 both run <code>count++</code> on a shared counter without a lock. Core 1 then faults in the middle of its read-modify-write. What can core 0 find when it next reads <code>count</code>?",
+          "options": [
+            "The old value, since core 1's store may never have happened",
+            "Always the new value, because the store is atomic",
+            "Garbage bits, because a fault corrupts SRAM",
+            "A bus error, because the word is now locked"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The read-modify-write is three instructions, and a fault between them leaves the store undone.",
+            "Each instruction is atomic, but the sequence of load, add and store is not.",
+            "A fault stops the core. It does not change memory the core had not yet written.",
+            "Plain SRAM has no lock. Only the spinlocks in the SIO behave like locks."
+          ],
+          "why": "The lost update of lesson 66 and the dying lock holder of this lesson have the same root: shared state changed in several steps by one core."
+        },
+        {
+          "type": "mc",
+          "prompt": "From lesson 40: an STM32F103 runs from the HSE crystal through the PLL at 72 MHz, and the clock security system is on. The crystal fails. What does the core run at next?",
+          "options": [
+            "The 8 MHz HSI, and an NMI tells the firmware",
+            "Nothing, because the core stops until reset",
+            "72 MHz from the PLL, which keeps running",
+            "The 40 kHz LSI, through the independent watchdog"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. RM0008 section 7.2.7: the hardware switches the system clock to the HSI, disables the PLL fed from the HSE and raises the CSS interrupt on the NMI vector.",
+            "The clock security system exists so that the core keeps running and can react.",
+            "The PLL's input was the HSE, so the PLL is disabled too.",
+            "The LSI clocks the independent watchdog only, never the core."
+          ],
+          "why": "Every timing based on 72 MHz is now nine times slower. A heartbeat timeout with no margin would then declare a healthy core dead."
+        },
+        {
+          "type": "mc",
+          "prompt": "Using lesson 39's MPU: an RP2040 core 1 task writes past the end of a protected region. Predict the exception core 1 takes.",
+          "options": [
+            "HardFault, since the M0+ has no MemManage exception",
+            "MemManage, which the MPU always raises",
+            "BusFault, since the write reached the bus",
+            "None, as core 0 handles the MPU for both cores"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. On the Cortex-M0+ MPU violations invoke the HardFault handler, RP2040 datasheet section 2.4.6.",
+            "MemManage exists on the M3, M4 and M7, not on the M0+.",
+            "The MPU blocks the access before it reaches the bus, and the M0+ has no BusFault exception either.",
+            "Each core has its own MPU and takes its own faults."
+          ],
+          "why": "On a dual Cortex-M0+ the one HardFault handler sees every fault from either core, which is why the record needs both the core number and the cause."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf" target="_blank" rel="noopener">RP2040 Datasheet</a>: read section 2.1.1 (the crossbar routes bus errors back), section 2.3 (the SIO, its CPUID register, spinlocks and FIFOs), section 2.3.2 (one NVIC per core), section 2.13 (the power-on state machine and WDSEL) and section 4.6.1 (the 1 µs system timer). For two cores on different clocks, read <a href="https://www.st.com/resource/en/reference_manual/rm0399-stm32h745755-and-stm32h747757-advanced-armbased-32bit-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener">RM0399</a> section 9.4.4, Figure 55 and section 11.3.6.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Walk me through what each core is doing, cycle by cycle, when core 1 faults inside a spinlock section on the RP2040."
+    Related: <a href="../reference/glossary.html#heartbeat">heartbeat</a>, <a href="../reference/glossary.html#clock-domain">clock domain</a>, <a href="../reference/glossary.html#watchdog">watchdog</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+<script src="../assets/anim.js"></script>
+</body>
+</html>

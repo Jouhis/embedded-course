@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Continuous integration · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0084">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Continuous integration</h1>
+  <p class="subtitle">Automatic checks on every push</p>
+
+  <div class="goal">
+    By the end of this lesson you can <strong>run the firmware checks locally with <code>verify_projects.py</code>, and say what each job of a firmware CI workflow does and why</strong>.
+  </div>
+
+  <h2>Checks that people forget to run</h2>
+  <p>
+    The last lessons introduced the checks one at a time, <a href="0082-unit-testing-on-the-host.html">lesson 82</a> running unit tests on the PC and <a href="0083-mocks-and-fakes.html">lesson 83</a> faking the bus so a driver could be tested without a sensor, while <a href="0041-the-build-pipeline.html">lesson 41</a> showed the build from source to ELF, map and hex file and <a href="0001-set-up-your-environment.html">lesson 1</a> installed the Arm toolchain on your PC. Each check works when run by hand, and the problem this lesson solves is that people forget to run them, or run them on a different machine.
+  </p>
+  <p>
+    On teams this happens often. A colleague changes a shared driver, runs the tests on a laptop with the right toolchain and a leftover file, and pushes, after which the build fails on the team's compiler or the simulation shows a boot loop that nobody tested. Continuous integration (CI) removes both problems, a server called a runner taking every push, starting from a clean machine and running a fixed list of checks in the same order, with the result recorded against the commit, so that a bad change is visible before a reviewer reads it.
+  </p>
+  <p>
+    In firmware work a CI job usually has five stages, the host unit tests, static analysis (lesson 85), the firmware build, the simulation and the keeping of outputs, while the habits deciding what reaches the pipeline, such as branches and code review, are in <a href="0081-git-workflow-code-review-doxygen.html">lesson 81</a>.
+  </p>
+
+  <figure>
+    <svg font-family="JetBrains Mono, monospace" viewBox="0 0 560 150" role="img" aria-label="Pipeline: host tests and static analysis run first, then the firmware build, then simulation, with artifacts kept">
+      <rect x="10" y="50" width="120" height="50" fill="none" stroke="currentColor"/>
+      <text x="70" y="72" text-anchor="middle" fill="currentColor" font-size="13">Host unit tests</text>
+      <text x="70" y="88" text-anchor="middle" fill="currentColor" font-size="11">PC gcc, ctest</text>
+      <rect x="10" y="10" width="120" height="30" fill="none" stroke="currentColor"/>
+      <text x="70" y="30" text-anchor="middle" fill="currentColor" font-size="13">Static analysis</text>
+      <rect x="170" y="30" width="120" height="70" fill="none" stroke="currentColor"/>
+      <text x="230" y="60" text-anchor="middle" fill="currentColor" font-size="13">Build firmware</text>
+      <text x="230" y="78" text-anchor="middle" fill="currentColor" font-size="11">Arm GCC, ELF and map</text>
+      <rect x="330" y="30" width="120" height="70" fill="none" stroke="currentColor"/>
+      <text x="390" y="60" text-anchor="middle" fill="currentColor" font-size="13">Simulate</text>
+      <text x="390" y="78" text-anchor="middle" fill="currentColor" font-size="11">wokwi-cli, timeout</text>
+      <rect x="450" y="30" width="100" height="70" fill="none" stroke="currentColor" stroke-dasharray="4 3"/>
+      <text x="500" y="60" text-anchor="middle" fill="currentColor" font-size="13">Artifacts</text>
+      <text x="500" y="78" text-anchor="middle" fill="currentColor" font-size="11">ELF, map, log</text>
+      <path d="M130 25 L170 60 M130 75 L170 70 M290 65 L330 65 M450 65 L450 65" stroke="currentColor" fill="none"/>
+    </svg>
+    <figcaption>Figure 1. Fast checks run first and stop the pipeline early. The simulation needs the firmware, so it waits for the build. The dashed box is what the job keeps for a human to read later.</figcaption>
+  </figure>
+
+  <h2>Runners, workflows, jobs, steps and exit codes</h2>
+  <p>
+    A <strong>runner</strong> is the machine that runs a job, the sample workflow using a hosted Linux runner, <code>ubuntu-latest</code>, which GitHub starts fresh for every job. On a clean machine nothing from your laptop is present, no installed tools, no leftover build folder and no environment variable, so a job that passes there shows that the change does not depend on something only you have.
+  </p>
+  <p>
+    A <strong>workflow</strong> is a YAML file describing when to run and what to do, organised into <strong>jobs</strong>, each made of <strong>steps</strong>, a step being either an action, a packaged piece of automation someone else wrote, or a <code>run:</code> block of shell commands. Jobs run in parallel unless linked with <code>needs:</code>, which makes one job wait for others to pass.
+  </p>
+  <p>
+    Every step reports success or failure through an <strong>exit code</strong>, the number a program returns when it stops, zero meaning success and any other value failure, and the CI server decides the outcome of a job from exit codes rather than from what the program printed. This matters because some tools print a warning and still exit with zero, as the static-analysis job below shows, a case that is also one of the common mistakes.
+  </p>
+  <p>
+    An <strong>artifact</strong> is a file a job keeps after it finishes (glossary: <a href="../reference/glossary.html#artifact-ci">artifact (CI)</a>), the useful firmware artifacts being the <code>.elf</code> for a debugger, the <code>.map</code> for the memory layout (lesson 41) and the <code>.hex</code> for flashing. When a run fails on the server, the artifact lets you examine the very binary that failed instead of a rebuilt one.
+  </p>
+
+  <h2>The order of the CI jobs</h2>
+  <p>
+    The jobs are ordered by cost. The host unit tests run in seconds on a plain Linux runner without any board toolchain, static analysis (lesson 85) comes next because it fails fast on warnings before anything is built for the board, and the firmware build uses one Arm GCC release pinned in the workflow, because a compiler change can move bugs and change code size, while the simulation comes last, because it needs the firmware and takes longest.
+  </p>
+  <p>
+    The simulation checks what the compiler cannot, the boot path, the startup code, the clock setup and the serial output, since a build that links cleanly can still hang at boot and only a run shows it. In a real project the simulation is also where a team checks the behaviour of the whole program with its peripherals, and a simulated board makes that check cheap enough for every push.
+  </p>
+
+  <div class="analogy">
+    <p>CI resembles a smoke alarm in a shared kitchen, checking the air every time someone cooks, which here means every push, so that a burnt pan is noticed while the cook is still at the stove rather than at dinner time, the release, when nobody remembers whose pan it was. The comparison breaks on coverage, though, because an alarm senses any smoke, whereas CI detects only the faults its checks were written for.</p>
+  </div>
+
+  <h2>Local checks with verify_projects.py</h2>
+  <p>
+    The course provides the same checks on your own machine. <code>tools/verify_projects.py</code> builds a project, lints its Wokwi diagram and checks that the paths in <code>wokwi.toml</code> point at real files, and with <code>--sim</code> it also runs the simulator. Its help text says that the expected serial text comes from a line in <code>main.c</code> of the form <code>// EXPECT: &lt;text&gt;</code>, which the script reads with the regular expression <code>//\s*EXPECT:\s*(.+)</code> and passes to the simulator as <code>--expect</code>, while without the line the script still runs the simulator but with no text to check.
+  </p>
+  <p>
+    That last point is why the convention matters. The course's <code>tools/sim.py</code> wraps the Wokwi command-line tool, running the firmware for a time limit and deciding pass or fail, and with no expected text a run that reaches its time limit without an error counts as a pass, so a missing <code>EXPECT</code> line quietly weakens the check.
+  </p>
+
+  <h2>Wokwi CLI options for tests</h2>
+  <p>
+    <code>wokwi-cli</code> runs a project headless, without a window, its options being documented on the <a href="https://docs.wokwi.com/wokwi-ci/cli-usage" target="_blank" rel="noopener">CLI usage page</a>, and the table lists those a test needs.
+  </p>
+  <table>
+    <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>--timeout &lt;ms&gt;</code></td><td>Simulated milliseconds before the run stops. The default is 30000. It is simulated time, not wall-clock time.</td></tr>
+      <tr><td><code>--expect-text &lt;text&gt;</code></td><td>The run passes only if this text appears in the output (the serial monitor).</td></tr>
+      <tr><td><code>--fail-text &lt;text&gt;</code></td><td>The run fails as soon as this text appears, for example <code>HardFault</code>.</td></tr>
+      <tr><td><code>--serial-log-file &lt;path&gt;</code></td><td>Saves the serial output, so you can read the log of a failed run.</td></tr>
+      <tr><td><code>--scenario &lt;path&gt;</code></td><td>Runs a YAML file of steps (below).</td></tr>
+      <tr><td><code>--timeout-exit-code &lt;number&gt;</code></td><td>The process exit code when the timeout is reached. The default is 42.</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    The timeout is simulated time. A 10000 ms timeout is 10 simulated seconds, and the simulator may run faster or slower than the clock on the wall. The GitHub Action has its own default, 10000, and the sample sets it explicitly.
+  </div>
+
+  <h2>Worked example: one push through the pipeline</h2>
+  <p>
+    We follow one push through the sample workflow with the project's real numbers. The LED period is 1 000 ms, so <code>led_half_period_ms(1000)</code> returns 500, the function in <code>src/led_pattern.c</code> halving the period, and the firmware prints <em>LED on</em>, waits 500 ms, prints <em>LED off</em> and repeats, under a simulation timeout of 10 000 ms of simulated time. Before reading the steps, predict which jobs run in parallel and which wait.
+  </p>
+  <ol class="steps">
+    <li><strong>The push starts the run.</strong> The workflow says <code>on: push</code> and <code>on: pull_request</code>, so GitHub starts it on the runner pool for every push and every pull request.</li>
+    <li><strong>Two jobs start at once.</strong> <code>host-tests</code> and <code>static-analysis</code> have no <code>needs:</code> line, so they run in parallel, each starting with <code>actions/checkout</code>, which copies the repository onto the clean runner.</li>
+    <li><strong>The host tests build and run.</strong> The job installs CMake and Ninja, configures and builds the host-tests folder and runs <code>ctest --output-on-failure</code>, the test <code>led_half_period_ms</code> checking that 1000 gives 500, 5 gives 2 and 0 or 1 give 1, and if any test fails, ctest exits with a failure code and the job stops.</li>
+    <li><strong>Static analysis runs cppcheck.</strong> It checks the pure C sources and the host-test folder with <code>--enable=warning,style</code>, and the flag <code>--error-exitcode=1</code> is what makes a finding fail the job, since without it the exit code is 0 and the job stays green, as the mistakes section shows.</li>
+    <li><strong>The firmware job waits.</strong> <code>firmware</code> has <code>needs: [host-tests, static-analysis]</code>, so it starts only after both pass, installs Arm GCC release 15.3.Rel2, builds in Debug and uploads the <code>.elf</code>, <code>.hex</code> and <code>.map</code> as an artifact named <em>firmware</em>.</li>
+    <li><strong>The simulation runs last.</strong> <code>simulate</code> waits for <code>firmware</code>, downloads the artifact into the build folder and runs the Wokwi action with <code>timeout: 10000</code> and <code>expect_text: 'LED on'</code>, the first <em>LED on</em> appearing soon after boot, so the text is found early, while a run that never showed it would stop at 10 simulated seconds, about ten blink cycles.</li>
+    <li><strong>The result comes back.</strong> If <em>LED on</em> appears, the simulator exits with 0 and the job passes, whereas if it never appears, the run fails at the timeout, and either way the firmware job's artifacts stay available for a human to open.</li>
+  </ol>
+  <p>
+    The local equivalent of steps 3 to 6 is <code>python -I tools/verify_projects.py 0082</code> for the build, lint and path check, and the same command with <code>--sim</code> for the simulation. The local run cannot replace the pipeline, because it runs on your machine with its toolchain, but it catches most problems early, so the pipeline only confirms what you already saw.
+  </p>
+
+  <h2>Wokwi automation scenarios</h2>
+  <p>
+    <code>--expect-text</code> answers one question, whether a given text appears, whereas a scenario answers a sequence of questions in order, being a YAML file of steps, a feature the Wokwi docs mark as alpha, so its format may change. The sample has one, <code>smoke.scenario.yaml</code>.
+  </p>
+  <pre><code class="language-yaml">name: 'LED blinks on the serial monitor'
+version: 1
+author: 'course'
+steps:
+  - wait-serial: 'LED on'
+  - delay: 500ms
+  - wait-serial: 'LED off'</code></pre>
+  <p>
+    The file reads as a script for the simulator, the first step blocking until <em>LED on</em> appears, the second waiting 500 ms of simulated time, one half period of the blink, and the third waiting for <em>LED off</em>, so a test with this scenario checks that the LED toggles, which the single-text test does not. The automation page lists the other step types, <code>expect-pin</code> checking a pin level, <code>set-control</code> changing a part such as a button and <code>write-serial</code> sending text to the firmware, and since the feature is alpha, the page is worth checking before depending on any step.
+  </p>
+  <p>
+    The scenario runs from the project folder with <code>wokwi-cli . --scenario smoke.scenario.yaml</code>, its path being relative to the project root, as the <a href="https://docs.wokwi.com/wokwi-ci/automation-scenarios" target="_blank" rel="noopener">automation scenarios page</a> describes.
+  </p>
+
+  <h2>The workflow file line by line</h2>
+  <p>
+    GitHub reads workflows only from <code>.github/workflows/</code> at the root of the repository, so the sample's <code>projects/0084-continuous-integration/.github/workflows/ci.yml</code> is a copy for reading rather than a file GitHub runs from this folder. It has four jobs, <code>host-tests</code>, <code>static-analysis</code>, <code>firmware</code> and <code>simulate</code>, and the lines that matter follow.
+  </p>
+  <pre><code class="language-yaml">on:
+  push:
+  pull_request:</code></pre>
+  <p>
+    The <code>on:</code> block lists the events that start the workflow, here a push to any branch and a pull request, so a pull request from your own branch runs the workflow twice, once for the push and once for the pull request, a cost a branch filter can later reduce.
+  </p>
+  <pre><code class="language-yaml">static-analysis:
+  steps:
+    - name: Check the pure C sources
+      run: &gt;
+        cppcheck --enable=warning,style --inline-suppr --error-exitcode=1 --std=c11 --quiet
+        projects/0084-continuous-integration/src
+        projects/0084-continuous-integration/host-tests</code></pre>
+  <p>
+    The <code>run: &gt;</code> form folds the following lines into one shell command, in which <code>--enable=warning,style</code> turns on the warning and style checks, as in lesson 85, and <code>--inline-suppr</code> lets a source file silence one finding with a comment, so that a known false alarm does not block the team while each suppression stays visible in review. <code>--error-exitcode=1</code> makes cppcheck return 1 when it reports anything, so the step fails, <code>--std=c11</code> sets the language standard, and the two paths are the folders to check.
+  </p>
+  <pre><code class="language-yaml">firmware:
+  needs: [host-tests, static-analysis]
+  steps:
+    - uses: carlosperate/arm-none-eabi-gcc-action@v1
+      with:
+        release: '15.3.Rel2'</code></pre>
+  <p>
+    <code>needs:</code> makes the job wait until both listed jobs pass, the <code>uses:</code> line runs an action, a packaged step by another author, and <code>with:</code> sets its inputs, the input here choosing which Arm GCC release to install, with <code>15.3.Rel2</code> given as the example in the action's README. A real project pins one release in both the workflow and the developer setup, and since your laptop has Arm GNU 14.2 from lesson 1 and two releases can produce different code, the difference is worth raising in review (the checklist is in <a href="0081-git-workflow-code-review-doxygen.html">lesson 81</a>).
+  </p>
+  <pre><code class="language-yaml">simulate:
+  if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository</code></pre>
+  <p>
+    This condition runs the job when the event is not a pull request, or when the pull request comes from this same repository, so a pull request from a fork, having a different repository name, skips the job. GitHub does not pass repository secrets to a workflow triggered from a forked repository, so without this line the job would run without a token and fail, which makes skipping the correct result, the simulation being impossible for an outside contributor while the other jobs still run.
+  </p>
+  <pre><code class="language-yaml">- name: Run the simulation
+  uses: wokwi/wokwi-ci-action@v1
+  with:
+    token: ${{ secrets.WOKWI_CLI_TOKEN }}
+    path: projects/0084-continuous-integration
+    timeout: 10000
+    expect_text: 'LED on'</code></pre>
+  <p>
+    The action takes the token from the repository secret named <code>WOKWI_CLI_TOKEN</code>, the expression <code>${{ secrets.WOKWI_CLI_TOKEN }}</code> letting the workflow read a secret without writing its value into the file. The <code>path</code> input points at the folder with <code>wokwi.toml</code>, <code>timeout</code> and <code>expect_text</code> match the CLI options in the table above, and the action's README lists further inputs such as <code>fail_text</code> and <code>scenario</code>.
+  </p>
+  <div class="warning">
+    Never put a token in the YAML file or in a commit. Anyone who can read the repository can read the file, and the token lets them run simulations under your account. Store it in the repository settings as a secret, and reference it as <code>${{ secrets.WOKWI_CLI_TOKEN }}</code>. Pull requests from forks do not receive secrets, which is why the sample's <code>simulate</code> job has an <code>if</code> line.
+  </div>
+
+  <h2>What a CI simulation proves</h2>
+  <p>
+    The simulation proves that the firmware boots on the simulated board, that the code path to the expected text runs and that nothing faults before the text appears, but not that the blink has the right speed on a real board, because the simulator's clock and peripherals are a model. The limits in <code>NOTES.md</code> matter here, some peripherals not being simulated on the Blue Pill, so a test depending on them cannot pass in the pipeline, and a good CI design uses the simulation for what it can check and leaves the rest to hardware tests.
+  </p>
+  <p>
+    The sample's <code>main.c</code> carries the expected text on a line of its own, <code>// EXPECT: LED on</code>, the convention the local script reads and that the pipeline's <code>expect_text</code> input repeats, and keeping the two in step prevents a common error, which the mistakes section describes.
+  </p>
+
+  <h2>Try it on your machine</h2>
+  <ol class="steps">
+    <li>In a terminal at the workspace root, run <code>python -I tools/verify_projects.py 0082</code>, which builds the sample, lints its diagram and checks the <code>wokwi.toml</code> paths, printing a line starting <em>ok</em> with the project path and then <em>1/1 projects ok</em>.</li>
+    <li>Run the host tests with <code>python -I tools/build.py projects/0084-continuous-integration/host-tests --test</code>, whose last summary line in a real run is <em>100% tests passed out of 1</em>, followed by a line with the total test time.</li>
+    <li>Open <code>projects/0084-continuous-integration/.github/workflows/ci.yml</code>, find the job that runs <code>cppcheck</code> and say which of its options turns a finding into a failed job, the answer being <code>--error-exitcode=1</code>, and then what the job would do without that option.</li>
+    <li>Find where the sample's <code>main.c</code> tells the simulation what text to expect, and explain from the regular expression in <code>tools/verify_projects.py</code> why the line must use two slashes and the word <code>EXPECT:</code> in that exact form. Then change the line to a block comment, run the verify command again and say what changes in the output, the answer being nothing on screen, because the default run does not simulate, which is exactly why this mistake is hard to see.</li>
+    <li>Optionally, with a token, create one at <a href="https://wokwi.com/dashboard/ci" target="_blank" rel="noopener">wokwi.com/dashboard/ci</a> and run <code>setx WOKWI_CLI_TOKEN "your-token"</code> in PowerShell, then open a new terminal, since <code>setx</code> does not change the current shell, and run <code>python -I tools/verify_projects.py 0082 --sim</code>. This machine has no token set, so this step has not been run for this lesson.</li>
+  </ol>
+  <details>
+    <summary>Hint</summary>
+    <p>The expect line is read by a regular expression rather than the C compiler, in the lines of <code>tools/verify_projects.py</code> that read <code>EXPECT</code>, the pattern looking for two slashes, optional spaces, the word EXPECT and a colon without requiring the line to start at column 1.</p>
+  </details>
+  <p>
+    The reference is in <code>projects/0084-continuous-integration</code>, with the firmware sources in <code>src/led_pattern.c</code> and the host tests in <code>host-tests/</code>, plain C that can be read in a minute.
+  </p>
+
+  <div class="win">You can run the same checks as the CI pipeline on your laptop and say what each job of the workflow is for, a green local run being the first gate and the pipeline the second.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>cppcheck without an error exit code</h3>
+  <p>
+    The static-analysis job stays green with error lines in its log, because cppcheck exits with 0 even when it prints findings, as cppcheck 2.22.0 did on this machine when run on the lesson 85 starter with the warning and style checks on, printing several errors and style findings, whereas with <code>--error-exitcode=1</code> the same run exited with 1. Add the flag, as the sample does.
+  </p>
+  <h3>A missing or misspelled EXPECT line</h3>
+  <p>
+    <code>verify_projects.py --sim</code> passes without ever checking the text, because the script found no expected text and ran the simulator without one, so a run reaching its timeout counted as a pass and the check meant to prove <em>LED on</em> proved nothing. Keep the line exactly in the form <code>// EXPECT: text</code>, with the two slashes, and check the log once after adding it.
+  </p>
+  <h3>A secret committed in the workflow file</h3>
+  <p>
+    A token appears in <code>git log</code>, because a developer pasted it into <code>ci.yml</code> to test it and committed the change, so anyone reading the history can run simulations under the account. Revoke the token, create a new one, store it as a repository secret and remove the value from the file before the next commit.
+  </p>
+  <h3>A CI compiler that differs from the laptop's</h3>
+  <p>
+    A warning appears only in CI, or the map file sizes differ between the two, because the laptop has Arm GNU 14.2 while the workflow installs 15.3.Rel2. Pin the same release in the setup script and the workflow, or record the difference in the project so the next person knows it is there.
+  </p>
+  <h3>A timeout in the wrong unit</h3>
+  <p>
+    The run ends before the first line prints and reports the expected text missing, because a developer wrote <code>timeout: 10</code> meaning ten seconds, whereas the value is in simulated milliseconds, so the run lasted 10 ms. Write the unit in a comment next to the value, or give the value in milliseconds, as the sample does.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>The pipeline as a merge gate</h2></summary>
+  <p>
+    In a professional team the pipeline is a gate, the repository being configured so that a merge is blocked until the required checks pass, whose names belong to the project's configuration and appear in each pull request. Reviewers read changes to the workflow file itself with care, because such a change can weaken the gate, for example by removing <code>--error-exitcode</code> or adding a job that skips the tests, so changing the pipeline is a code change and receives the same review.
+  </p>
+  <p>
+    Teams separate fast checks from slow ones, as the sample does, so that a developer learns about a compile error in minutes and a simulation failure later, and they keep the outputs of each run, because when a field report for a release arrives weeks later, the artifact of that release's pipeline run is the binary to decode (lesson 86), which a pipeline keeping no artifacts makes impossible.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>CI runs a fixed list of checks on a clean runner for every push, so a result does not depend on one laptop.</li>
+    <li>A workflow has jobs made of steps, <code>needs:</code> orders the jobs, and a job passes or fails by exit code.</li>
+    <li>The firmware pipeline runs host tests and static analysis first, then the build and then the simulation, keeping the build outputs as artifacts.</li>
+    <li>cppcheck exits with 0 even when it reports findings unless <code>--error-exitcode=1</code> is passed.</li>
+    <li>The simulator's timeout is in simulated milliseconds, the default CLI timeout of 30000 being 30 simulated seconds.</li>
+    <li>The expected serial text comes from a <code>// EXPECT:</code> line in <code>main.c</code>, and a missing line quietly weakens the check.</li>
+    <li>Secrets live in repository settings and are withheld from a fork's pull request, so the simulation job is skipped for forks.</li>
+    <li>The toolchain release is pinned in both the workflow and the setup, and a change to the workflow is treated as a code change.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "The static-analysis job is green, yet its log prints cppcheck <em>error</em> lines. The step runs <code>cppcheck --enable=warning,style --inline-suppr --std=c11 --quiet</code> on the sources. What is the most likely cause?",
+          "options": [
+            "The step has no --error-exitcode=1, so cppcheck exits with 0",
+            "The --std=c11 flag makes cppcheck print errors as notes",
+            "The job ran before the firmware job, so the errors were late",
+            "The workflow file is named ci.yml, which GitHub ignores"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. cppcheck returns 0 when it reports findings unless you pass --error-exitcode=1. Read the output, and add the flag so the job fails on findings.",
+            "--std sets the language standard. It does not change what cppcheck reports, so the errors would still appear in the output.",
+            "The order of jobs does not change the exit code. The static-analysis step decides its own result, and it is green here because the step exits 0.",
+            "GitHub runs the .yml files in .github/workflows, so the name is not the cause. A skipped job would not print cppcheck lines at all."
+          ],
+          "hint": "The job's result comes from the exit code, not from the text in the log. Which option turns a finding into a non-zero exit?",
+          "why": "A green job with error lines in its log is the classic gap: the result comes from the exit code, not from the text. Lesson 84 calls this its first common mistake."
+        },
+        {
+          "type": "mc",
+          "prompt": "A pull request comes from a fork of the repository. The <code>simulate</code> job shows as skipped. Why is that the right result?",
+          "options": [
+            "Forks get no repository secrets, so the simulation has no token",
+            "Forks may only run the host tests, by a rule in the Wokwi docs",
+            "The simulator cannot run firmware built from a fork",
+            "The job waits for a maintainer to approve the pull request"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The if line skips the job when the pull request comes from another repository, because the secret is not passed there. The other jobs still run.",
+            "The sample does not say that. The skip comes from the if line and the missing secret, and the other jobs still run.",
+            "The simulator is not checking where the code came from. The if line compares the repository names and skips the job.",
+            "No approval step is in the workflow. The if line is the only condition, and it looks at the repository name."
+          ],
+          "hint": "Which line of the job decides whether it runs, and what does a fork lack?",
+          "why": "Skipping is the honest result: without the token the job would fail anyway, and the rest of the pipeline still checks the change."
+        },
+        {
+          "type": "number",
+          "prompt": "A reviewer reads <code>timeout: 10000</code> in the simulate job and says it allows ten thousand seconds. How long may the simulation run?",
+          "answer": 10,
+          "tolerance": 0,
+          "unit": "s",
+          "wrong": [
+            {
+              "answer": 10000,
+              "feedback": "That is the reviewer's mistake, taking the value as seconds. The timeout is in simulated milliseconds, so 10000 ms is 10 seconds."
+            }
+          ],
+          "hint": "The CLI timeout counts milliseconds of simulated time.",
+          "why": "The CLI timeout is in simulated milliseconds. Write the unit in a comment next to the value, so the next reader does not make the same mistake."
+        },
+        {
+          "type": "formula",
+          "prompt": "A handler's entry takes <em>N</em> clock cycles, and the core runs at <em>f</em> hertz. Write the time <em>t</em> the entry takes, in seconds, using N and f.",
+          "vars": [
+            "N",
+            "f"
+          ],
+          "answer": "N/f",
+          "display": "t = N ÷ f",
+          "examples": [
+            "N/f",
+            "N÷f",
+            "N*f^-1",
+            "(N)/(f)"
+          ],
+          "wrong": [
+            {
+              "answer": "N*f",
+              "feedback": "That gives cycles times hertz, which has no meaning here. Time is the cycle count divided by the cycles per second."
+            },
+            {
+              "answer": "f/N",
+              "feedback": "That is the inverse: hertz per cycle. A count divided by a rate gives a time."
+            }
+          ],
+          "hint": "Think of N ticks of a clock that ticks f times each second. How many seconds is that?",
+          "why": "The clock period is 1/f, so N cycles take N/f seconds. At 8 MHz, 12 cycles take 12 divided by 8 million, which is 1.5 microseconds, the entry cost from lesson 74."
+        },
+        {
+          "type": "mc",
+          "prompt": "A developer changes <code>// EXPECT: LED on</code> in <code>main.c</code> to <code>/* EXPECT: LED on */</code>, then runs the local simulation. What does the run now check?",
+          "options": [
+            "Nothing: no expected text, so reaching the timeout passes",
+            "It fails, because the block comment is a syntax error",
+            "It still checks LED on, read from the block comment",
+            "It fails at compile time, since EXPECT is not a keyword"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The script's pattern needs two slashes, so it finds no text, and a run that reaches the timeout counts as a pass. The check is silently weaker.",
+            "A block comment is valid C, so the build is fine. The problem is that the script does not read it.",
+            "The script reads only the two-slash form. The block comment is ignored, so no text reaches the simulator.",
+            "EXPECT is only a word inside a comment, and the compiler never reads comments. Nothing fails at compile time."
+          ],
+          "hint": "Look at the pattern the script uses to read the line, from the lesson.",
+          "why": "This is the silent failure the lesson warns about: the check looks present but tests nothing. Keep the line in the two-slash form, and check the log once after you add it."
+        },
+        {
+          "type": "mc",
+          "prompt": "The firmware job passes on CI, but its map file is larger than the one from a laptop with Arm GNU 14.2. What is the best fix?",
+          "options": [
+            "Pin one Arm GCC release in both the workflow and setup",
+            "Raise the simulation timeout so the run can finish",
+            "Remove the map file from the stored artifacts entirely",
+            "Give forks access to the repository secrets"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. Two releases can produce different code, so pin the same one in both places. Then a size change comes from your code, not from the compiler.",
+            "The timeout controls the simulation, not the size of the build. A bigger map file is a compiler question.",
+            "Dropping the map file removes the evidence you need. Lesson 84 keeps the .map so a reviewer can read the layout.",
+            "Forks get no secrets by design, and that is not what changed the map file. The fix is the compiler pin."
+          ],
+          "hint": "What differs between the two builds: the code, the settings or the tools?",
+          "why": "This is the fourth common mistake in lesson 84. A different compiler gives different code, so pinning one release makes a size change mean something."
+        },
+        {
+          "type": "mc",
+          "prompt": "A developer committed a Wokwi token into <code>ci.yml</code> and pushed it. Deleting the value in the next commit does not remove it from the history. What should happen first?",
+          "options": [
+            "Revoke the token and create a new one, stored as a secret",
+            "Delete the latest commit and force-push over it",
+            "Rename the secret so the old token stops working",
+            "Add ci.yml to .gitignore so git forgets the file"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The token stays in the history, so the old one must be revoked. Then store the new one as a repository secret and remove the value from the file.",
+            "Rewriting the commit does not make the token secret again. Treat the old token as known, and revoke it.",
+            "A secret's name does not control the token. Only revoking the token stops it working.",
+            ".gitignore affects files that are not tracked yet. The file is already in the history, so ignoring it does not remove the token."
+          ],
+          "hint": "Once a secret has been in a commit, what can you no longer assume about it?",
+          "why": "A token in the history is compromised, so the first step is to revoke it. Fixing the file comes after that, as the warning in the lesson describes."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A teammate says: 'I ran verify_projects.py and it passed, so the pipeline is redundant.' Explain why the pipeline still matters, and name one thing it adds.",
+          "hint": "What does a clean runner start with that your laptop does not?",
+          "answer": "The local run uses your machine's files and toolchain. The pipeline starts a clean runner with the pinned release and nothing left over, on every push, so the check does not depend on one person's setup. It also keeps the outputs of each run, so a later field report can be matched to the binary that passed."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "number",
+          "prompt": "From lesson 74: entry into a Cortex-M3 interrupt takes 12 cycles. At 8 MHz, a latency budget of 2 µs is set. How many microseconds does the entry alone take?",
+          "answer": 1.5,
+          "tolerance": 0.02,
+          "unit": "µs",
+          "wrong": [
+            {
+              "answer": 12,
+              "feedback": "12 is cycles, not time. At 8 MHz there are 8 cycles in each microsecond, so 12 cycles take 1.5 µs."
+            }
+          ],
+          "hint": "8 MHz means 8 cycles in every microsecond.",
+          "why": "The entry alone takes 1.5 µs, which leaves 0.5 µs of the 2 µs budget for everything else. A latency check in CI needs this arithmetic, not an estimate."
+        },
+        {
+          "type": "mc",
+          "prompt": "From lesson 41: a CI job keeps <code>blink.map</code> along with the ELF. What question does the map file answer that a passing test run cannot?",
+          "options": [
+            "Where each section sits in memory and how large it is",
+            "Whether the unit tests passed on this commit",
+            "Which compiler version built the firmware",
+            "Whether the simulated LED blinked on time"
+          ],
+          "answer": 0,
+          "feedback": [
+            "Right. The map lists the sections, their addresses and their sizes. That is how a reviewer sees flash or RAM grow, which a green run cannot show.",
+            "The test result is in the test log and its summary line, not in the map file.",
+            "The compiler version is a build setting, not a layout question. The workflow pins it, and the map answers a different question.",
+            "The simulator's result is in the serial log. The map file is a record of the layout the linker produced."
+          ],
+          "hint": "Think about what the linker writes down that a test cannot see.",
+          "why": "Lesson 41 reads the map file and the section sizes after every change. CI keeps it so a reviewer can compare two builds."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://docs.wokwi.com/wokwi-ci/getting-started" target="_blank" rel="noopener">Wokwi CI: getting started</a>, then <a href="https://docs.wokwi.com/wokwi-ci/cli-usage" target="_blank" rel="noopener">CLI usage</a> for the flags (checked for this lesson: the option names, the 30000 ms default and the simulated-time note). Use the <a href="https://docs.wokwi.com/wokwi-ci/automation-scenarios" target="_blank" rel="noopener">automation scenarios page</a> for the YAML steps, which it marks as alpha. For the fork rule, GitHub's page on <a href="https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions" target="_blank" rel="noopener">using secrets in GitHub Actions</a> says secrets are not passed to a workflow triggered from a forked repository.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Walk me through what happens in the simulate job, step by step, from checkout to the expect-text check."
+    Related: <a href="0082-unit-testing-on-the-host.html">Lesson 82: unit testing on the host</a>, <a href="0078-driver-design-and-hardware-abstraction.html">Lesson 78: driver design and the HAL seam</a> (why the LED logic is a pure module), and <a href="0041-the-build-pipeline.html">Lesson 41: the build pipeline</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

@@ -13,19 +13,63 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
 
 ## 0.2.0 (in development)
 
-- **Two new lessons, and the lessons after them renumbered.** Lessons 85 to 93 move up by one and
-  94 to 121 by two, with their project folders. Saved progress, checkpoint scores and estimates
-  move to the new numbers on the first visit.
-  - **85 Multicore faults and clock domains** (concept): which core takes a fault, how the other
+- **New lessons, and the lessons after them renumbered.** The course grows from 121 to 129
+  lessons. Compared with 0.1.6, lessons 60 to 63 move up one, 64 to 84 up two, 85 to 93 up three,
+  94 to 103 up four, 104 to 107 up six, 108 up seven and 109 to 121 up eight, with their project
+  folders. Saved progress, checkpoint scores and estimates move to the new numbers on the first visit.
+  - **60 Motors and motor drivers**: an H-bridge and shoot-through, the DRV8833's forward, reverse,
+    coast and brake, PWM in fast and slow decay, stepper motors and the A4988's STEP and DIR, step
+    timing and a constant-acceleration ramp. The project `projects/0060-stepper` turns a stepper four
+    revolutions each way with a ramp timed by an SDK alarm.
+  - **65 DMA on the RP2040**: a channel's four registers, transfer size and increments, the data
+    request that paces it, the ADC's FIFO and DMA checklist, and a write ring buffer. The project
+    `projects/0065-adc-dma` captures ADC samples at 1 kHz into RAM while the CPU stays free, then keeps
+    the newest 64 in a ring. ADC-paced DMA now runs in Wokwi's RP2040, which it did not in October.
+  - **87 Multicore faults and clock domains** (concept): which core takes a fault, how the other
     core finds out, spinlocks left held by a core that stopped, restarting one core or the chip,
     timestamps from cores at different clocks, and raising a core's clock safely.
-  - **95 Hardware trace**: an event trace in a RAM ring buffer, unwrapping 16-bit timestamps,
+  - **97 Hardware trace**: an event trace in a RAM ring buffer, unwrapping 16-bit timestamps,
     reading a timeline, DWT, ITM and SWO on the Cortex-M3, and the FreeRTOS trace hooks. The
-    project `projects/0095-trace-buffer` records a trace on the Blue Pill in Wokwi.
+    project `projects/0097-trace-buffer` records a trace on the Blue Pill in Wokwi.
+  - **108 Wireless basics** (concept): power levels in dBm, free-space path loss with a worked 10 m
+    link, why the radio's on-time sets battery life, BLE's channels and advertising, GAP roles,
+    connection interval and peripheral latency, GATT services, characteristics, notifications and
+    indications, and a coin-cell tracker's power budget. Wokwi simulates the Pico 2 W's Wi-Fi but not
+    Bluetooth, so this lesson has no project.
+  - **109 Networking on the Pico 2 W**: the CYW43439 and its driver, joining as a station, DHCP, DNS,
+    ARP, IP and TCP, MQTT's packets, topics and quality of service with a byte-by-byte PUBLISH, and
+    lwIP's callbacks. The project `projects/0109-wifi-mqtt` connects to Wokwi's Wi-Fi and makes an
+    MQTT round trip through a public test broker.
+- **Parts 9 to 11.** Part 9 is now *Signals, Motion, and Control*. Its four optional overview lessons
+  (KiCad, Embedded Linux, Rust, functional safety) form a new Part 10, *Electives*, and the capstone
+  becomes Part 11.
 - **Trace explorer** (`assets/tracelog.js`): paste a trace or pick an example (late samples,
   interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
   gap of each lane.
-- Checkpoints 6 and 7 have questions on the new lessons; the glossary has ten new terms.
+- Checkpoints 6, 7 and 8 have questions on lessons 87, 97, 108 and 109; the glossary has 29 new terms
+  for them.
+- **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
+  projects; run `tools/setup.py` again to add them to an existing install.
+- The power-budget calculator (`assets/budget.js`) takes a lesson's own values and preset buttons from
+  `data-` attributes.
+- **Look inside: devices and concepts.** The gallery is split in two on the course index and in `inside/`.
+  - **Devices** (9): the keyboard, kettle, bottling line, car's brakes, microwave and elevator, plus three new
+    ones: **wireless earbuds** (a radio link into an RX ring, a DMA ping-pong feeding I2S, single vs double
+    buffering), an **item tracker** (sleep and BLE advertising, UWB ranging, the coin-cell budget) and a
+    **drone** (IMU over SPI, a complementary filter with its estimate drawn beside the true attitude, a PID loop
+    with four gain presets, a low-battery landing).
+  - **Concepts** (10), each going one level deeper than a device page: **from reset to main** (the lesson 42
+    build stepped one instruction at a time, with its real addresses, registers and memory words, and four bugs
+    to switch on), **registers and the memory map** (the RP2040 SIO registers bit by bit, the bus accesses of
+    `|=` against SET/CLR, an interrupt that loses an update, volatile), **driving a load**, **interrupts** (the
+    NVIC, the eight-word stacked frame, EXC_RETURN, IPSR, nesting and tail-chaining), **PWM** (the counter,
+    compare and preload from 1/1000× to real time), **ADC sampling** (successive approximation bit by bit,
+    resolution, averaging, aliasing), **serial buses** (one byte over UART, I2C and SPI with shift registers and
+    a field-by-field frame), **DMA** (the channel's CNDTR, HT and TC), **RTOS scheduling** (priority inversion
+    and inheritance) and the **firmware update**, moved here from the devices.
+  - Removed: the 3D printer, the electric toothbrush and the fitness tracker.
+  - Every demo can now run slow enough to follow one event; the shared kit's analyzer can change its window
+    (`setSecs`) to follow the speed.
 
 ## 0.1.6 (2026-12-11)
 

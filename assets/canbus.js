@@ -1,4 +1,4 @@
-/* CAN arbitration and bit stuffing (lesson 102). Load after course.js.
+/* CAN arbitration and bit stuffing (lesson 104). Load after course.js.
  *
  *   <div class="widget canbus"></div>
  *

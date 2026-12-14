@@ -18,7 +18,7 @@
 #define LOG_PERIOD_MS     1000u
 
 /* Wrap-safe deadline check. The millisecond counter wraps after about 49 days, and the signed
- * difference still compares correctly across the wrap (lesson 73). */
+ * difference still compares correctly across the wrap (lesson 75). */
 static bool due(uint32_t now, uint32_t deadline) {
     return (int32_t)(now - deadline) >= 0;
 }

@@ -3,7 +3,7 @@
 **Mission (draft):** Learn embedded development from the electronics up, and finish with a complete, tested capstone project.
 **Learner:** Already programs; new to electronics.
 **Platforms:** Raspberry Pi Pico (RP2040, Pico SDK, C) and STM32 Blue Pill (STM32F103, CMSIS + HAL), simulated with Wokwi in VS Code.
-**Size:** 123 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 65, 96 to 101 and 111 to 114, Lab 6 and Checkpoint 7.
+**Size:** 129 lessons, 6 labs, 8 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 116 and 117 to 120, Lab 6 and Checkpoint 7.
 
 **Legend**
 - 🔧 lab
@@ -104,12 +104,14 @@
 57. Interrupts in practice: ISR rules and critical sections
 58. ADC: thermistors and oversampling
 59. PWM: dimming, servos, tones
-60. The I2C protocol (decoded with the logic analyzer)
-61. An I2C OLED display and a small UI framework
-62. SPI: displays and shift registers
-63. Writing a driver from a datasheet: the "mystery sensor" (a custom Wokwi chip)
-64. 💡 Multicore on the RP2040: FIFOs and spinlocks
-65. ⭐ PIO and DMA
+60. Motors and motor drivers: H-bridges, steppers and step timing
+61. The I2C protocol (decoded with the logic analyzer)
+62. An I2C OLED display and a small UI framework
+63. SPI: displays and shift registers
+64. Writing a driver from a datasheet: the "mystery sensor" (a custom Wokwi chip)
+65. DMA on the RP2040: channels, transfer counts and a ring buffer
+66. 💡 Multicore on the RP2040: FIFOs and spinlocks
+67. ⭐ PIO and DMA
 
 - 📝 **Checkpoint 4**
 - 🔧 **Lab 3:** Environment monitor: sensor, OLED, buttons, a menu state machine, and logging
@@ -117,16 +119,16 @@
 > 🔬 Bench labs you can do now (optional, real board): 4 (Measure the bounce), 5 (The noisy ADC), 6 (The OLED that doesn't answer), 7 (The flaky LED strip), 8 (Lab 3 on the bench).
 
 ## Part 5: STM32 Deep Dive
-66. Setting up the STM32 toolchain (ARM GCC, CMSIS, HAL, Wokwi Blue Pill)
-67. Bare-metal blink with CMSIS only
-68. Writing your own linker script and startup file
-69. STM32 HAL and CubeMX-generated code
-70. USART and EXTI interrupts with a ring buffer
-71. Timers: PWM, input capture, encoder mode
-72. The NVIC: priorities, preemption, latency
-73. SysTick and a millisecond time base
-74. 💡 DMA
-75. 💡 Low-power modes
+68. Setting up the STM32 toolchain (ARM GCC, CMSIS, HAL, Wokwi Blue Pill)
+69. Bare-metal blink with CMSIS only
+70. Writing your own linker script and startup file
+71. STM32 HAL and CubeMX-generated code
+72. USART and EXTI interrupts with a ring buffer
+73. Timers: PWM, input capture, encoder mode
+74. The NVIC: priorities, preemption, latency
+75. SysTick and a millisecond time base
+76. 💡 DMA
+77. 💡 Low-power modes
 
 - 📝 **Checkpoint 5**
 - 🔧 **Lab 4:** Port Lab 3 to the STM32 behind a hardware abstraction layer (HAL)
@@ -134,17 +136,17 @@
 > 🔬 Bench labs you can do now (optional, real board): 9 (Bring up the Nucleo-U5), 10 (Measure interrupt latency), 11 (Stale DMA data), 12 (The sleep current hunt), 13 (Lab 4 on the Nucleo-U5).
 
 ## Part 6: Firmware Architecture and Professional Practice
-76. Driver design and hardware abstraction layers
-77. Layered and event-driven architecture; active objects
-78. Memory: stack vs heap, static allocation, detecting stack overflow
-79. Git workflow, code review, Doxygen
-80. Unit testing on the host with Unity; TDD for firmware
-81. Mocks and fakes (CMock, FFF)
-82. Continuous integration: wokwi-cli and GitHub Actions
-83. Static analysis: cppcheck, compiler warnings, MISRA C
-84. Robustness: watchdogs, HardFault analysis, assertions
-85. 💡 Multicore faults and clock domains: per-core faults, telling the other core, timestamps across clocks
-86. Logging, tracing, and field diagnostics
+78. Driver design and hardware abstraction layers
+79. Layered and event-driven architecture; active objects
+80. Memory: stack vs heap, static allocation, detecting stack overflow
+81. Git workflow, code review, Doxygen
+82. Unit testing on the host with Unity; TDD for firmware
+83. Mocks and fakes (CMock, FFF)
+84. Continuous integration: wokwi-cli and GitHub Actions
+85. Static analysis: cppcheck, compiler warnings, MISRA C
+86. Robustness: watchdogs, HardFault analysis, assertions
+87. 💡 Multicore faults and clock domains: per-core faults, telling the other core, timestamps across clocks
+88. Logging, tracing, and field diagnostics
 
 - 📝 **Checkpoint 6**
 
@@ -153,25 +155,25 @@
 ## Part 7: Real-Time Operating Systems
 
 ### 7.1 FreeRTOS
-87. Why use an RTOS: super-loop vs scheduler
-88. FreeRTOS setup, tasks, and scheduling
-89. Context switching at the register level
-90. Context switching in the FreeRTOS port: the handler and PendSV
-91. Queues, semaphores, and event groups
-92. Mutexes, priority inversion, and deadlock
-93. Stack sizing: high-water marks and overflow checks
-94. Timing analysis: execution time, deadlines, and rate-monotonic priorities
-95. Hardware trace: DWT, ITM and reading a trace log
+89. Why use an RTOS: super-loop vs scheduler
+90. FreeRTOS setup, tasks, and scheduling
+91. Context switching at the register level
+92. Context switching in the FreeRTOS port: the handler and PendSV
+93. Queues, semaphores, and event groups
+94. Mutexes, priority inversion, and deadlock
+95. Stack sizing: high-water marks and overflow checks
+96. Timing analysis: execution time, deadlines, and rate-monotonic priorities
+97. Hardware trace: DWT, ITM and reading a trace log
 
 - 🔧 **Lab 5:** Move Lab 4 onto FreeRTOS
 
 ### 7.2 Zephyr (optional: the same RTOS ideas on a second kernel)
-96. ⭐ Zephyr setup: west, the SDK, and a first app on the Pico
-97. ⭐ Kconfig and the build system
-98. ⭐ Devicetree: describing hardware
-99. ⭐ Threads and kernel services: message queues, semaphores, mutexes, work queues
-100. ⭐ The device driver model and the GPIO and I2C APIs
-101. ⭐ Logging, the shell, and testing with ztest and Twister
+98. ⭐ Zephyr setup: west, the SDK, and a first app on the Pico
+99. ⭐ Kconfig and the build system
+100. ⭐ Devicetree: describing hardware
+101. ⭐ Threads and kernel services: message queues, semaphores, mutexes, work queues
+102. ⭐ The device driver model and the GPIO and I2C APIs
+103. ⭐ Logging, the shell, and testing with ztest and Twister
 
 - 📝 **Checkpoint 7** ⭐ (Zephyr)
 - 🔧 **Lab 6:** ⭐ Port Lab 5 to Zephyr and compare the two RTOSes
@@ -179,38 +181,46 @@
 > 🔬 Bench labs you can do now (optional, real board): 15 (Measure your deadlines).
 
 ## Part 8: Communication and Connected Systems
-102. 💡 CAN bus
-103. RS-485 and Modbus RTU (with a Python master on the PC over the simulated serial port)
-104. 💡 USB fundamentals (plus a USB CDC serial demo on the Pico)
-105. Designing a serial protocol: framing, checksums, CRC
-106. Bootloaders and firmware updates: A/B slots, OTA
-107. Storing data in flash: erase, write, wear, and surviving a power cut
-108. Embedded security: secure boot, debug port lockdown, attack surfaces
+104. 💡 CAN bus
+105. RS-485 and Modbus RTU (with a Python master on the PC over the simulated serial port)
+106. 💡 USB fundamentals (plus a USB CDC serial demo on the Pico)
+107. Designing a serial protocol: framing, checksums, CRC
+108. 💡 Wireless basics: radios, BLE and the power budget
+109. Networking on the Pico 2 W: Wi-Fi, TCP/IP and MQTT
+110. Bootloaders and firmware updates: A/B slots, OTA
+111. Storing data in flash: erase, write, wear, and surviving a power cut
+112. Embedded security: secure boot, debug port lockdown, attack surfaces
 
 - 📝 **Checkpoint 8**
 
 > 🔬 Bench labs you can do now (optional, real board): 16 (Real USB enumeration).
 
-## Part 9: Signal Processing, Control, and Beyond
-109. Digital filtering: moving average and IIR filters
-110. PID control
-111. ⭐ PCB design in KiCad: from schematic to board
-112. ⭐ Embedded Linux: when to use it instead of an MCU
-113. ⭐ Embedded Rust on the Pico (including setup)
-114. ⭐ Functional safety: IEC 61508 and ISO 26262
+## Part 9: Signals, Motion, and Control
+113. Digital filtering: moving average and IIR filters
+114. ⭐ IMU and sensor fusion: gyro drift and a complementary filter
+115. PID control
+116. ⭐ The FPU, CMSIS-DSP and an FFT
 
 > 🔬 Bench labs you can do now (optional, real board): 17 (Mains hum on the ADC).
 
-## Part 10: Capstone
-115. Capstone 1: requirements and the state machine for a filament-dryer controller
-116. Capstone 2: layered architecture, tasks, and the pin map
-117. Capstone 3: the NTC driver and unit tests
-118. Capstone 4: heater PWM, buttons, display, and safety checks
-119. Capstone 5: RTOS threads and PID heater control
-120. Capstone 6: Modbus RTU interface and the host master
-121. Capstone 7: the bootloader and the image layout
-122. Capstone 8: CI and the finished capstone
-123. Next steps: real hardware to buy, communities
+## Part 10: Electives
+These four lessons are optional: each opens a field the course only touches, so take the ones that match where you are going.
+
+117. ⭐ PCB design in KiCad: from schematic to board
+118. ⭐ Embedded Linux: when to use it instead of an MCU
+119. ⭐ Embedded Rust on the Pico (including setup)
+120. ⭐ Functional safety: IEC 61508 and ISO 26262
+
+## Part 11: Capstone
+121. Capstone 1: requirements and the state machine for a filament-dryer controller
+122. Capstone 2: layered architecture, tasks, and the pin map
+123. Capstone 3: the NTC driver and unit tests
+124. Capstone 4: heater PWM, buttons, display, and safety checks
+125. Capstone 5: RTOS threads and PID heater control
+126. Capstone 6: Modbus RTU interface and the host master
+127. Capstone 7: the bootloader and the image layout
+128. Capstone 8: CI and the finished capstone
+129. Next steps: real hardware to buy, communities
 
 > 🔬 Bench labs you can do now (optional, real board): 18 (The capstone on the bench).
 
@@ -267,11 +277,11 @@ Part 4
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: multimeter
   - Parts: 10 kΩ potentiometer, jumper wires
-- 🔬 **Bench lab 6: The OLED that doesn't answer** (after lesson 61). Two faults: the code's fixed address 0x3C doesn't match a module strapped to 0x3D (silkscreens print the 8-bit forms 0x78 and 0x7A), and a bus stuck after a reset mid-transfer. Scan the bus, decode with the logic analyzer, add bus recovery (9 clock pulses).
+- 🔬 **Bench lab 6: The OLED that doesn't answer** (after lesson 62). Two faults: the code's fixed address 0x3C doesn't match a module strapped to 0x3D (silkscreens print the 8-bit forms 0x78 and 0x7A), and a bus stuck after a reset mid-transfer. Scan the bus, decode with the logic analyzer, add bus recovery (9 clock pulses).
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: logic analyzer with PulseView
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors
-- 🔬⭐ **Bench lab 7: The flaky LED strip** (after lesson 65). A WS2812 at 5 V gets 3.3 V data and glitches. Find its input-high threshold in the datasheet; fix with a 74HCT125.
+- 🔬⭐ **Bench lab 7: The flaky LED strip** (after lesson 67). A WS2812 at 5 V gets 3.3 V data and glitches. Find its input-high threshold in the datasheet; fix with a 74HCT125.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: multimeter
   - Parts: WS2812B strip (8 LEDs), 74HCT125, 330 Ω resistor, 100 µF capacitor
@@ -281,19 +291,19 @@ Part 4
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors, two pushbuttons, 10 kΩ NTC thermistor, 10 kΩ resistor
 
 Part 5
-- 🔬 **Bench lab 9: Bring up the Nucleo-U5** (after lesson 67). The Blue Pill blink doesn't run: port it (RCC registers, Cortex-M33, LED pin, flashing over ST-LINK). Ships with a starter so it fits in 1 hour.
+- 🔬 **Bench lab 9: Bring up the Nucleo-U5** (after lesson 69). The Blue Pill blink doesn't run: port it (RCC registers, Cortex-M33, LED pin, flashing over ST-LINK). Ships with a starter so it fits in 1 hour.
   - Board: Nucleo-U5 (NUCLEO-U545RE-Q, ST-LINK on board)
   - Tools: USB cable
   - Parts: none
-- 🔬 **Bench lab 10: Measure interrupt latency** (after lesson 72). Toggle a pin in the ISR, time it with the logic analyzer, and account for the gap from the 12-cycle figure in lesson 34 (flash wait states, HAL overhead). Wokwi timing isn't cycle-accurate.
+- 🔬 **Bench lab 10: Measure interrupt latency** (after lesson 74). Toggle a pin in the ISR, time it with the logic analyzer, and account for the gap from the 12-cycle figure in lesson 34 (flash wait states, HAL overhead). Wokwi timing isn't cycle-accurate.
   - Board: Nucleo-U5 (NUCLEO-U545RE-Q, ST-LINK on board)
   - Tools: logic analyzer with PulseView
   - Parts: pushbutton, jumper wires
-- 🔬⭐ **Bench lab 11: Stale DMA data** (after lesson 74). GPDMA1 copies a frame every millisecond while the CPU reads it: count torn and stale frames, fix them with double buffering and a transfer-complete handshake. The data-cache version of the bug (Cortex-M7) is explained, since the U5's DCACHE serves external memory only.
+- 🔬⭐ **Bench lab 11: Stale DMA data** (after lesson 76). GPDMA1 copies a frame every millisecond while the CPU reads it: count torn and stale frames, fix them with double buffering and a transfer-complete handshake. The data-cache version of the bug (Cortex-M7) is explained, since the U5's DCACHE serves external memory only.
   - Board: Nucleo-U5 (NUCLEO-U545RE-Q, ST-LINK on board)
   - Tools: logic analyzer with PulseView (optional)
   - Parts: none
-- 🔬 **Bench lab 12: The sleep current hunt** (after lesson 75). Measure through the Nucleo's IDD jumper; find the clock or floating pin wasting power; get the sleep current down. Lesson 75 stays 💡 and complete without it.
+- 🔬 **Bench lab 12: The sleep current hunt** (after lesson 77). Measure through the Nucleo's IDD jumper; find the clock or floating pin wasting power; get the sleep current down. Lesson 77 stays 💡 and complete without it.
   - Board: Nucleo-U5 (NUCLEO-U545RE-Q, ST-LINK on board)
   - Tools: multimeter on its µA range (across the IDD jumper)
   - Parts: none
@@ -303,31 +313,31 @@ Part 5
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors, two pushbuttons, 10 kΩ NTC thermistor, 10 kΩ resistor (Lab 4's parts)
 
 Part 6
-- 🔬 **Bench lab 14: The crash that leaves a note** (after lesson 84). Enable the watchdog and print the reset reason; save a fault record in `.noinit` RAM (or the watchdog scratch registers) from the HardFault handler; trigger a bad pointer write and a stuck loop; read the record after reboot; add a magic number and CRC so power-on garbage isn't read as a crash. Check whether Wokwi keeps RAM across a watchdog reset; if it does, the sim-vs-board contrast is power-on vs watchdog reset.
+- 🔬 **Bench lab 14: The crash that leaves a note** (after lesson 86). Enable the watchdog and print the reset reason; save a fault record in `.noinit` RAM (or the watchdog scratch registers) from the HardFault handler; trigger a bad pointer write and a stuck loop; read the record after reboot; add a magic number and CRC so power-on garbage isn't read as a crash. Check whether Wokwi keeps RAM across a watchdog reset; if it does, the sim-vs-board contrast is power-on vs watchdog reset.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: none
   - Parts: none
 
 Part 7
-- 🔬 **Bench lab 15: Measure your deadlines** (after lesson 94; Nucleo-U5, FreeRTOS). Toggle one pin per task, capture the timeline, compare with the rate-monotonic analysis, fix the task that misses its deadline under load. Needs a starter with FreeRTOS already configured for the U5.
+- 🔬 **Bench lab 15: Measure your deadlines** (after lesson 96; Nucleo-U5, FreeRTOS). Toggle one pin per task, capture the timeline, compare with the rate-monotonic analysis, fix the task that misses its deadline under load. Needs a starter with FreeRTOS already configured for the U5.
   - Board: Nucleo-U5 (NUCLEO-U545RE-Q, ST-LINK on board)
   - Tools: logic analyzer with PulseView
   - Parts: jumper wires
 
 Part 8
-- 🔬 **Bench lab 16: Real USB enumeration** (after lesson 104). The Pico 2 appears on the PC as a serial port; read its descriptors with the OS tools. Lesson 104 stays 💡 and complete without it.
+- 🔬 **Bench lab 16: Real USB enumeration** (after lesson 106). The Pico 2 appears on the PC as a serial port; read its descriptors with the OS tools. Lesson 106 stays 💡 and complete without it.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: OS USB tools: Device Manager and USBView, lsusb or system_profiler
   - Parts: none
 
 Part 9
-- 🔬 **Bench lab 17: Mains hum on the ADC** (after lesson 109). A 30 cm wire on an ADC pin picks up 50 Hz hum. Stream samples over UART, plot them, measure the frequency, cancel it with a 20 ms moving average, compare with the lesson's IIR filter.
+- 🔬 **Bench lab 17: Mains hum on the ADC** (after lesson 113). A 30 cm wire on an ADC pin picks up 50 Hz hum. Stream samples over UART, plot them, measure the frequency, cancel it with a 20 ms moving average, compare with the lesson's IIR filter.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: none
   - Parts: 30 cm jumper wire, 1 MΩ resistor
 
-Part 10
-- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 122). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
+Part 11
+- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 128). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: heat-resistant tape
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors, two pushbuttons, 10 kΩ NTC, 10 kΩ, 22 Ω 5 W resistor, logic-level N-MOSFET, 100 Ω, LED and 330 Ω
@@ -349,6 +359,47 @@ Totals: 19 bench labs (15 core, 4 stretch) plus 2 in the ESP32 appendix. 13 on t
 **Maintenance:** CI compiles every bench board target; on-hardware steps are manual checks re-run each release.
 
 ---
+
+## Look inside (inside/)
+
+Interactive, animated demos linked from the course index, before Part 1 or as a reminder later.
+From 0.2.0 they are split into two groups. **Devices** open up a whole product and show how its
+parts work together. **Concepts** zoom in on one idea that the devices only touch. All of the
+pages below ship in 0.2.0.
+
+### Devices
+
+| Device | Shows | Status |
+|---|---|---|
+| A keyboard | key matrix, debounce, USB | existing |
+| A kettle | thermistor, ADC, heater | existing |
+| A bottling line | interrupts, queue, Modbus | existing |
+| A car's brakes | CAN bus, anti-lock | existing |
+| A microwave oven | state machine, watchdog | existing |
+| An elevator | sensors, PWM motor, safety | existing |
+| Wireless earbuds | Bluetooth audio, I2S, DMA double buffer, battery | new |
+| An item tracker | BLE advertising, UWB ranging, coin-cell power budget | new; generic, no brand name or look |
+| A drone | IMU over SPI, sensor fusion, PID loop, motor ESCs | new |
+
+### Concepts
+
+| Concept | Shows | Course part | Status |
+|---|---|---|---|
+| From reset to main | vector table, startup code, .data/.bss, clocks | 2 | new |
+| Registers and the memory map | an address write sets a pin, volatile | 2–3 | new |
+| Driving a load | GPIO, MOSFET, flyback diode, current limits | 1 | new |
+| Interrupts | NVIC, priorities, ISR → flag → main loop, latency | 4 | new |
+| PWM | duty cycle, frequency, LED/motor/servo | 4 | new |
+| ADC sampling | sample rate, resolution, aliasing, averaging | 4 | new |
+| Serial buses | the same byte over UART, I2C and SPI on a logic-analyzer view | 4, 8 | new |
+| DMA | CPU copy vs DMA, circular and double buffers | 5 | new |
+| RTOS scheduling | tasks, preemption, mutex, priority inversion | 7 | new |
+| Firmware update | bootloader, CRC, rollback | 6 | existing, moved from devices |
+
+### Removed in 0.2.0
+
+The 3D printer, the electric toothbrush and the fitness tracker. The earbuds take over the
+tracker's battery and buffering, the item tracker its low-power side.
 
 ## Every Lesson Includes
 - A short explainer with citations, plus one primary source

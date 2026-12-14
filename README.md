@@ -115,10 +115,10 @@ No package manager, or not allowed to install software? It then downloads the of
 archives into `~/.embedded-course-tools` instead, with no admin rights needed (add `--portable` to
 choose this yourself). `tools/build.py` finds tools there automatically.
 
-Optional parts: add `--zephyr` (lessons 96-100, about 1-2 GB), `--rust` (lesson 113), `--wokwi-cli`
+Optional parts: add `--zephyr` (lessons 98-102, about 1-2 GB), `--rust` (lesson 119), `--wokwi-cli`
 (automated simulation checks) or `--all`, for
 example `./setup.sh --all`. `--dry-run` shows what it would do. It is safe to run again: it skips
-what is already there, so run it again with `--zephyr` when you reach lesson 96.
+what is already there, so run it again with `--zephyr` when you reach lesson 98.
 
 Lesson 1 explains each tool, if you'd rather install them by hand. To see what's missing:
 

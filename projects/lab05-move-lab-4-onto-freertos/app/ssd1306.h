@@ -1,4 +1,4 @@
-/* ssd1306.h: driver for a 128 x 64 SSD1306 OLED on I2C (the lesson 61 driver, ported to hal.h).
+/* ssd1306.h: driver for a 128 x 64 SSD1306 OLED on I2C (the lesson 62 driver, ported to hal.h).
  * The panel is reached only through hal_i2c_write(). */
 #ifndef SSD1306_H
 #define SSD1306_H

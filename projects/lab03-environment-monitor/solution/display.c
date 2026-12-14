@@ -1,4 +1,4 @@
-/* display.c: thin wrapper over the lesson 61 SSD1306 driver (ssd1306.c, font.c).
+/* display.c: thin wrapper over the lesson 62 SSD1306 driver (ssd1306.c, font.c).
  *
  * The lab's UI calls these functions. They pass straight through to the driver,
  * which owns the framebuffer, the init sequence and the 5x7 font. */
@@ -9,7 +9,7 @@
 #define DISPLAY_BUS    i2c0
 
 bool display_init(void) {
-    /* The lesson 61 driver does not report a missing acknowledge, so this cannot return false. */
+    /* The lesson 62 driver does not report a missing acknowledge, so this cannot return false. */
     ssd1306_init(DISPLAY_BUS);
     return true;
 }

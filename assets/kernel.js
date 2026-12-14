@@ -1,7 +1,7 @@
 /* RTOS kernel objects, by hand. Load after course.js.
  *
- *   <div class="widget queuesim"></div>    a queue, a binary and a counting semaphore fed by a button ISR (lesson 91)
- *   <div class="widget stackmark"></div>   a painted task stack and its high-water mark (lesson 93)
+ *   <div class="widget queuesim"></div>    a queue, a binary and a counting semaphore fed by a button ISR (lesson 93)
+ *   <div class="widget stackmark"></div>   a painted task stack and its high-water mark (lesson 95)
  *
  * queuesim: the ISR sends without waiting (xQueueSendFromISR / xSemaphoreGiveFromISR). A full queue
  *   drops the press; a give to a binary semaphore that is already 1 changes nothing.

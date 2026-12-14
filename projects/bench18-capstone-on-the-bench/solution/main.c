@@ -1,11 +1,11 @@
 // EXPECT: DRYER DRIVERS OK
-/* main.c: the filament dryer with its drivers, run as a superloop (lesson 118).
+/* main.c: the filament dryer with its drivers, run as a superloop (lesson 124).
  *
  * The superloop has no RTOS yet. Three jobs run at their own rate, using the millisecond clock:
  *   every 20 ms   read and debounce the buttons
  *   every 100 ms  read the NTC, run the state machine, the safety checks and the heater control
  *   every 200 ms  redraw the OLED
- * Lesson 119 turns these three jobs into FreeRTOS tasks with vTaskDelayUntil(). */
+ * Lesson 125 turns these three jobs into FreeRTOS tasks with vTaskDelayUntil(). */
 #include <stdbool.h>
 #include "buttons.h"
 #include "control.h"
