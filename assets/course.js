@@ -1217,14 +1217,28 @@
       node.parentNode.replaceChild(frag, node);
     });
 
-    let pop = null, anchor = null;
-    const close = () => { if (pop) pop.remove(); pop = null; if (anchor) anchor.classList.remove("gl-open"); anchor = null; };
+    /* The box opens out of the word's underline: the underline extends down into the box's accent stripe, and
+       the box then wipes out to the right of the stripe. Closing plays this backwards, and only then does the
+       word let go of its underline, which shrinks back into the dot (course.css). */
+    let pop = null, anchor = null, anims = [];
+    const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const close = now => {
+      if (!pop) return;
+      const p = pop, a = anchor, list = anims;
+      pop = anchor = null; anims = [];
+      const done = () => { p.remove(); if (a && a !== anchor) a.classList.remove("gl-open"); };
+      if (now === true || still() || !list.length) { list.forEach(x => x.cancel()); done(); return; }
+      list.forEach(x => x.reverse());
+      Promise.all(list.map(x => x.finished)).then(done, done);
+    };
     const glossaryHref = id => new URL("../reference/glossary.html#" + id, ASSETS).href;
     const open = (target, ids) => {
       close();
       const found = ids.map(id => byId.get(id)).filter(Boolean);
       if (!found.length) return false;
       pop = el("div", { class: "gl-pop", role: "dialog", "aria-label": "Glossary" });
+      const stripe = el("span", { class: "gl-stripe" });
+      pop.appendChild(stripe);
       found.forEach(e => {
         const body = el("div", { class: "gl-def" });
         body.innerHTML = e.html;                  // generated from GLOSSARY.md by build_reference.py
@@ -1239,6 +1253,21 @@
       const below = r.bottom + pop.offsetHeight + 12 < window.innerHeight || r.top < pop.offsetHeight + 12;
       pop.style.left = left + "px";
       pop.style.top = (below ? r.bottom + window.scrollY + 6 : r.top + window.scrollY - pop.offsetHeight - 6) + "px";
+      // Below the word and lined up with it, the stripe reaches up the 6 px gap to the word's underline.
+      const gap = below && Math.abs(left - (r.left + window.scrollX)) < 1 ? 6 : 0;
+      if (gap) stripe.style.top = -gap + "px";
+      if (!still()) {
+        const ease = "cubic-bezier(.2,.8,.2,1)", shut = `inset(-${gap}px calc(100% - 3px) -30px -30px)`;
+        stripe.style.transformOrigin = below ? "top" : "bottom";
+        // One 420 ms timeline for both: the stripe grows in its first 38 %, the box wipes out in the rest, so that
+        // reversed the box shuts into the stripe before the stripe goes back up.
+        const t = { duration: 420, fill: "both" };
+        anims = [
+          stripe.animate([{ transform: "scaleY(0)", easing: ease }, { transform: "none", offset: 0.38 }, { transform: "none" }], t),
+          pop.animate([{ clipPath: shut }, { clipPath: shut, offset: 0.38, easing: ease },
+            { clipPath: `inset(-${gap}px -30px -30px -30px)` }], t),
+        ];
+      }
       return true;
     };
 
@@ -1254,7 +1283,7 @@
       close();
     });
     document.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
-    window.addEventListener("resize", close);
+    window.addEventListener("resize", () => close(true));
   }
 
   /* The search box (assets/search.js) is loaded after the page is built. */
