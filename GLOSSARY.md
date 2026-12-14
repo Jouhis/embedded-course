@@ -2464,6 +2464,38 @@ _Avoid_: Priority (QoS does not change the order or speed of delivery)
 The longest time in seconds an MQTT client may stay silent. An idle client sends PINGREQ within it, and a broker that hears nothing for one and a half times the period drops the connection.
 _Avoid_: Timeout (the keep alive is the period; the broker's timeout is 1.5 times it), TCP keep-alive (a different, optional TCP mechanism)
 
+**dBm**:
+A power level in decibels relative to one milliwatt: 10 log10(P ÷ 1 mW). 0 dBm is 1 mW, +10 dBm 10 mW, −60 dBm 1 nW. Gains and losses in dB add to a level in dBm.
+_Avoid_: dB (a ratio, not a level), dBi (antenna gain relative to an isotropic antenna)
+
+**Free-space path loss**:
+The loss of a radio signal between two ideal antennas in empty space, 32.4 + 20 log10 f + 20 log10 d dB with f in MHz and d in km. It grows 6 dB per doubling of distance; real buildings add more.
+_Avoid_: Attenuation (in general; free-space loss is spreading, not absorption)
+
+**Bluetooth Low Energy (BLE)**:
+The low-power part of Bluetooth: 40 channels of 2 MHz from 2402 to 2480 MHz, short advertising bursts to be found, and connections that meet at fixed intervals so both radios can sleep in between.
+_Avoid_: Bluetooth Classic (the older, different radio protocol), BT (ambiguous)
+
+**Advertising (BLE)**:
+Short packets a BLE device sends on the three primary advertising channels (37, 38 and 39) once per advertising event, every advInterval plus a random 0 to 10 ms, so that others can find it or receive its data.
+_Avoid_: Beacon (a device that only advertises, not the mechanism), broadcasting (a GAP role name)
+
+**Connection interval (BLE)**:
+The time between connection events of a BLE connection, a multiple of 1.25 ms from 7.5 ms to 4.0 s. Peripheral latency lets the peripheral skip a number of events in a row.
+_Avoid_: Polling interval (the central does not poll for data; both sides meet at each event)
+
+**GATT (Generic Attribute Profile)**:
+The BLE structure for data: a server holds services, each made of characteristics, and a client reads, writes or subscribes to them.
+_Avoid_: GAP (the profile for roles, advertising and connecting)
+
+**Characteristic (GATT)**:
+A value in a GATT service, such as a temperature or a battery level, with properties that say how a client may access it.
+_Avoid_: Register, variable
+
+**Notification (GATT)**:
+A characteristic value pushed by a GATT server to a subscribed client without an acknowledgement. An indication is the acknowledged form.
+_Avoid_: Interrupt, event (in general)
+
 ## Embedded Rust
 
 **no_std**:
