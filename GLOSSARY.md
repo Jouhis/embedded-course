@@ -2610,6 +2610,22 @@ _Avoid_: Averaging (fusion weights each sensor where it is reliable)
 The rate a gyroscope reads when it is not turning. Integrated, a bias b gives an angle error of b × t; it is measured at rest and subtracted, and it changes with temperature.
 _Avoid_: Drift (the growing angle error that the bias causes), noise (the random part of the reading)
 
+**Cascade control**:
+Two control loops nested: an inner loop (such as motor speed) runs fast and follows a command set by a slower outer loop (such as position). Each loop handles the disturbances it sees first.
+_Avoid_: Multiloop (vague), PID chain
+
+**Feedforward**:
+Control action computed from the reference and a model of the plant, added to the feedback output so that most of the drive is applied before any error appears. In motion control, duty = (speed + τ × acceleration) ÷ k_v for a first-order motor.
+_Avoid_: Open loop (feedforward is used together with feedback)
+
+**Following error**:
+The difference between a motion profile's position and the measured position while the axis moves. It shows how well the controller tracks the plan, not only whether it arrives.
+_Avoid_: Steady-state error (the error after the motion has ended)
+
+**Motion profile**:
+The planned position, speed and acceleration of an axis over time. A trapezoidal profile accelerates at a constant rate, cruises and decelerates; a move too short to reach full speed becomes a triangle.
+_Avoid_: Ramp (only the accelerating part)
+
 **Complementary filter**:
 A fusion filter θ = α(θ + ωΔt) + (1 − α)θ_a that takes fast changes from a gyroscope and slow ones from an accelerometer. Its time constant is αΔt ÷ (1 − α), and a gyroscope bias b leaves an error of b times that.
 _Avoid_: Kalman filter (which chooses the weighting from noise models)
