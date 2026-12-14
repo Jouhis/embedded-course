@@ -199,7 +199,7 @@ Wokwi is a **digital** simulator. It can't simulate currents, voltage dividers, 
   - `wrap.js`: `wraptime`, a timeout across the counter wrap, checked three ways (`data-preset` systick, blink, small; `data-unit`).
   - `bytes.js`: `cobs` (encoder trace, decoder, CRC-16/CCITT-FALSE) and `glyph` (5 by 7 column bytes, SSD1306 page addressing).
   - `canbus.js`: `canbus`, arbitration bit by bit and bit stuffing with flips on the wire.
-  - `budget.js`: `powerbudget` (duty-cycled current and battery life) and `dmaring` (circular DMA with HT and TC deadlines).
+  - `budget.js`: `powerbudget` (duty-cycled current and battery life; `data-period`, `data-awake`, `data-ia`, `data-is`, `data-cap` and `data-presets` set a lesson's own values) and `dmaring` (circular DMA with HT and TC deadlines).
   - `macro.js`: `macroexp`, a macro pasted as tokens and then grouped by precedence.
   - `kernel.js`: `queuesim` (a queue, a binary and a counting semaphore fed by an ISR) and `stackmark` (a painted stack and its high-water mark).
   - `boot.js`: `bootcheck`, the lesson 110 bootloader's slot checks, in order.
