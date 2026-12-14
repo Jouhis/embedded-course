@@ -798,7 +798,7 @@
       const label = item.kind === "lesson" ? `Lesson ${item.number}` : item.kind === "lab" ? "Lab"
         : item.kind === "bench" ? `Bench lab ${item.number}` : "Checkpoint";
       const tags = item.kind === "bench" ? ["optional, not required", "board: " + item.board, item.stretch ? "stretch" : ""]
-        : [item.conceptOnly ? "concept lesson" : "", item.optional ? "optional" : ""];
+        : [item.conceptOnly ? "no project" : "", item.optional ? "optional" : ""];
       meta.textContent = [label].concat(tags).filter(Boolean).join(" · ");
     }
 
@@ -832,7 +832,7 @@
       const list = el("ul", { class: "lesson-list" });
       p.items.forEach(i => {
         const num = i.kind === "lesson" ? String(i.number) : i.kind === "lab" ? "🔧" : "📝";
-        const tags = [i.conceptOnly ? "concept" : "", i.optional ? "optional" : "", i.published ? "" : "coming"]
+        const tags = [i.conceptOnly ? "no project" : "", i.optional ? "optional" : "", i.published ? "" : "coming"]
           .filter(Boolean).join(" · ");
         const li = el("li", Object.assign({ "data-lesson-link": i.id, class: i.published ? "" : "pending" },
                                           i.optional ? { "data-optional": "" } : {}), [

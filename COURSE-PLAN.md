@@ -8,7 +8,7 @@
 **Legend**
 - 🔧 lab
 - 📝 checkpoint exam
-- 💡 concept-only (Wokwi can't simulate it)
+- 💡 no project: a reading lesson, shown as "no project" on the site (Wokwi can't simulate it)
 - ⭐ optional
 - 🔬 bench lab: optional, needs a real board. They are listed in the Bench Track; a note after each part says which ones you can do now
 
@@ -365,7 +365,7 @@ Totals: 19 bench labs (15 core, 4 stretch) plus 2 in the ESP32 appendix. 13 on t
 
 Interactive, animated demos linked from the course index, before Part 1 or as a reminder later.
 From 0.2.0 they are split into two groups. **Devices** open up a whole product and show how its
-parts work together. **Concepts** zoom in on one idea that the devices only touch. All of the
+parts work together. **Real hardware** pages zoom in on one idea that the devices only touch, at the level of the chip's registers, buses and memory. All of the
 pages below ship in 0.2.0.
 
 ### Devices
@@ -382,9 +382,9 @@ pages below ship in 0.2.0.
 | An item tracker | BLE advertising, UWB ranging, coin-cell power budget | new; generic, no brand name or look |
 | A drone | IMU over SPI, sensor fusion, PID loop, motor ESCs | new |
 
-### Concepts
+### Real hardware
 
-| Concept | Shows | Course part | Status |
+| Page | Shows | Course part | Status |
 |---|---|---|---|
 | From reset to main | vector table, startup code, .data/.bss, clocks | 2 | new |
 | Registers and the memory map | an address write sets a pin, volatile | 2–3 | new |
