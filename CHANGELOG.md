@@ -11,6 +11,20 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
+## 0.2.1 (2026-12-15)
+
+- **Old addresses open the right page.** A link, bookmark or search result from an older version that
+  named a lesson by its old number ended on GitHub's "Page not found". The course now has a page of its
+  own for addresses it does not know, which sends a renumbered lesson to its new address, keeping the
+  section after `#`; a lesson that was split goes to its first part, and a removed page to the index it
+  was listed in. Checked for all 110 lesson and page addresses that releases since 0.0.1 published and
+  that no longer exist.
+- **Search uses the current index.** The browser could keep the search index of an older version for a
+  while after a release, so results pointed at lessons under their old numbers. The search now asks the
+  server each time whether its files changed, which costs one small request when they have not.
+- The bench lab 12 starter README no longer links a glossary entry by hand (it was left over from 0.2.0
+  and stopped the first 0.2.0 deploy).
+
 ## 0.2.0 (2026-12-15)
 
 - **New lessons, and the lessons after them renumbered.** The course grows from 121 to 130
