@@ -13,7 +13,7 @@ Lesson: [Bench lab 12: The sleep current hunt](https://jouhis.github.io/embedded
 Now remove the waste one change at a time, measuring after each one.
 
 1. **The mode.** Set `LPMS` to Stop 2 and set `SCB->SCR`'s `SLEEPDEEP` bit before `WFI`, clearing it after waking. The PWR registers need their clock, `RCC_AHB3ENR_PWREN`.
-2. **The floating input.** PB0 stays a digital input after it has been read, and a loose wire picks up mains hum and your hand's charge, holding the input buffer's voltage between the rails, where both of its transistors conduct a little, bench lab 2's [floating input](https://jouhis.github.io/embedded-course/reference/glossary.html#floating-input) appearing now as a current. After reading the pin, put it back in analog mode with `MODER` = 11, then touch the wire again and compare.
+2. **The floating input.** PB0 stays a digital input after it has been read, and a loose wire picks up mains hum and your hand's charge, holding the input buffer's voltage between the rails, where both of its transistors conduct a little, bench lab 2's floating input appearing now as a current. After reading the pin, put it back in analog mode with `MODER` = 11, then touch the wire again and compare.
 3. **The LED.** LD2 is lit during Run and stays lit in the starter's low-power mode, so turn it off before sleeping. LD2 is driven through a transistor (UM3062 section 6.5), so measure how much this change saves and explain the result from where the LED's current comes from.
 
 `projects/bench12-sleep-current/solution` steps through Run, Sleep and Stop 2 with all three changes. Fill in a table with the mode, the before and after readings and the change that made the difference.
