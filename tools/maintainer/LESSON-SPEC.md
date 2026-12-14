@@ -49,7 +49,7 @@ File: `lessons/<file>` where `<file>` is the **exact** file name from `assets/ma
 | Quiz "Check your understanding" | ≥ 4 questions | ≥ 3 | none: a `.widget.checkpoint` instead (section 9) |
 | Quiz "Spaced review" (2–3 questions from **earlier** lessons) | required from lesson 5 on | optional | none |
 | `.source` (one best primary source, with sections or timestamps) | required | required | optional |
-| `.ask` (remind the learner to ask the agent, with a suggested question) | required | required | required |
+| `.ask` (suggest a question for an AI assistant, if the learner uses one) | required | required | required |
 
 Leave `<p class="lesson-meta"></p>` empty, and don't write a pager or "mark complete" button: `course.js` adds those.
 

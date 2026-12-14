@@ -62,6 +62,9 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   for them, and 13 more for lessons 114, 116 and 117. Part 9 has no checkpoint.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
+- **The help box at the end of each page no longer speaks of "the AI agent in this workspace".** The course
+  does not come with one: the box now says "Stuck? Ask an AI assistant" and suggests a question for an
+  assistant you open in the course folder yourself (README, setup step 5). The index and lesson 4 say the same.
 - **Glossary on the page.** In lessons, labs, checkpoints and bench labs, every word or phrase with a
   glossary entry has a faint dotted underline (the accent colour on hover), and a click opens its definition in a popover instead of
   leaving the page (Esc or a click elsewhere closes it). The words are found by code from `GLOSSARY.md`, with
