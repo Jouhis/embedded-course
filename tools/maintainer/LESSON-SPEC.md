@@ -172,7 +172,7 @@ Wokwi is a **digital** simulator. It can't simulate currents, voltage dividers, 
 ## 10. Reference sheets and glossary
 - When your lessons introduce reusable facts (formulas, register fields, API calls), add them to the relevant sheet in `reference/`. File names are in `tools/maintainer/build_reference.py`. Create the sheet from the same HTML shell as `reference/glossary.html` if it doesn't exist yet. Sheets are dense, scannable and printable: tables and short code, no prose paragraphs.
 - **Several authors work in parallel, so do NOT edit `GLOSSARY.md` or `RESOURCES.md` directly.** Instead write your proposed additions to `tools/maintainer/proposals/<your-first-lesson-id>.md`, using the exact formats of those files. The lead merges them. You may link to glossary anchors you propose: anchor = term lowercased, non-alphanumerics → `-` (e.g. `#pull-up-resistor`). The checker won't flag anchors.
-- Link lessons to reference sheets and glossary anchors (`../reference/glossary.html#interrupt`), and to earlier lessons by file name.
+- Link lessons to reference sheets and to earlier lessons by file name. Do not link glossary terms: `course.js` marks every word that has a `GLOSSARY.md` entry and opens its definition on click, and `check_course.py` rejects a link to `glossary.html#…`.
 
 ## 11. Shared components
 - Interactive widgets in `assets/` (each file's header comment gives the markup):

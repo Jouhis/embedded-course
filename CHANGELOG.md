@@ -70,7 +70,8 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   glossary entry has a faint dotted underline (the accent colour on hover), and a click opens its definition in a popover instead of
   leaving the page (Esc or a click elsewhere closes it). The words are found by code from `GLOSSARY.md`, with
   abbreviations and their expansions; entries that only make sense in one context, such as "Commit (git)",
-  open from their links. Existing glossary links open the same popover; Ctrl-click still opens the glossary.
+  are not marked. The lessons no longer link glossary terms by hand: their 477 glossary links are gone, and
+  `check_course.py` rejects new ones.
   For maintainers: `build_reference.py` writes `assets/glossary.js`.
 - **Glossary duplicates merged.** Eight terms that two lessons had defined separately (thermal resistance, gate
   charge, HAL, object file, deadline, SIO, UART and overrun error) now have one entry each, and the "STAR
