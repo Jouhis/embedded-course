@@ -71,6 +71,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
 - **Look inside: devices and real hardware.** The gallery is split in two on the course index and in `inside/`.
   On the course index each group is one row of cards, as wide as the text, that scrolls sideways; the ends
   fade out (with an arrow button on desktop) while more cards are hidden past them.
+  The gallery page `inside/index.html` shows every demo as a card with its icon and full description.
   - **Devices** (9): the keyboard, kettle, bottling line, car's brakes, microwave and elevator, plus three new
     ones: **wireless earbuds** (a radio link into an RX ring, a DMA ping-pong feeding I2S, single vs double
     buffering), an **item tracker** (sleep and BLE advertising, UWB ranging, the coin-cell budget) and a
