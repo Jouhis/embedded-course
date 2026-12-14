@@ -1629,7 +1629,7 @@ window.COURSE_MANIFEST = {
      "section": null,
      "conceptOnly": false,
      "optional": true,
-     "published": false
+     "published": true
     }
    ]
   },
