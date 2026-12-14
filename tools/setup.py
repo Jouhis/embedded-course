@@ -267,17 +267,24 @@ def system_tools(portable=False):
         say("  note: open a new terminal afterwards so the new tools are on PATH (tools/build.py finds them anyway)")
 
 
+# The SDK's own libraries the course builds with: TinyUSB (USB serial), and the CYW43 Wi-Fi driver and
+# lwIP for the Pico 2 W networking lesson (109). Bluetooth (btstack) and TLS (mbedtls) are left out.
+PICO_SDK_LIBS = ["lib/tinyusb", "lib/cyw43-driver", "lib/lwip"]
+
+
 def pico_sdk():
     step("3. Pico SDK 2.3.1")
     if (PICO_SDK / "pico_sdk_init.cmake").exists():
         say(f"  present: {PICO_SDK}")
+        missing = [lib for lib in PICO_SDK_LIBS if not any((PICO_SDK / lib).iterdir())]
+        if missing:   # an older setup fetched TinyUSB only
+            run(["git", "submodule", "update", "--init", "--depth", "1", *missing], cwd=PICO_SDK)
         return
     if PICO_SDK.exists() and any(PICO_SDK.iterdir()):
         problems.append(f"{PICO_SDK} exists but is not a Pico SDK: move it away and run this again")
         return
     run(["git", "clone", "--depth", "1", "--branch", "2.3.1", "https://github.com/raspberrypi/pico-sdk", PICO_SDK])
-    # Only TinyUSB is needed (USB serial); the Wi-Fi and Bluetooth stacks are large and unused.
-    run(["git", "submodule", "update", "--init", "--depth", "1", "lib/tinyusb"], cwd=PICO_SDK)
+    run(["git", "submodule", "update", "--init", "--depth", "1", *PICO_SDK_LIBS], cwd=PICO_SDK)
 
 
 def vscode_extensions():
