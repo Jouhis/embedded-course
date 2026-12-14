@@ -62,7 +62,6 @@
   if (window.matchMedia && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
     root.classList.add("flow-pending");
     let started = false;
-    const CALLOUT = ".goal, .win, .note, .warning, .source, .ask, .analogy, .example";
     const QUIET = ".widget, figure, table, pre, .circuitjs-live, .table-wrap";
     const start = () => {
       if (started) return;
@@ -77,7 +76,7 @@
       });
       units.forEach((e, i) => {
         e.style.setProperty("--d", Math.min(i, 13) * 30 + "ms");
-        e.classList.add("flow-in", e.matches(CALLOUT) ? "flow-box" : e.matches(QUIET) ? "flow-quiet" : "flow-text");
+        e.classList.add("flow-in", e.matches(QUIET) ? "flow-quiet" : "flow-text");
       });
       root.classList.remove("flow-pending");
     };
