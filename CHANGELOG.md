@@ -11,7 +11,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
-## 0.2.0 (in development)
+## 0.2.0 (2026-12-15)
 
 - **New lessons, and the lessons after them renumbered.** The course grows from 121 to 130
   lessons. Compared with 0.1.6, lessons 60 to 63 move up one, 64 to 84 up two, 85 to 93 up three,
