@@ -67,7 +67,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   does not come with one: the box now says "Stuck? Ask an AI assistant" and suggests a question for an
   assistant you open in the course folder yourself (README, setup step 5). The index and lesson 4 say the same.
 - **Glossary on the page.** In lessons, labs, checkpoints and bench labs, every word or phrase with a
-  glossary entry has a small dot after it (and an accent underline on hover), and a click opens its definition in a popover instead of
+  glossary entry has a tiny dot after it, which drops and stretches into an accent underline on hover, and a click opens its definition in a popover instead of
   leaving the page (Esc or a click elsewhere closes it). The words are found by code from `GLOSSARY.md`, with
   abbreviations and their expansions; entries that only make sense in one context, such as "Commit (git)",
   are not marked. The lessons no longer link glossary terms by hand: their 477 glossary links are gone, and
