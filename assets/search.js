@@ -71,10 +71,15 @@
     return (text.toLowerCase().match(/[a-z0-9_]+/g) || []).filter(t => !STOP.has(t) && (t.length > 1 || /\d/.test(t)));
   }
 
+  // The search files are asked for with "no-cache": the browser checks with the server each time (a small
+  // request answered "not modified" while nothing changed) instead of using a copy from an older version,
+  // whose results would point at lessons that have since moved.
+  const FRESH = { cache: "no-cache" };
+
   let indexPromise = null;
   function loadIndex() {
     if (!indexPromise) {
-      indexPromise = fetch(ROOT + "assets/search/index.json")
+      indexPromise = fetch(ROOT + "assets/search/index.json", FRESH)
         .then(r => { if (!r.ok) throw new Error(`index.json: HTTP ${r.status}`); return r.json(); })
         .then(buildIndex);
       indexPromise.catch(() => { indexPromise = null; });
@@ -162,7 +167,7 @@
   let metaPromise = null;
   function loadSmartMeta() {
     if (!metaPromise) {
-      metaPromise = fetch(ROOT + "assets/search/vectors.json")
+      metaPromise = fetch(ROOT + "assets/search/vectors.json", FRESH)
         .then(r => (r.ok ? r.json() : null)).catch(() => null);
     }
     return metaPromise;
@@ -174,7 +179,7 @@
       const meta = await loadSmartMeta();
       if (!meta) throw new Error("this copy of the course has no smart-search vectors");
       const [buf, lib] = await Promise.all([
-        fetch(ROOT + "assets/search/vectors.bin").then(r => { if (!r.ok) throw new Error(`vectors.bin: HTTP ${r.status}`); return r.arrayBuffer(); }),
+        fetch(ROOT + "assets/search/vectors.bin", FRESH).then(r => { if (!r.ok) throw new Error(`vectors.bin: HTTP ${r.status}`); return r.arrayBuffer(); }),
         import(`https://cdn.jsdelivr.net/npm/@huggingface/transformers@${meta.lib}/dist/transformers.min.js`),
       ]);
       lib.env.allowLocalModels = false;
