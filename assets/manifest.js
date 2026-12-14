@@ -1630,6 +1630,18 @@ window.COURSE_MANIFEST = {
      "conceptOnly": false,
      "optional": true,
      "published": true
+    },
+    {
+     "id": "cp09",
+     "kind": "checkpoint",
+     "number": 9,
+     "title": "Checkpoint 9",
+     "detail": "Mixed review exam for Part 9",
+     "file": "checkpoint09.html",
+     "section": null,
+     "conceptOnly": false,
+     "optional": false,
+     "published": true
     }
    ]
   },

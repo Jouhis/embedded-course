@@ -59,7 +59,8 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
   gap of each lane.
 - Checkpoints 6, 7 and 8 have questions on lessons 87, 97, 108 and 109; the glossary has 29 new terms
-  for them, and 13 more for lessons 114, 116 and 117. Part 9 has no checkpoint.
+  for them, and 13 more for lessons 114, 116 and 117.
+- **Checkpoint 9** for Part 9 (lessons 113 to 117): 18 questions, and a bank of 50 for your own tests.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
 - **The help box at the end of each page no longer speaks of "the AI agent in this workspace".** The course
