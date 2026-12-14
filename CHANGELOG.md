@@ -62,6 +62,10 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   for them, and 13 more for lessons 114, 116 and 117. Part 9 has no checkpoint.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
+- **The bench section on the course index** is two folds, closed until opened and remembered after: *What
+  you need*, a spreadsheet-style table with row numbers, costs and a total, and *The labs*, one numbered card
+  per lab with its tools and parts. The note after each part lists its bench labs as numbered cards, with the
+  title on hover.
 - The power-budget calculator (`assets/budget.js`) takes a lesson's own values and preset buttons from
   `data-` attributes.
 - **Look inside: devices and real hardware.** The gallery is split in two on the course index and in `inside/`.

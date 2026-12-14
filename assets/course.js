@@ -823,11 +823,6 @@
     const m = window.COURSE_MANIFEST;
     if (!root || !m) return;
     const bench = m.bench || [];
-    // A bench lab's name carries its board, so it's clear at a glance what hardware it needs.
-    const benchLink = b => el("span", { class: "bench-name" }, [
-      b.published ? el("a", { href: "lessons/" + b.file, text: b.title }) : el("span", { text: b.title }),
-      " ", el("span", { class: "board-badge", text: b.board }),
-    ]);
     m.parts.forEach(p => {
       const section = el("section", { class: "part" });
       section.appendChild(el("h2", {}, [
@@ -850,11 +845,14 @@
       section.appendChild(list);
       // A short note after each part: the optional bench labs its lessons unlock.
       const now = bench.filter(b => b.afterPart === p.number);
+      // Only the numbers, as small cards; the title and board are in the tooltip and the bench section.
       if (now.length) {
-        const note = el("p", { class: "bench-note" }, [el("span", { text: "🔬 Bench labs you can do now (optional): " })]);
-        now.forEach((b, n) => {
-          if (n) note.appendChild(document.createTextNode(", "));
-          note.appendChild(benchLink(b));
+        const note = el("p", { class: "bench-note" }, [el("span", { text: "🔬 Bench labs you can do now (optional)" })]);
+        now.forEach(b => {
+          const label = `${b.title} (${b.board})`;
+          note.appendChild(b.published
+            ? el("a", { class: "bench-chip", href: "lessons/" + b.file, title: label, "aria-label": label, text: String(b.number) })
+            : el("span", { class: "bench-chip pending", title: label + ", not written yet", text: String(b.number) }));
         });
         section.appendChild(note);
       }
@@ -879,65 +877,87 @@
           document.createTextNode(", which sets up the Pico 2 and the tools.")]),
       ]));
 
+      // A fold under the section, closed until the reader opens it; the open state is remembered.
+      const fold = (id, title, meta, body) => {
+        const d = el("details", { class: "fold bench-fold", id }, [
+          el("summary", {}, [el("h3", {}, [el("span", { text: title }), el("span", { class: "fold-meta", text: meta })])]),
+        ].concat(body));
+        try { if (localStorage.getItem("fold:" + id) === "1") d.open = true; } catch (e) {}
+        d.addEventListener("toggle", () => { try { localStorage.setItem("fold:" + id, d.open ? "1" : "0"); } catch (e) {} });
+        return d;
+      };
+
       // The whole kit, so a learner can buy once. Prices are approximate (COURSE-PLAN.md, Bench Track).
-      section.appendChild(el("h3", { text: "What you need" }));
+      // Cost: a price in euros, "incl." (inside the €10 for parts) or "" (not counted).
       const KIT = [
         ["Boards", [
-          ["Raspberry Pi Pico 2 with headers", "about €7", "0 to 8, 14, 16 to 18"],
-          ["NUCLEO-U545RE-Q (STM32U5, ST-LINK on board)", "about €30", "9 to 13, 15"],
+          ["Raspberry Pi Pico 2 with headers", 7, "0–8, 14, 16–18"],
+          ["NUCLEO-U545RE-Q (STM32U5, ST-LINK on board)", 30, "9–13, 15"],
         ]],
         ["Tools", [
-          ["Multimeter with a µA range", "about €15", "1, 5, 7, 12"],
-          ["Logic analyzer, 8 channels, 24 MHz (with the free PulseView)", "about €10", "3, 4, 6, 10, 11, 15"],
+          ["Multimeter with a µA range", 15, "1, 5, 7, 12"],
+          ["Logic analyzer, 8 channels, 24 MHz (with the free PulseView)", 10, "3, 4, 6, 10, 11, 15"],
           ["USB cables: micro-USB (Pico 2) and USB-C (Nucleo), both with data lines", "", "all"],
         ]],
         ["Parts", [
-          ["Breadboard and jumper wires", "about €10 for all parts", "most labs"],
-          ["Pushbuttons (two)", "", "2, 4, 8, 10, 13, 18"],
-          ["Red LEDs and 330 Ω resistors", "", "1, 7, 18"],
-          ["Resistors: two 4.7 kΩ, 10 kΩ, 100 Ω, 1 MΩ", "", "2, 6, 8, 13, 17, 18"],
-          ["10 kΩ potentiometer", "", "5"],
-          ["10 kΩ NTC thermistor", "", "8, 13, 18"],
-          ["SSD1306 I2C OLED display", "about €5", "6, 8, 13, 18"],
-          ["WS2812B LED strip (8 LEDs), 74HCT125 level shifter, 100 µF capacitor", "about €6", "7"],
-          ["Logic-level N-channel MOSFET and a 22 Ω 5 W resistor", "", "18"],
+          ["Breadboard and jumper wires, with the parts marked “incl.”", 10, "most"],
+          ["Pushbuttons (two)", "incl.", "2, 4, 8, 10, 13, 18"],
+          ["Red LEDs and 330 Ω resistors", "incl.", "1, 7, 18"],
+          ["Resistors: two 4.7 kΩ, 10 kΩ, 100 Ω, 1 MΩ", "incl.", "2, 6, 8, 13, 17, 18"],
+          ["10 kΩ potentiometer", "incl.", "5"],
+          ["10 kΩ NTC thermistor", "incl.", "8, 13, 18"],
+          ["SSD1306 I2C OLED display", 5, "6, 8, 13, 18"],
+          ["WS2812B LED strip (8 LEDs), 74HCT125 level shifter, 100 µF capacitor", 6, "7"],
+          ["Logic-level N-channel MOSFET and a 22 Ω 5 W resistor", "incl.", "18"],
         ]],
       ];
-      const kit = el("table", { class: "bench-kit" }, [
-        el("thead", {}, [el("tr", {}, ["Item", "Cost", "Bench labs"].map(h => el("th", { text: h })))]),
+      const total = KIT.reduce((s, [, rows]) => s + rows.reduce((t, r) => t + (typeof r[1] === "number" ? r[1] : 0), 0), 0);
+      const cost = c => typeof c === "number" ? el("td", { class: "cost", text: "€" + c })
+                                              : el("td", { class: "cost muted", text: c || "–" });
+      const kit = el("table", { class: "bench-kit sheet" }, [
+        el("thead", {}, [el("tr", {}, [el("th", { class: "rownum", text: "" }), el("th", { text: "Item" }),
+          el("th", { class: "cost", text: "Cost" }), el("th", { text: "Bench labs" })])]),
       ]);
       const body = el("tbody");
+      let row = 0;
       KIT.forEach(([group, rows]) => {
-        body.appendChild(el("tr", { class: "bench-kit-group" }, [el("th", { colspan: "3", text: group })]));
-        rows.forEach(r => body.appendChild(el("tr", {}, r.map(c => el("td", { text: c })))));
+        body.appendChild(el("tr", { class: "bench-kit-group" }, [el("td", { class: "rownum" }), el("th", { colspan: "3", text: group })]));
+        rows.forEach(r => body.appendChild(el("tr", {}, [
+          el("td", { class: "rownum", text: String(++row) }), el("td", { text: r[0] }), cost(r[1]), el("td", { class: "labs", text: r[2] }),
+        ])));
       });
       kit.appendChild(body);
-      section.appendChild(kit);
-      section.appendChild(el("p", { class: "bench-intro", text:
-        "Total about €83: two boards, two tools and a parts kit. One starter kit usually covers the breadboard, wires, buttons, LEDs, " +
-        "resistors and potentiometer. Prices are approximate and change with the seller. Each lab below " +
-        "lists exactly what it uses." }));
-      section.appendChild(el("h3", { text: "The labs" }));
-      const list = el("div", { class: "bench-list" });
+      kit.appendChild(el("tfoot", {}, [el("tr", {}, [el("td", { class: "rownum" }), el("td", { text: "Total, about" }),
+        el("td", { class: "cost", text: "€" + total }), el("td")])]));
+      section.appendChild(fold("bench-kit", "What you need", `2 boards, 2 tools and a parts kit · about €${total}`, [
+        el("div", { class: "sheet-wrap" }, [kit]),
+        el("p", { class: "bench-intro", text:
+          "Prices are approximate and change with the seller. One breadboard starter kit usually covers the breadboard, " +
+          "wires, buttons, LEDs, resistors and potentiometer; the thermistor and the MOSFET come separately within the same " +
+          "€10. The USB cables are not counted. Each lab lists exactly what it uses." }),
+      ]));
+
+      const list = el("ol", { class: "bench-list" });
       bench.forEach(b => {
-        const tags = ["after " + b.after, b.stretch ? "stretch" : "", b.published ? "" : "not written yet"]
-          .filter(Boolean).join(" · ");
-        const need = (label, value) => el("div", { class: "bench-need" }, [
-          el("span", { class: "bench-need-label", text: label }), el("span", { text: value }),
-        ]);
-        list.appendChild(el("div", { "data-lesson-link": b.id, "data-bench": "",
-                                     class: "bench-card" + (b.published ? "" : " pending") }, [
-          el("div", { class: "bench-card-head" }, [
-            el("span", { class: "num", text: "🔬" }),
-            benchLink(b),
-            el("span", { class: "tag", text: tags }),
+        const name = b.title.replace(/^Bench lab \d+:\s*/, "");
+        const meta = ["after " + b.after, b.stretch ? "stretch" : "", b.published ? "" : "not written yet"].filter(Boolean).join(" · ");
+        const need = (label, value) => [el("dt", { text: label }), el("dd", { text: value })];
+        list.appendChild(el("li", { "data-lesson-link": b.id, "data-bench": "",
+                                    class: "bench-card" + (b.published ? "" : " pending") }, [
+          el("span", { class: "bench-num", text: String(b.number) }),
+          el("div", { class: "bench-body" }, [
+            el("div", { class: "bench-card-head" }, [
+              el("span", { class: "bench-name" }, [
+                b.published ? el("a", { href: "lessons/" + b.file, text: name }) : el("span", { text: name })]),
+              el("span", { class: "board-badge", text: b.board }),
+              el("span", { class: "tag", text: meta }),
+            ]),
+            el("dl", { class: "bench-needs" }, need("Tools", b.needs.tools).concat(need("Parts", b.needs.parts))),
           ]),
-          need("Board", b.needs.board),
-          need("Tools", b.needs.tools),
-          need("Parts", b.needs.parts),
         ]));
       });
-      section.appendChild(list);
+      const boards = [...new Set(bench.map(b => b.board))].join(" and ");
+      section.appendChild(fold("bench-list", "The labs", `${bench.length} labs on the ${boards} · an hour or less each`, [list]));
       root.appendChild(section);
     }
   }
