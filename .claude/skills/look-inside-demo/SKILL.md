@@ -210,7 +210,9 @@ frame), offer slow-motion speeds like `1/1000×` and say on the toolbar which on
   later in the card (like the brakes' arbitration rows) needs `"data-x": x` to be found. Check every
   demo at phone width with `shoot.py --mobile 390` (and 768 for a tablet); the desktop view must not change.
 - Rewrite `innerHTML` only when the string changed.
-- Analyzer lanes read a `sig` object pushed in `sample()`; push every 2 to 5 ticks, not every frame.
+- Analyzer lanes read a `sig` object pushed in `sample()`; push every 2 to 5 ticks, not every frame. In slow motion
+  the loop also samples once per frame that stepped, and `draw()` moves the trace on between steps by watching how
+  its clock advanced, so pass `push()` and `draw()` the same clock (a clock that pauses, like the bus frame's, is fine).
 - Clicking an input while a safety stop is active should log why nothing happens, not fail silently.
 - Device CSS must not reuse the kit's class names (`hot`, `cap`, `co`, `w`, `t`, `box`, `card`, `chip`, `pin`,
   `st`, `arr`, `var`, `log`, `lan`, `grid`, `code`): a part classed `hot` turned every hotspot opaque. course.css classes

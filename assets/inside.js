@@ -383,10 +383,12 @@
       const p = S("path", { class: "lan" + (l.type === "ana" ? " ana" : "") + (l.cls ? " " + l.cls : "") }); svg.append(p); return p;
     });
     const hist = [];
+    let tNow = null, tSteps = -1, rate = 0, rawNow = -Infinity, shown = -Infinity;   // this trace's clock
     const head = E("div", { class: "la-head" }, [E("span", { text: o.title || "Logic analyzer" }), E("span", { text: o.note || "" })]);
     return {
       els: [head, E("div", { class: "pane" }, [svg])],
-      push(t, sig) { hist.push([t, sig]); while (hist.length && hist[0][0] < t - secs * 1.1) hist.shift(); },
+      /* Keeps one sample older than the window, so the trace starts at the left edge with the right level. */
+      push(t, sig) { hist.push([t, sig]); while (hist.length > 1 && hist[1][0] < t - secs) hist.shift(); },
       clear() { hist.length = 0; },
       /* A new window length (a demo whose speed spans decades keeps the window a few wall seconds long). */
       setSecs(sx) { if (sx === secs) return; secs = sx; if (W < 900) grid(4, 2); else grid(steps0); },
@@ -398,15 +400,35 @@
         svg.setAttribute("viewBox", `0 0 ${W} ${n * lh + 26}`);
         if (W < 900) grid(4, 2); else grid(steps0);
       },
+      /* Inside a loop frame, `now` is moved on by the time the loop has accumulated but not yet stepped
+         (scaled by how fast this demo's clock ran over the last steps, so a paused clock stays put). In slow
+         motion a step can take several frames, and without this the trace would stand still, then jump. */
       draw(now) {
-        const X = t => x1 - (now - t) / secs * (x1 - x0);
-        const vis = hist.filter(([t]) => t >= now - secs);
+        const f = frameCtx;
+        if (f && f.steps !== tSteps) {
+          rate = tNow === null || now < tNow || f.steps < tSteps ? 0 : Math.min(4, (now - tNow) / ((f.steps - tSteps) * f.tick));
+          tNow = now; tSteps = f.steps;
+        }
+        if (now < rawNow) shown = -Infinity;               // the demo reset its clock
+        rawNow = now;
+        if (f) now = Math.max(now + f.lead * rate, shown);  // never step back when a clock pauses
+        shown = now;
+        const t0 = now - secs, X = t => Math.max(x0, x1 - (now - t) / secs * (x1 - x0));
+        let k = 0;
+        while (k < hist.length && hist[k][0] < t0) k++;
+        const vis = hist.slice(Math.max(0, k - 1));
         o.lanes.forEach((l, i) => {
           const y0 = 6 + i * lh, hi = y0 + 4, lo = y0 + 22;
           if (!vis.length) { paths[i].setAttribute("d", ""); return; }
           let d;
           if (l.type === "ana") {
-            d = vis.map(([t, s], j) => (j ? "L" : "M") + X(t).toFixed(1) + " " + (lo - (lo - hi) * Math.max(0, Math.min(1, s[l.key] / (l.max || 1)))).toFixed(1)).join(" ");
+            const Y = v => (lo - (lo - hi) * Math.max(0, Math.min(1, v / (l.max || 1)))).toFixed(1);
+            const pts = vis.map(([t, s]) => [t, s[l.key]]);
+            if (pts.length > 1 && pts[0][0] < t0) {        // the line enters at the left edge, interpolated
+              const [ta, va] = pts[0], [tb, vb] = pts[1];
+              pts[0] = [t0, va + (vb - va) * (t0 - ta) / (tb - ta || 1)];
+            }
+            d = pts.map(([t, v], j) => (j ? "L" : "M") + X(t).toFixed(1) + " " + Y(v)).join(" ");
           } else {
             d = `M${X(vis[0][0]).toFixed(1)} ${lo}`;
             let prev = lo;
@@ -426,9 +448,11 @@
 
   // ---------------------------------------------------------------- simulation loop
   /* Runs step(tick) in fixed steps of `tick` sim units, `speed()` sim units per wall second, sample() every
-     `every` steps, and render(now) once per frame. Frames longer than 0.1 s are clipped. */
+     `every` steps and at the end of any frame that stepped, and render(now) once per frame. Frames longer than
+     0.1 s are clipped. */
+  let frameCtx = null;                              // the loop frame being rendered, read by analyzer.draw()
   function loop(o) {
-    let last = null, acc = 0, n = 0;
+    let last = null, acc = 0, n = 0, sampled = 0;
     const every = o.every || 1, maxSteps = o.maxSteps || 5000;
     function frameFn(now) {
       if (last !== null) {
@@ -437,11 +461,14 @@
         while (acc >= o.tick && c++ < maxSteps) {
           acc -= o.tick;
           o.step(o.tick);
-          if (++n % every === 0 && o.sample) o.sample();
+          if (++n % every === 0 && o.sample) { o.sample(); sampled = n; }
         }
         if (c >= maxSteps) acc = 0;
+        // In slow motion a frame runs fewer than `every` steps: sample anyway, or the trace lags the scene.
+        if (o.sample && sampled !== n) { o.sample(); sampled = n; }
       }
-      o.render(now);
+      frameCtx = { lead: acc, steps: n, tick: o.tick };
+      try { o.render(now); } finally { frameCtx = null; }
       last = now;
       requestAnimationFrame(frameFn);
     }

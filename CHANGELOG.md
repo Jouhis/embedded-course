@@ -70,6 +70,9 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   - Removed: the 3D printer, the electric toothbrush and the fitness tracker.
   - Every demo can now run slow enough to follow one event; the shared kit's analyzer can change its window
     (`setSecs`) to follow the speed.
+  - The logic analyzer scrolls smoothly in slow motion. It used to stand still for several frames and then jump,
+    because a slow demo advances its clock only every few frames and sampled even less often; the kit now samples
+    once per frame and draws the trace between steps.
 
 ## 0.1.6 (2026-12-11)
 
