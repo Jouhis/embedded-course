@@ -2,7 +2,7 @@
 # Each question: (lessons, prompt, [right, wrong, wrong, wrong], why). The right option is listed first.
 
 GOAL = """You find out which of lessons 104 to 112 have stuck: how the buses decide who talks and how a
-    receiver checks a message, how a bootloader and a flash log survive a power cut, and how a device
+    receiver checks a message, how a radio link and MQTT carry data, how a bootloader and a flash log survive a power cut, and how a device
     is protected. Then you know what to go over again before the signal-processing lessons."""
 
 SOURCES = """The facts come from <a href="https://www.ti.com/lit/an/sloa101b/sloa101b.pdf" target="_blank" rel="noopener">TI SLOA101</a>
@@ -82,6 +82,39 @@ QUESTIONS = [
       "COBS encoding of every command frame", "Sending each byte twice on the wire"],
      "A CRC detects damage inside a frame that arrived. A lost frame needs sequence numbers, "
      "acknowledgements and a timeout with a retry."),
+    ([108],
+     "A tag transmits at +4 dBm and the path to the phone loses 70 dB. What level reaches the phone?",
+     ["−66 dBm", "−74 dBm", "−280 dBm", "+74 dBm"],
+     "A loss in dB subtracts from a level in dBm: 4 − 70 = −66 dBm. Multiplying the two numbers would "
+     "treat a level and a loss as two powers."),
+    ([108],
+     "A BLE tracker's coin cell lasts a month instead of the year it was designed for. Which setting is checked first?",
+     ["The advertising interval", "The advertising channel map", "The transmit power in dBm", "The size of the GATT table"],
+     "Each advertising event wakes the radio at milliamps, so the number of events per second dominates "
+     "the average current. A short interval left over from testing is the usual cause."),
+    ([108],
+     "A door sensor must know that the phone received each \"open\" event. How does its GATT server send it?",
+     ["As an indication", "As a notification", "As advertising data", "As a read response"],
+     "An indication is acknowledged at the Attribute Protocol layer, so the server knows it arrived. A "
+     "notification is not acknowledged at all."),
+    ([109],
+     "Two boards are flashed with the same MQTT client identifier and connect to one broker. What happens?",
+     ["Each new connection drops the other", "Both share one session on the broker",
+      "The broker refuses the second client", "Messages go to both boards in turn"],
+     "A broker disconnects the existing client when another connects with the same ClientId (MQTT 3.1.1, "
+     "section 3.1.4), so the two boards keep knocking each other off."),
+    ([109],
+     "A client subscribes with QoS 0 to a topic that is published with QoS 1. How are the messages delivered to it?",
+     ["At QoS 0, the lower of the two", "At QoS 1, the publisher's level",
+      "At QoS 2, the broker's maximum", "At QoS 1 after the first message"],
+     "The broker delivers at the minimum of the published QoS and the QoS it granted to the subscriber "
+     "(section 3.8.4)."),
+    ([109],
+     "On the Pico 2 W with the threadsafe background driver, main() calls an lwIP function directly. What must surround the call?",
+     ["cyw43_arch_lwip_begin() and _end()", "A volatile copy of the lwIP state",
+      "A loop that disables all interrupts", "Nothing, lwIP locks its own state"],
+     "lwIP callbacks run in a low-priority interrupt, so a call from main() could interleave with one. The "
+     "begin and end calls hold that interrupt off while main() is inside lwIP."),
     ([110],
      "Before a bootloader jumps to an application, which of these does it check?",
      ["The stack pointer in word 0 points into RAM", "The application was built with -O2",
