@@ -1077,7 +1077,40 @@
     });
   }
 
+  /* Sideways-scrolling rows of demo cards (.demo-scroll > .demo-row): fade an end and show its
+     arrow only while there are cards hidden past it. */
+  function initDemoRows() {
+    document.querySelectorAll(".demo-scroll").forEach(box => {
+      const row = box.querySelector(".demo-row");
+      if (!row) return;
+      const arrow = (cls, label, text, dir) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "demo-arrow " + cls;
+        b.setAttribute("aria-label", label);
+        b.textContent = text;
+        b.addEventListener("click", () => row.scrollBy({ left: dir * row.clientWidth * 0.8 }));
+        box.appendChild(b);
+        return b;
+      };
+      const prev = arrow("prev", "Scroll back", "\u2039", -1);
+      const next = arrow("next", "Scroll on", "\u203A", 1);
+      const update = () => {
+        const left = row.scrollLeft > 2;
+        const right = row.scrollLeft + row.clientWidth < row.scrollWidth - 2;
+        row.style.setProperty("--fade-l", left ? "3rem" : "0rem");
+        row.style.setProperty("--fade-r", right ? "3rem" : "0rem");
+        prev.classList.toggle("show", left);
+        next.classList.toggle("show", right);
+      };
+      row.addEventListener("scroll", update, { passive: true });
+      window.addEventListener("resize", update);
+      update();
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
+    initDemoRows();
     renderCircuitLinks();
     renderCourseIndex();
     renderProgressTools();
