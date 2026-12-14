@@ -40,6 +40,18 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
     ARP, IP and TCP, MQTT's packets, topics and quality of service with a byte-by-byte PUBLISH, and
     lwIP's callbacks. The project `projects/0109-wifi-mqtt` connects to Wokwi's Wi-Fi and makes an
     MQTT round trip through a public test broker.
+  - **114 IMU and sensor fusion** (optional): the MPU-6050's registers and a burst read, accelerometer
+    tilt with atan2, gyro integration and how a bias becomes drift, and a complementary filter with its
+    time constant. The host project `projects/0114-fusion-host` tests the filter, and
+    `projects/0114-imu-pico` reads the sensor over I2C in Wokwi and prints the fused angle.
+  - **116 Closed-loop motor control**: encoder position and speed across the 16-bit wrap, a
+    first-order motor model, a trapezoidal profile, a position loop around a speed PI with gains from
+    the model, and speed and acceleration feedforward. `projects/0116-motor-host` runs whole moves on a
+    simulated motor; feedforward cuts the worst following error from 97 counts to 6.
+  - **117 The FPU, CMSIS-DSP and an FFT** (optional): float on the RP2040's ROM routines and on the
+    RP2350's FPU, seen in the disassembly, the DFT and its bins, the FFT's butterflies, leakage and the
+    Hann window, and CMSIS-DSP's real FFT. `projects/0117-fft-host` tests a radix-2 FFT against the
+    DFT, and `projects/0117-fft-pico2` finds 50 Hz hum in Wokwi on a simulated Pico 2.
 - **Parts 9 to 11.** Part 9 is now *Signals, Motion, and Control*. Its four optional overview lessons
   (KiCad, Embedded Linux, Rust, functional safety) form a new Part 10, *Electives*, and the capstone
   becomes Part 11.
@@ -47,12 +59,14 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   interrupt storm, priority inversion), zoom, measure with two cursors and read the longest run and
   gap of each lane.
 - Checkpoints 6, 7 and 8 have questions on lessons 87, 97, 108 and 109; the glossary has 29 new terms
-  for them.
+  for them, and 13 more for lessons 114, 116 and 117. Part 9 has no checkpoint.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
 - The power-budget calculator (`assets/budget.js`) takes a lesson's own values and preset buttons from
   `data-` attributes.
 - **Look inside: devices and concepts.** The gallery is split in two on the course index and in `inside/`.
+  The index shows three devices (keyboard, elevator, drone) and three concepts (reset, interrupts, DMA),
+  with the rest in a fold that opens on click and remembers its state.
   - **Devices** (9): the keyboard, kettle, bottling line, car's brakes, microwave and elevator, plus three new
     ones: **wireless earbuds** (a radio link into an RX ring, a DMA ping-pong feeding I2S, single vs double
     buffering), an **item tracker** (sleep and BLE advertising, UWB ranging, the coin-cell budget) and a
