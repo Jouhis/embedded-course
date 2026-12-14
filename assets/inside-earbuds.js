@@ -124,7 +124,7 @@
 
     // ---- callouts and hover areas
     const co = I.callouts(s, [
-      ["air", 8, 330, 157, "Radio packets", ["Packets arrive by radio.", "Each raises an interrupt.", "Lost ones never arrive."], [57], [215, AIR_Y]],
+      ["air", 8, 330, 157, "Radio packets", ["Packets arrive by radio.", "Each raises an interrupt.", "Lost ones never arrive."], [57, 108], [215, AIR_Y]],
       ["batt", 8, 420, 157, "Battery", ["The ADC reads cell voltage.", "Charging raises it."], [58], [335, 263]],
       ["i2s", 8, 510, 157, "Serial audio (I2S)", ["Clock, word select and data", "go out to the DAC."], [], [680, 400]],
       ["rx", 290, 20, 230, "RX ring buffer", ["Packets wait here until the", "decoder takes them. Full = drop."], [72], [600, 242]],

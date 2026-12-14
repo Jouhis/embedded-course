@@ -124,7 +124,7 @@
       ["bat", 8, 486, 215, "Coin cell and ADC", ["Powers everything. The ADC", "reads its voltage, for a", "charge estimate."], [6, 58], [100, 340]],
       ["buz", 262, 486, 170, "Buzzer", ["A PWM tone drives it.", "Press the tag's button, or", "use the toolbar button."], [59, 52], [205, 290]],
       ["sleep", 446, 486, 190, "Sleep between events", ["The CPU and radios are off.", "A timer wakes the tag for", "each advert and each range."], [77, 75], [510, 430]],
-      ["radio", 656, 486, 180, "Radios", ["BLE: a short advertising", "packet on a timer. UWB:", "two-way ranging for distance."], [], [725, 413]]]);
+      ["radio", 656, 486, 180, "Radios", ["BLE: a short advertising", "packet on a timer. UWB:", "two-way ranging for distance."], [108], [725, 413]]]);
     s.append(co.hot(hotTag, "bat"), co.hot(hotChip, "sleep"), co.hot(hotBle, "radio"), co.hot(hotUwb, "radio"), co.hot(hotBz, "buz"));
     s.append(pb);                                   // clickable: after the hover areas
     co.raise();
