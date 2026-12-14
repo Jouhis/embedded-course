@@ -1082,7 +1082,9 @@
   function initDemoRows() {
     document.querySelectorAll(".demo-scroll").forEach(box => {
       const row = box.querySelector(".demo-row");
-      if (!row) return;
+      // Only for a row the stylesheet lays out as one scrolling line (an older cached course.css
+      // would show a wrapped grid, where arrows make no sense).
+      if (!row || getComputedStyle(row).display !== "flex") return;
       const arrow = (cls, label, text, dir) => {
         const b = document.createElement("button");
         b.type = "button";
