@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IMU and sensor fusion · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0114">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>IMU and sensor fusion</h1>
+  <p class="subtitle">Tilt from an accelerometer and a gyroscope</p>
+
+  <div class="goal">
+    By the end of this lesson you can read an MPU-6050's accelerometer and gyroscope in one I2C burst, compute a tilt angle from each sensor, explain why the gyroscope's angle drifts and the accelerometer's angle jumps, and combine the two in a complementary filter whose time constant and bias error you can calculate.
+  </div>
+
+  <h2>Measuring the tilt of a moving board</h2>
+  <p>
+    A balancing robot, a camera gimbal and the drone in the <a href="../inside/drone.html">Look inside demo</a> all need the same number many times a second: how far the board is tilted. <a href="0061-the-i2c-protocol.html">Lesson 61</a> woke an MPU-6050 and read its identity register over I2C, and <a href="0115-pid-control.html">lesson 115</a> will close a control loop around a measurement. Between the two sits a problem that no single sensor solves, because each of the MPU-6050's two motion sensors gives the tilt in a way that fails differently.
+  </p>
+  <p>
+    The chip combines a three-axis accelerometer and a three-axis gyroscope, a combination called an <strong><a href="../reference/glossary.html#imu-inertial-measurement-unit">inertial measurement unit</a></strong> (IMU). In this lesson we read both sensors, get a tilt angle from each, watch how each one goes wrong, and then join them with a few lines of arithmetic, an approach known as <strong><a href="../reference/glossary.html#sensor-fusion">sensor fusion</a></strong>. The project runs the result at 100 Hz on a Pico in Wokwi, with the same C file tested on the PC first.
+  </p>
+
+  <h2>What the two sensors measure</h2>
+  <p>
+    An accelerometer measures the force per unit mass that holds its tiny proof mass in place. At rest that force only opposes gravity, so a board lying flat reads +1 g on its Z axis and nothing on X and Y. Tilt the board and the same 1 g is shared between the axes in proportion to the sine and cosine of the angle, which is what makes an accelerometer a tilt sensor. The catch is that it cannot tell gravity from motion: a push that accelerates the board sideways adds to the reading exactly as a tilt would.
+  </p>
+  <p>
+    A gyroscope measures angular rate, the speed of rotation about each axis in degrees per second. A still board reads zero however far it is tilted, so the gyroscope says nothing about the angle itself; it gives how fast the angle changes. Adding up rate times time gives the change in angle since the start, and that sum is accurate over short times and unaffected by pushes, since a sideways shove does not turn the board.
+  </p>
+  <p>
+    Both sensors deliver 16-bit two's complement words. At the default full-scale ranges, ±2 g and ±250 °/s, the accelerometer gives 16 384 LSB per g and the gyroscope 131 LSB per degree per second <a href="https://cdn.sparkfun.com/datasheets/Components/General%20IC/PS-MPU-6000A.pdf" target="_blank" rel="noopener">PS-MPU-6000A, sections 6.1 and 6.2</a>. Dividing a raw word by those numbers gives g and °/s, so a gyroscope reading of 262 means 2 °/s.
+  </p>
+
+  <h2>Reading both sensors in one burst</h2>
+  <p>
+    The measurements sit in consecutive registers: accelerometer X, Y and Z in registers 59 to 64, starting at 0x3B, the temperature in 65 and 66, and the gyroscope's X, Y and Z in 67 to 72, each word high byte first <a href="https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf" target="_blank" rel="noopener">RM-MPU-6000A, sections 4.18 to 4.20</a>. One transaction therefore reads all of them: the register pointer 0x3B, a <a href="../reference/glossary.html#repeated-start">repeated start</a>, and 14 bytes.
+  </p>
+  <p>
+    Reading all 14 bytes together matters for more than speed. The sensor copies its measurements into the registers we read only while the bus is idle, and the register map states that "a burst read of sensor registers will read measurements from the same sampling instant" (section 4.18). Fourteen single-byte reads could take the high byte of one sample and the low byte of the next, and a word whose halves come from two samples can be wrong by 256 LSB at once, a spike no later filter can explain.
+  </p>
+  <p>
+    Joining the two bytes has a trap of its own. The high byte is shifted left by eight and combined with the low byte into an unsigned 16-bit pattern, and only then is the pattern reinterpreted as a signed word. Built in a plain <code>int</code> instead, the bytes 0xFF and 0x38 become 65 336 rather than −200, and a slow turn in one direction reads as a fast turn in the other.
+  </p>
+
+  <h2>Tilt from the accelerometer</h2>
+  <p>
+    We tilt the board about its X axis by an angle θ. At rest the accelerometer then reads sin θ on Y and cos θ on Z, in g, so the angle follows from the two readings:
+  </p>
+  <p class="eq"><span>θ<sub>a</sub> = atan2(a<sub>y</sub>, a<sub>z</sub>)</span><span class="eq-n">(1)</span></p>
+  <p>
+    where a<sub>y</sub> and a<sub>z</sub> are the accelerations on Y and Z and θ<sub>a</sub> is the accelerometer's estimate of the tilt. The two-argument arctangent takes the signs of both inputs into account, so it returns the right angle in all four quadrants and needs no division by a<sub>z</sub>, which is zero at 90°. It also ignores the length of the vector, so a cell reading 0.98 g on a slightly miscalibrated part gives the same angle as 1.00 g.
+  </p>
+  <p>
+    The weakness is the assumption "at rest". While the board accelerates, a<sub>y</sub> and a<sub>z</sub> contain the motion as well as gravity, and equation 1 turns that motion into a tilt that is not there. Vibration from motors does the same at higher frequency, so the accelerometer's angle is right on average and noisy from moment to moment.
+  </p>
+
+  <h2>Integrating the gyroscope and its drift</h2>
+  <p>
+    The gyroscope's angle comes from adding up the rate once per sample:
+  </p>
+  <p class="eq"><span>θ<sub>g</sub>[n] = θ<sub>g</sub>[n − 1] + ω[n] × Δt</span><span class="eq-n">(2)</span></p>
+  <p>
+    where ω[n] is the rate read at sample n in degrees per second and Δt the sample period in seconds. Pushes do not disturb this sum, and motor vibration mostly averages out of it, which is what the accelerometer lacked. What the sum cannot forgive is an offset. A still gyroscope does not read exactly zero; the datasheet allows a zero-rate output of ±20 °/s at 25 °C and a further ±20 °/s change over the temperature range (PS-MPU-6000A, section 6.1). A constant offset b adds b × Δt every sample, so after t seconds the angle is wrong by b × t, and even 0.5 °/s grows to 30° in a minute.
+  </p>
+  <p>
+    The usual first step is to measure that offset, the <strong><a href="../reference/glossary.html#gyroscope-bias">gyroscope bias</a></strong>, while the board is still, by averaging a couple of seconds of readings, and to subtract it from every reading afterwards. Calibration shrinks the drift but never removes it, because the bias changes with temperature and any small remainder still grows without limit in equation 2. Something has to pull the angle back to a reference, and the accelerometer, which never drifts, is that reference.
+  </p>
+
+  <h2>The complementary filter</h2>
+  <p>
+    The two sensors fail in opposite ways: the gyroscope is good over short times and drifts over long ones, the accelerometer is unreliable over short times and right on average. A <strong><a href="../reference/glossary.html#complementary-filter">complementary filter</a></strong> takes each sensor where it is good. Every sample it moves the last estimate on by the gyroscope, as in equation 2, and then pulls the result a small step toward the accelerometer's angle:
+  </p>
+  <p class="eq"><span>θ[n] = α × (θ[n − 1] + ω[n] × Δt) + (1 − α) × θ<sub>a</sub>[n]</span><span class="eq-n">(3)</span></p>
+  <p>
+    where θ is the fused estimate and α a weight between 0 and 1, typically close to 1. With α = 0.98 the gyroscope path carries 98 percent of each update, so fast changes come through at once, and the accelerometer gets 2 percent, enough to cancel drift over a fraction of a second but too little for a brief push to matter. The accelerometer's part is lesson 113's <a href="0113-digital-filtering.html">exponential moving average</a> with weight 1 − α, and the gyroscope's part removes exactly what that average lets through slowly, which is where the name comes from: the two weights add to one at every frequency.
+  </p>
+  <p>
+    The balance between the two paths is set by a time constant:
+  </p>
+  <p class="eq"><span>τ = α × Δt ÷ (1 − α)</span><span class="eq-n">(4)</span></p>
+  <p>
+    where τ is in seconds. Changes faster than τ come mainly from the gyroscope, slower ones mainly from the accelerometer. Equation 4 also gives the cost of a bias left in the gyroscope. For a still board, equation 3 settles where the gyroscope's push each sample equals the accelerometer's pull, at an error of b × τ. The filter turns an error that grew without limit into a fixed one, and a shorter τ makes it smaller, at the price of letting more of the accelerometer's noise and motion through.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 640 230" role="img" aria-label="Block diagram of the complementary filter: the gyroscope rate is multiplied by dt and added to the previous estimate, and the sum is weighted by alpha; the accelerometer readings go through atan2 and are weighted by one minus alpha; the two weighted values are added to give the new estimate, which returns through a one-sample delay to the first adder." style="max-width:700px">
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <rect x="20" y="82" width="90" height="36" rx="4"/>
+        <rect x="150" y="82" width="70" height="36" rx="4"/>
+        <circle cx="270" cy="100" r="14"/>
+        <rect x="320" y="82" width="80" height="36" rx="4"/>
+        <rect x="20" y="172" width="90" height="36" rx="4"/>
+        <rect x="150" y="172" width="70" height="36" rx="4"/>
+        <rect x="320" y="172" width="80" height="36" rx="4"/>
+        <circle cx="470" cy="145" r="14"/>
+        <rect x="360" y="14" width="70" height="28" rx="4"/>
+        <path d="M110 100H150M220 100H256M284 100H320M400 100H440L460 135M110 190H150M220 190H320M400 190H440L460 155M484 145H600"/>
+        <path d="M540 145V28H430M360 28H270V86"/>
+        <path d="M146 96l4 4-4 4M252 96l4 4-4 4M316 96l4 4-4 4M146 186l4 4-4 4M316 186l4 4-4 4M596 141l4 4-4 4M266 82l4 4 4-4M434 24l-4 4 4 4"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">
+        <text x="65" y="104">gyro ω</text>
+        <text x="185" y="104">× Δt</text>
+        <text x="270" y="104">+</text>
+        <text x="360" y="104">× α</text>
+        <text x="65" y="194">accel a</text>
+        <text x="185" y="194">atan2</text>
+        <text x="360" y="194">× (1−α)</text>
+        <text x="470" y="149">+</text>
+        <text x="395" y="32">delay</text>
+        <text x="575" y="135">θ[n]</text>
+        <text x="315" y="21" font-size="11">θ[n − 1]</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. Equation 3 as a block diagram. The upper path is the gyroscope integrated from the last estimate; the lower path is the accelerometer's angle. The weights α and 1 − α add to one, so a still board with a perfect gyroscope settles exactly on the accelerometer's angle.</figcaption>
+  </figure>
+
+  <h2>Worked example: a 100 Hz filter with a biased gyroscope</h2>
+  <p>
+    The project runs equation 3 at 100 Hz with α = 0.98, and we give it a still board tilted 30° with a gyroscope that reads 2 °/s when it is not turning. Before reading on, predict where the fused angle settles, and how far a gyroscope-only angle drifts in one minute.
+  </p>
+  <ol class="steps">
+    <li><strong>The period.</strong> At 100 Hz, Δt = 0.01 s.</li>
+    <li><strong>The time constant,</strong> by equation 4: τ = 0.98 × 0.01 ÷ 0.02 = 0.49 s. Lesson 113's formula for the same average, τ = −1 ÷ ln(0.98) = 49.5 samples or 0.495 s, agrees to within one percent.</li>
+    <li><strong>One update by hand.</strong> From an estimate of 30° with ω = 2 °/s and θ<sub>a</sub> = 30°: 0.98 × (30 + 2 × 0.01) + 0.02 × 30 = 29.4196 + 0.6 = 30.0196°. The gyroscope added 0.02°, and the accelerometer took back 2 percent of the difference.</li>
+    <li><strong>Where it settles.</strong> The error stops growing when the gyroscope's push equals the pull: b × τ = 2 × 0.49 = 0.98°, so the estimate settles at 30.98°.</li>
+    <li><strong>The gyroscope alone.</strong> By equation 2, 2 °/s for 60 s is 120° of drift, and the error keeps growing.</li>
+    <li><strong>With calibration.</strong> Averaging 200 still samples measures b = 2 °/s; subtracting it leaves ω = 0, and the estimate stays at 30.0°.</li>
+  </ol>
+  <p>
+    The host tests check the same arithmetic with other numbers: a 0.5 °/s bias gives 30° of drift in 60 s alone and 0.245° through the filter, and an accelerometer step of 10° is covered 63 percent of the way after 49 samples, one time constant.
+  </p>
+
+  <h2>The filter in C</h2>
+  <p>
+    The fusion code is plain C with no hardware calls, in <code>src/fusion.c</code> of <code>projects/0114-fusion-host</code>, and the Pico project compiles the same file. Here is the update and the two conversions it depends on:
+  </p>
+  <pre><code class="language-c">int16_t be16(const uint8_t *p) {
+    uint16_t u = (uint16_t)((uint16_t)p[0] &lt;&lt; 8 | p[1]);   // pattern first
+    return (int16_t)u;                                      // then the sign
+}
+
+float accel_tilt_deg(float ay, float az) {
+    return atan2f(ay, az) * RAD_TO_DEG;
+}
+
+float fusion_update(fusion_t *f, float rate_dps, float accel_deg) {
+    if (f-&gt;first) {                  // start from the accelerometer, not from 0
+        f-&gt;angle = accel_deg;
+        f-&gt;first = false;
+        return f-&gt;angle;
+    }
+    f-&gt;angle = f-&gt;alpha * (f-&gt;angle + rate_dps * f-&gt;dt)
+             + (1.0f - f-&gt;alpha) * accel_deg;
+    return f-&gt;angle;
+}</code></pre>
+  <ul>
+    <li><code>be16</code> builds the 16-bit pattern in an unsigned type and casts it to <code>int16_t</code> last, so 0xFF38 comes out as −200.</li>
+    <li><code>accel_tilt_deg</code> is equation 1, with <code>RAD_TO_DEG</code> = 180 ÷ π because <code>atan2f</code> returns radians.</li>
+    <li>The first call of <code>fusion_update</code> copies the accelerometer's angle. Starting from 0 would make a board that powers up tilted at 30° take several time constants to show it.</li>
+    <li>The last statement is equation 3. <code>dt</code> must be the real period: if the loop runs slower than the code assumes, every gyroscope step is too small and fast turns are underestimated.</li>
+  </ul>
+  <p>
+    The Pico's loop in <code>main.c</code> keeps that period exact by sleeping until a running deadline instead of for a fixed time:
+  </p>
+  <pre><code class="language-c">next = delayed_by_us(next, PERIOD_US);   // 10 000 us after the last deadline
+sleep_until(next);
+read_sample(&amp;s);                          // one 14-byte burst
+float rate = s.gx - gx_bias;              // bias measured at start-up
+float acc  = accel_tilt_deg(s.ay, s.az);
+float fused = fusion_update(&amp;fusion, rate, acc);</code></pre>
+  <ul>
+    <li><code>delayed_by_us</code> adds the period to the previous deadline, not to the current time, so the time spent reading and printing does not stretch the period.</li>
+    <li><code>read_sample</code> does the burst read and converts the three words the filter needs, using offsets 2, 4 and 8 in the 14 bytes for accelerometer Y, accelerometer Z and gyroscope X.</li>
+    <li><code>gx_bias</code> is the average of the 200 samples read during the first two seconds, while the board is assumed to be still.</li>
+  </ul>
+
+  <h2>Try it: the host tests</h2>
+  <p>
+    The project <code>projects/0114-fusion-host</code> tests the conversions, the accelerometer's angle and the filter against known numbers. Build it from the workspace root.
+  </p>
+  <ol class="steps">
+    <li>Run <code>python -I tools/build.py projects/0114-fusion-host/starter --test</code>. The build succeeds and ctest reports <code>The following tests FAILED</code>, because <code>be16</code>, <code>accel_tilt_deg</code> and <code>fusion_update</code> return placeholders.</li>
+    <li>Write the three functions in <code>src/fusion.c</code> in that order, reading each test's name and numbers first.</li>
+    <li>Run the same command. The Unity summary reads <code>14 Tests 0 Failures 0 Ignored</code>, as the reference solution in <code>projects/0114-fusion-host/solution</code> does.</li>
+  </ol>
+
+  <h2>Try it: the filter on a simulated MPU-6050</h2>
+  <p>
+    The project <code>projects/0114-imu-pico</code> wires Wokwi's MPU-6050 to GP4 and GP5 as in lesson 61. Its <code>diagram.json</code> sets the part's accelerometer to 0.5 g on Y and 0.866 g on Z, a board tilted 30°, and the program prints the accelerometer's angle, the gyroscope integrated alone and the fused angle twice a second. Wokwi's sensor returns exactly the values it is given, with no noise and no bias, so we add the bias ourselves.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0114-imu-pico/starter</code>, build it and start the simulation. It prints <code>FAILED: burst read</code>, because <code>read_burst()</code> is a placeholder.</li>
+    <li>Write <code>read_burst()</code>: the register pointer 0x3B with <code>nostop</code> true, then a 14-byte read. Run it again: after <code>gyro bias 0.00 deg/s</code> and <code>IMU OK</code>, every line shows <code>accel 30.0  gyro 30.0  fused 30.0</code>.</li>
+    <li>Give the gyroscope an offset: add <code>"rotationX": "2"</code> to the MPU-6050's <code>attrs</code> in <code>diagram.json</code> and restart. The calibration line now reads <code>gyro bias 2.00 deg/s</code>, and the three angles stay at 30.0.</li>
+    <li>Switch the calibration off by changing <code>float gx_bias = bias_value(&amp;bias);</code> to <code>float gx_bias = 0.0f;</code>. Predict both columns before running: the gyroscope-only angle climbs by 1.0 every half second, and the fused angle settles at <code>31.0</code>, the 0.98° of the worked example.</li>
+    <li>Leave the calibration off and change <code>ALPHA</code> to 0.9. Equation 4 gives τ = 0.09 s and an error of 0.18°, so the fused angle shows <code>30.2</code>: a smaller error, bought by trusting the accelerometer five times more.</li>
+  </ol>
+
+  <div class="win">You read an IMU in one consistent burst, turned its words into an angle from each sensor, and fused them into an estimate whose time constant and bias error you calculated before the simulator confirmed them.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Bytes joined in a signed int</h3>
+  <p>
+    A slow turn one way reads as about 500 °/s the other way, and only for negative rates. The two bytes were combined into a plain <code>int</code>, so the sign bit of the high byte became an ordinary bit 15. Build the word in <code>uint16_t</code> and cast to <code>int16_t</code>, as <code>be16</code> does, and test it with a negative value.
+  </p>
+  <h3>The gyroscope's axis or sign does not match the accelerometer's</h3>
+  <p>
+    The estimate moves the wrong way when the board turns, then creeps back over a second. The gyroscope axis used is not the one the tilt turns about, or its positive direction is the opposite of the accelerometer's angle. Turn the board slowly by hand and check that ω and the change in θ<sub>a</sub> have the same sign before tuning anything.
+  </p>
+  <h3>A period in the code that is not the real period</h3>
+  <p>
+    Fast turns come out too small, and the error depends on how much is printed. The loop slept a fixed 10 ms after its work, so the real period was 10 ms plus the work while the code used 0.01 s. Sleep until a running deadline, or measure the time between samples and use it as Δt.
+  </p>
+  <h3>Calibrating while the board moves</h3>
+  <p>
+    The estimate drifts steadily from the moment the device starts, by a different amount on every power-up. The bias was averaged while someone was still holding or placing the board, so a real rotation was stored as the offset. Check that the readings stay within a small band during calibration and repeat it if they do not.
+  </p>
+  <h3>The tilt computed with atan instead of atan2</h3>
+  <p>
+    The angle is right up to 90° and then jumps to the opposite sign. <code>atanf(ay / az)</code> loses the quadrant when a<sub>z</sub> turns negative and divides by zero at exactly 90°. Use <code>atan2f(ay, az)</code>.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: Kalman filters, three axes and yaw</h2></summary>
+  <p>
+    The complementary filter fixes α by hand. A Kalman filter chooses the weighting at each step from a model of how the angle changes and from the noise of each sensor, and it can estimate the gyroscope bias as a second state instead of measuring it once at start-up. It costs more arithmetic and needs noise figures that are honest, and a well-tuned complementary filter is often within a fraction of a degree of it for slow tilt.
+  </p>
+  <p>
+    A board that turns about more than one axis needs the angles combined in three dimensions, where adding up rates per axis is no longer correct once two rotations interact. Libraries for this keep the orientation as a quaternion or a rotation matrix and run a complementary or Kalman update on it. Gravity also says nothing about rotation around the vertical, the heading or yaw, so a gyroscope's yaw drifts with nothing to correct it unless a magnetometer or another reference is added.
+  </p>
+  <p>
+    The MPU-6050 has its own digital low-pass filter and sample-rate divider in registers 25 and 26 (RM-MPU-6000A, sections 4.2 and 4.3). Setting them to cut vibration above the control loop's bandwidth is usually the first improvement on a real drone, before any change to the fusion code.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>An IMU combines an accelerometer, which senses gravity and motion alike, and a gyroscope, which senses the rate of rotation.</li>
+    <li>Read all measurement registers in one burst: the MPU-6050 guarantees that a burst comes from one sampling instant. Join each word's bytes unsigned, then cast to signed.</li>
+    <li>The accelerometer's tilt is atan2(a<sub>y</sub>, a<sub>z</sub>): right on average, upset by acceleration and vibration.</li>
+    <li>The gyroscope's tilt is the running sum of ω × Δt: smooth over short times, but a bias b grows into an error of b × t.</li>
+    <li>The complementary filter θ = α(θ + ωΔt) + (1 − α)θ<sub>a</sub> takes the gyroscope for fast changes and the accelerometer for slow ones, with time constant τ = αΔt ÷ (1 − α).</li>
+    <li>A gyroscope bias left in the filter becomes a fixed error of b × τ; calibrating at rest removes most of it.</li>
+    <li>Δt in the code must be the real loop period, which a running deadline keeps exact.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "A burst read returns 0xFE and 0x7A for GYRO_XOUT, with the gyroscope at ±250 °/s. What is the rate in degrees per second, to two decimal places?",
+        "answer": -2.98, "tolerance": 0.003, "unit": "°/s",
+        "wrong": [
+          { "answer": 497.3, "feedback": "That treats 0xFE7A as unsigned. The word is two's complement, so 0xFE7A is 65146 − 65536 = −390." },
+          { "answer": 2.98, "feedback": "The size is right but the sign is lost. 0xFE7A has bit 15 set, so it is negative." }
+        ],
+        "hint": "Join the bytes into 0xFE7A, read it as a signed 16-bit number, then divide by 131.",
+        "why": "0xFE7A = −390 as int16_t, and −390 ÷ 131 = −2.977 °/s. Negative words are where byte-joining bugs show, so a test with a negative value is worth more than ten positive ones."
+      },
+      { "type": "number",
+        "prompt": "A complementary filter runs at 200 Hz with α = 0.95. What is its time constant in seconds?",
+        "answer": 0.095, "tolerance": 0.01, "unit": "s",
+        "wrong": [
+          { "answer": 0.05, "feedback": "That is 1 − α. The time constant is α × Δt ÷ (1 − α)." },
+          { "answer": 19, "feedback": "That is α ÷ (1 − α), the time constant in samples. Multiply by Δt = 0.005 s." }
+        ],
+        "hint": "Δt = 1 ÷ 200 s; τ = α × Δt ÷ (1 − α).",
+        "why": "0.95 × 0.005 ÷ 0.05 = 0.095 s, 19 samples. The time constant depends on the rate as well as α: the same α at a faster rate gives a shorter τ, so α must be changed when the loop rate changes."
+      },
+      { "type": "mc",
+        "prompt": "A still board's fused angle settles 1.5° above the accelerometer's angle. The filter runs at 100 Hz with α = 0.98. What is the likeliest cause?",
+        "options": [
+          "The gyro has an uncorrected 3 °/s offset",
+          "The accelerometer's scale factor is wrong",
+          "The filter started from 0, not the accel",
+          "The loop really runs at 50 Hz, not 100 Hz"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. A bias b settles at an error of b × τ, and 1.5 ÷ 0.49 is about 3 °/s.",
+          "A wrong scale factor on both axes cancels in atan2, and it would not create an offset between the two paths.",
+          "A wrong start decays away within a few time constants; it does not leave a permanent offset.",
+          "With the board still, a wrong period changes how fast the gyroscope path moves, but with zero rate it adds nothing."
+        ],
+        "hint": "Which error does the filter hold at a fixed size instead of letting it grow?",
+        "why": "The steady error b × τ turns the filter into a bias meter: measure the offset between θ and θ_a on a still board and divide by τ."
+      },
+      { "type": "mc",
+        "prompt": "A level drone accelerates forward hard for 0.2 s, and the accelerometer's angle alone shows 15° of tilt during the push. What does a fused estimate with τ = 0.49 s do?",
+        "options": [
+          "It moves about 5°, then comes back",
+          "It jumps to 15° and stays there",
+          "It stays exactly at 0° throughout",
+          "It drifts away by 15° per second"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. The accelerometer pulls with time constant 0.49 s, so in 0.2 s the estimate covers 1 − e^(−0.2/0.49), about a third of the 15°, and returns when the push ends.",
+          "That is the accelerometer alone. The filter only lets slow changes from it through.",
+          "The accelerometer still has weight 1 − α, so a long push moves the estimate somewhat.",
+          "The gyroscope sees no rotation, so nothing integrates into a drift."
+        ],
+        "hint": "The accelerometer path acts like a first-order low-pass filter with time constant τ.",
+        "why": "A longer τ rejects pushes better and corrects drift more slowly. Vehicles that accelerate for long periods need a longer τ, or a way to detect acceleration and lower the accelerometer's weight while it lasts."
+      },
+      { "type": "mc",
+        "prompt": "A tilt function returns atanf(ay / az) in degrees. The board is turned to 120°, where ay = 0.866 and az = −0.5. What does it report?",
+        "options": [
+          "−60 degrees",
+          "120 degrees",
+          "60 degrees",
+          "Not a number"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. 0.866 ÷ −0.5 = −1.732, and atan(−1.732) = −60°. The quadrant is lost in the division.",
+          "That is what atan2f(ay, az) returns, because it sees both signs.",
+          "That would be the result with both signs positive.",
+          "The division only fails at az = 0, exactly 90°."
+        ],
+        "hint": "Divide first, then take the arctangent of the result.",
+        "why": "atan of a quotient cannot tell (+, −) from (−, +). A board that never turns past 90° hides the bug until the day it does."
+      },
+      { "type": "number",
+        "prompt": "After calibration, a gyroscope's remaining bias is 0.2 °/s. If the angle came from the gyroscope alone, how many degrees would it drift in 5 minutes?",
+        "answer": 60, "tolerance": 0.01, "unit": "°",
+        "wrong": [
+          { "answer": 1, "feedback": "Five minutes is 300 seconds, not 5." },
+          { "answer": 0.1, "feedback": "That is the error the complementary filter would hold with τ = 0.5 s, not the drift of the gyroscope alone." }
+        ],
+        "hint": "Drift = bias × time, with time in seconds.",
+        "why": "0.2 × 300 = 60°. Calibration alone is not enough for a long run; the accelerometer's pull, or another reference, has to bound the error."
+      },
+      { "type": "reflect",
+        "prompt": "You are choosing α for two products with the same IMU at 100 Hz: a self-balancing robot that drives over bumps, and a slow tilt alarm on a crane jib. Which gets the longer time constant, and what would you check on the bench before trusting each choice?",
+        "hint": "Which one suffers more from accelerations, and which from a slow answer?",
+        "answer": "The balancing robot needs a fast, smooth angle for its control loop and is shaken by bumps and its own acceleration, so it gets a longer time constant (α around 0.98 to 0.995) to keep pushes out, and its gyroscope must be well calibrated because the bias error is b × τ. The crane alarm moves slowly and must not drift over hours, so it can use a shorter time constant and lean on the accelerometer, possibly with extra low-pass filtering. On the bench: measure the still bias and how it changes as the board warms, log θ, θ_a and the gyroscope-only angle during a typical bump or acceleration, and check that the fused angle's error stays within the requirement for both the worst push and the warmed-up bias."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+      { "type": "mc",
+        "prompt": "For a still gyroscope (ω = 0), equation 3 can be written in <a href=\"0113-digital-filtering.html\">lesson 113</a>'s EMA form y += (x − y) × w, with x the accelerometer's angle. What is w when α = 0.98?",
+        "options": [
+          "0.02",
+          "0.98",
+          "0.49",
+          "1/8"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. θ = 0.98θ + 0.02θ_a is θ += (θ_a − θ) × 0.02.",
+          "0.98 is the weight that keeps the old estimate, not the weight of the new input.",
+          "0.49 is the time constant in seconds, not a weight.",
+          "1/8 was lesson 113's example weight for the ADC filter."
+        ],
+        "hint": "Expand θ + (θ_a − θ) × w and compare it with α × θ + (1 − α) × θ_a.",
+        "why": "With the gyroscope still, the complementary filter is an EMA of the accelerometer's angle. The gyroscope path is what lets it follow fast turns without the EMA's lag."
+      },
+      { "type": "mc",
+        "prompt": "The 14-byte burst is a write of the register pointer 0x3B followed by a read. As in <a href=\"0061-the-i2c-protocol.html\">lesson 61</a>, what joins the two on the bus?",
+        "options": [
+          "A repeated START, with no STOP between",
+          "A STOP, then a fresh START condition",
+          "A NACK sent after the register byte",
+          "A clock stretch held by the master"
+        ],
+        "answer": 0,
+        "feedback": [
+          "Right. nostop = true on the write keeps the bus, and the read begins with a repeated START.",
+          "A STOP would release the bus between the pointer and the read; the SDK's nostop flag avoids it.",
+          "The sensor ACKs the register byte; a NACK there would mean the write failed.",
+          "Clock stretching is done by a target that needs time, not by the master to join transfers."
+        ],
+        "hint": "Look at the last argument of the i2c_write_blocking call.",
+        "why": "Keeping the bus from pointer to data stops another master from moving the register pointer in between, and on the MPU-6050 it keeps the 14 bytes from one sampling instant."
+      }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    InvenSense <a href="https://cdn.sparkfun.com/datasheets/Components/General%20IC/PS-MPU-6000A.pdf" target="_blank" rel="noopener">MPU-6000/MPU-6050 Product Specification (PS-MPU-6000A, revision 3.1)</a>, sections 6.1 and 6.2, for the sensitivities, the zero-rate output and its change with temperature, and the <a href="https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf" target="_blank" rel="noopener">Register Map and Descriptions (RM-MPU-6000A, revision 4.0)</a>, sections 4.2, 4.3 and 4.18 to 4.20, for the registers and the burst read. <a href="https://docs.wokwi.com/parts/wokwi-mpu6050" target="_blank" rel="noopener">Wokwi, MPU6050 part</a>, for the simulated sensor and its attributes.
+  </div>
+
+  <div class="ask">
+    Ask your teacher (the AI agent in this workspace) about anything unclear. Try: "Extend my complementary filter to estimate the gyroscope bias continuously while the board is still, and show me how to test it on the host."
+    Related: <a href="0061-the-i2c-protocol.html">Lesson 61: The I2C protocol</a>, <a href="0113-digital-filtering.html">Lesson 113: Digital filtering</a>, <a href="0115-pid-control.html">Lesson 115: PID control</a>, <a href="../inside/drone.html">Look inside: the drone</a>, and <a href="../reference/glossary.html#complementary-filter">Glossary: complementary filter</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
