@@ -1163,7 +1163,7 @@
 
   // ---------- Glossary popovers ----------
   /* On a lesson, lab, checkpoint or bench lab page, every word or phrase that has an entry in GLOSSARY.md
-     has a faint dotted underline (the accent on hover), and a click opens its definition in a popover instead of leaving the
+     has a small dot after it (an accent underline on hover), and a click opens its definition in a popover instead of leaving the
      page. Nothing in the lessons is marked up for this: assets/glossary.js (built by build_reference.py)
      holds each entry's keys, the term and its abbreviation or expansion, and the text is matched here.
      Links already written to reference/glossary.html#id open the same popover. */
