@@ -2420,6 +2420,50 @@ _Avoid_: Error code (too general; a CRC failure gets no reply at all)
 The bitwise inverse of a number, in which every 0 becomes 1 and every 1 becomes 0. Adding 1 to it gives the two's complement of the original value.
 _Avoid_: Negation (negation is the arithmetic operation, which two's complement implements with the one's complement plus one)
 
+**Access point (AP)**:
+The device at the centre of a Wi-Fi network, usually a router, that other devices join by its network name (SSID) and that passes their traffic on to the wired network.
+_Avoid_: Hotspot (informal), base station (the cellular term)
+
+**Station (Wi-Fi)**:
+A device that joins a Wi-Fi access point, as the Pico 2 W does in station mode (STA). The opposite role is the access point itself.
+_Avoid_: Client (that word is used for MQTT and TCP clients)
+
+**TCP (Transmission Control Protocol)**:
+The protocol above IP that gives two programs a connection with a port number at each end, and a reliable, in-order byte stream, using sequence numbers, checksums and retransmission. It has no message boundaries.
+_Avoid_: TCP/IP (as a name for TCP alone; TCP/IP is the whole protocol suite)
+
+**DHCP (Dynamic Host Configuration Protocol)**:
+The protocol a device uses to borrow an IP address from a server for a limited time (a lease), together with settings such as the router's and the DNS server's addresses.
+_Avoid_: Auto-IP (a different mechanism)
+
+**DNS (Domain Name System)**:
+The service that turns a host name, such as test.mosquitto.org, into an IP address. A device asks a DNS server and caches the answer.
+_Avoid_: Name server (the server, not the system)
+
+**lwIP**:
+A small open-source TCP/IP stack written for microcontrollers, used by the Pico SDK. Its raw API reports results through callbacks, which on the Pico 2 W run in a low-priority interrupt.
+_Avoid_: LWIP, LwIP (the project writes it lwIP)
+
+**MQTT**:
+A publish and subscribe protocol on top of TCP. Clients send messages to named topics through a broker, which forwards each one to every client subscribed to a matching topic.
+_Avoid_: MQ, message queue (MQTT keeps no queue for later subscribers)
+
+**MQTT broker**:
+The server every MQTT client connects to. It accepts published messages and forwards each to the clients whose subscriptions match its topic.
+_Avoid_: MQTT server (the standard's word, acceptable), hub
+
+**MQTT topic**:
+The name a message is published to, split into levels by "/", such as greenhouse/3/temperature. Topics are case sensitive; subscriptions may use the wildcards + (one level) and # (all remaining levels).
+_Avoid_: Channel, queue
+
+**QoS (MQTT)**:
+The delivery guarantee of an MQTT message: 0 at most once, 1 at least once (acknowledged with PUBACK, duplicates possible), 2 exactly once. Each leg, publisher to broker and broker to subscriber, has its own level.
+_Avoid_: Priority (QoS does not change the order or speed of delivery)
+
+**Keep alive (MQTT)**:
+The longest time in seconds an MQTT client may stay silent. An idle client sends PINGREQ within it, and a broker that hears nothing for one and a half times the period drops the connection.
+_Avoid_: Timeout (the keep alive is the period; the broker's timeout is 1.5 times it), TCP keep-alive (a different, optional TCP mechanism)
+
 ## Embedded Rust
 
 **no_std**:
