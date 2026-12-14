@@ -63,7 +63,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
 - **Glossary on the page.** In lessons, labs, checkpoints and bench labs, every word or phrase with a
-  glossary entry shows a dotted underline on hover, and a click opens its definition in a popover instead of
+  glossary entry has a faint dotted underline (the accent colour on hover), and a click opens its definition in a popover instead of
   leaving the page (Esc or a click elsewhere closes it). The words are found by code from `GLOSSARY.md`, with
   abbreviations and their expansions; entries that only make sense in one context, such as "Commit (git)",
   open from their links. Existing glossary links open the same popover; Ctrl-click still opens the glossary.
