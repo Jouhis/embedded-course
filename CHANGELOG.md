@@ -77,6 +77,12 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   are not marked. The lessons no longer link glossary terms by hand: their 477 glossary links are gone, and
   `check_course.py` rejects new ones.
   For maintainers: `build_reference.py` writes `assets/glossary.js`.
+- **One motion for everything that opens.** The glossary box's motion now runs through the course: on
+  opening a page its first blocks come into focus one after another; a callout box (goal, note, watch out
+  and the others) grows its stripe down and wipes open from it; a fold's heading line runs across in the
+  accent colour, the fold slides open and shut to its height, and its content comes into focus; quiz
+  feedback, hints and the search list wipe in. It is all CSS and leaves nothing on the page once it ends;
+  with reduced motion set in the system, none of it runs.
 - **Glossary duplicates merged.** Eight terms that two lessons had defined separately (thermal resistance, gate
   charge, HAL, object file, deadline, SIO, UART and overrun error) now have one entry each, and the "STAR
   method" entry is gone: the course has no career material.
