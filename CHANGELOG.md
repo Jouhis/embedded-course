@@ -78,11 +78,15 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   `check_course.py` rejects new ones.
   For maintainers: `build_reference.py` writes `assets/glossary.js`.
 - **One motion for everything that opens.** The glossary box's motion now runs through the course: on
-  opening a page its first blocks come into focus one after another; a callout box (goal, note, watch out
-  and the others) grows its stripe down and wipes open from it; a fold's heading line runs across in the
-  accent colour, the fold slides open and shut to its height, and its content comes into focus; quiz
-  feedback, hints and the search list wipe in. It is all CSS and leaves nothing on the page once it ends;
-  with reduced motion set in the system, none of it runs.
+  opening a page its first screenful of blocks comes into focus one after another, and the index's demo
+  cards follow one by one; a callout box (goal, note, watch out and the others) grows its stripe down and
+  wipes open from it; a fold's heading line runs across in the accent colour, the fold slides open to its
+  height and its content comes into focus, and shutting it eases closed while the content fades; quiz
+  cards and checkpoint questions come in block by block with their answers staggered, feedback and hints
+  wipe in, the checkpoint's progress bar grows from one question to the next, and its result fills its
+  bars and lists its lessons in turn; the search list grows down. It is all CSS (plus one line in the
+  checkpoint) and leaves nothing on the page once it ends; with reduced motion set in the system, none of
+  it runs.
 - **Glossary duplicates merged.** Eight terms that two lessons had defined separately (thermal resistance, gate
   charge, HAL, object file, deadline, SIO, UART and overrun error) now have one entry each, and the "STAR
   method" entry is gone: the course has no career material.

@@ -196,7 +196,10 @@
         stage.innerHTML = "";
         const q = qs[k];
         const bar = el("div", { class: "cp-progress" }, [el("div", { class: "cp-progress-fill" })]);
-        bar.firstChild.style.width = `${(100 * k / qs.length).toFixed(1)}%`;
+        // The bar starts where the last question left it and grows to this one (course.css, Motion).
+        const fill = bar.firstChild, at = n => `${(100 * Math.max(n, 0) / qs.length).toFixed(1)}%`;
+        fill.style.width = at(k - 1);
+        requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = at(k); }));
         stage.appendChild(el("div", { class: "cp-count", text: `Question ${k + 1} of ${qs.length}` }));
         stage.appendChild(bar);
         stage.appendChild(el("div", { class: "q-prompt", html: q.prompt }));
