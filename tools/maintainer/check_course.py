@@ -469,10 +469,9 @@ def check_file(path, manifest):
         target = (path.parent / link.split("#")[0]).resolve()
         if not target.exists():
             errors.append(f"broken local link: {link}")
-        elif "#" in link and target.suffix == ".html" and target.name == "glossary.html":
-            anchor = link.split("#", 1)[1]
-            if f'id="{anchor}"' not in target.read_text(encoding="utf-8"):
-                errors.append(f"glossary anchor not found: #{anchor} (run build_reference.py, or fix the spelling)")
+        elif "#" in link and target.name == "glossary.html":
+            errors.append(f"glossary link {link}: course.js finds glossary words on the page by itself, "
+                          "so write the word as plain text")
 
     for proj in set(re.findall(r"projects/((?:\d{4}|lab\d{2}|bench\d{2})-[a-z0-9-]+)", text)):
         if not (ROOT / "projects" / proj).exists():
