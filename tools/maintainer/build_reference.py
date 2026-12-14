@@ -98,7 +98,9 @@ def build_glossary() -> None:
 # ("Master (Modbus)", "Timer (hardware)"), which does not.
 def is_alias(outer: str, inner: str) -> bool:
     if re.fullmatch(r"[A-Z0-9]{2,}", outer):                       # an acronym, then its expansion
-        return bool(re.fullmatch(r"[a-z][a-z -]+", inner)) and " " in inner
+        return " " in inner
+    if re.fullmatch(r"[a-z]{2,4}", inner):                          # a short form: "Multiplexer (mux)"
+        return bool(re.fullmatch(".*".join(map(re.escape, inner)) + ".*", outer.lower())) and inner[0] == outer[0].lower()
     return bool(re.fullmatch(r"[A-Z]{2,6}", inner)) and inner[0] == outer[0].upper()
 
 
@@ -118,10 +120,16 @@ def glossary_keys(term: str) -> list[str]:
     m = re.match(r"^(.*?)\s*\(([^()]*)\)$", term)
     if m:
         outer, inner = m.group(1), m.group(2)
+        # A symbol ("Voltage (V)", "Forward voltage (Vf)", "Gate charge (Q_G)") is not a qualifier.
+        symbol = len(inner) == 1 or "_" in inner or bool(re.fullmatch(r"[A-Za-z][a-z]?[A-Z]{0,3}", inner) and not inner.isupper() and any(ch.isupper() for ch in inner))
         if is_alias(outer, inner):
             keys = [outer, inner]
         else:
-            keys = [outer] if inner in GENERAL_QUALIFIERS else []
+            # A phrase ("Overrun error"), a hyphenated or capitalised name ("Write-1-to-clear", "QoS") is
+            # specific enough on its own; an ordinary word with a specific qualifier ("Commit (git)") is not.
+            specific = (" " in outer or "-" in outer or any(ch.isupper() for ch in outer[1:])
+                        or inner in GENERAL_QUALIFIERS or symbol)
+            keys = [outer] if specific else []
     else:
         keys = [term]          # "Sleep, Stop and Standby" stays one phrase
     # One-letter symbols (V, I, R, C) would match ordinary words and letters in formulas.
