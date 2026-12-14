@@ -62,6 +62,12 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   for them, and 13 more for lessons 114, 116 and 117. Part 9 has no checkpoint.
 - **Setup** fetches the Pico SDK's CYW43 driver and lwIP as well as TinyUSB, for the Pico 2 W
   projects; run `tools/setup.py` again to add them to an existing install.
+- **Glossary on the page.** In lessons, labs, checkpoints and bench labs, every word or phrase with a
+  glossary entry shows a dotted underline on hover, and a click opens its definition in a popover instead of
+  leaving the page (Esc or a click elsewhere closes it). The words are found by code from `GLOSSARY.md`, with
+  abbreviations and their expansions; entries that only make sense in one context, such as "Commit (git)",
+  open from their links. Existing glossary links open the same popover; Ctrl-click still opens the glossary.
+  For maintainers: `build_reference.py` writes `assets/glossary.js`.
 - **The bench section on the course index** is two folds, closed until opened and remembered after: *What
   you need*, a spreadsheet-style table with row numbers, costs and a total, and *The labs*, one numbered card
   per lab with its tools and parts. The note after each part lists its bench labs as numbered cards, with the

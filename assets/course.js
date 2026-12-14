@@ -1143,6 +1143,7 @@
     highlightCode();   // after the quizzes, so code in their prompts is in the page
     addCopyButtons();
     loadSearch();      // after the nav exists: the search box goes into it
+    loadGlossary();    // last: it marks up the text the steps above have finished
   });
 
   /* "Go deeper" folds (<details class="fold depth">): open the one a link points into, and
@@ -1159,6 +1160,102 @@
     closedForPrint.forEach(d => { d.open = true; });
   });
   window.addEventListener("afterprint", () => { closedForPrint.forEach(d => { d.open = false; }); });
+
+  // ---------- Glossary popovers ----------
+  /* On a lesson, lab, checkpoint or bench lab page, every word or phrase that has an entry in GLOSSARY.md
+     shows a dotted underline on hover, and a click opens its definition in a popover instead of leaving the
+     page. Nothing in the lessons is marked up for this: assets/glossary.js (built by build_reference.py)
+     holds each entry's keys, the term and its abbreviation or expansion, and the text is matched here.
+     Links already written to reference/glossary.html#id open the same popover. */
+  const GLOSS_SKIP = "a, code, pre, kbd, samp, svg, button, input, textarea, select, summary, h1, h2, h3, h4, " +
+    ".lesson-meta, .subtitle, .eq, .widget, .quiz, .gl-pop, .course-nav, .pager, .complete-bar, script, style";
+
+  function loadGlossary() {
+    if (!SELF || !document.body.dataset.lesson || !document.querySelector("main")) return;
+    const s = el("script", { src: SELF.src.replace(/course\.js(\?.*)?$/, "glossary.js") });
+    s.addEventListener("load", initGlossary);
+    document.body.appendChild(s);
+  }
+
+  function initGlossary() {
+    const entries = window.COURSE_GLOSSARY;
+    if (!entries) return;
+    const byId = new Map(entries.map(e => [e.id, e]));
+    // key (lowercased, or as written for abbreviations) -> entry ids. An abbreviation such as "PC" or
+    // "dBm" must match its exact case; a word such as "Interrupt" matches in any case.
+    const exact = new Map(), folded = new Map();
+    const strict = k => /[A-Z].*[A-Z]|[a-z][A-Z]|\d/.test(k);
+    const add = (map, k, id) => { const l = map.get(k) || []; if (!l.includes(id)) l.push(id); map.set(k, l); };
+    entries.forEach(e => e.keys.forEach(k => strict(k) ? add(exact, k, e.id) : add(folded, k.toLowerCase(), e.id)));
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const keys = [...exact.keys(), ...folded.keys()].sort((a, b) => b.length - a.length);
+    // Longest first, so "stack pointer" wins over "stack"; an optional plural ending; whole words only.
+    const re = new RegExp("(?<![\\p{L}\\p{N}_-])(" + keys.map(esc).join("|") + ")(?:e?s)?(?![\\p{L}\\p{N}_-])", "giu");
+    const lookup = word => exact.get(word) || folded.get(word.toLowerCase());
+
+    const main = document.querySelector("main");
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.nodeValue.trim() && !n.parentElement.closest(GLOSS_SKIP)
+        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => {
+      const text = node.nodeValue;
+      let m, last = 0, frag = null;
+      re.lastIndex = 0;
+      while ((m = re.exec(text))) {
+        const ids = lookup(m[1]);
+        if (!ids) continue;                       // a case-insensitive hit on a case-sensitive key
+        frag = frag || document.createDocumentFragment();
+        frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        frag.appendChild(el("span", { class: "gl-term", "data-gl": ids.join(" "), text: m[0] }));
+        last = m.index + m[0].length;
+      }
+      if (!frag) return;
+      frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    });
+
+    let pop = null, anchor = null;
+    const close = () => { if (pop) pop.remove(); pop = null; if (anchor) anchor.classList.remove("gl-open"); anchor = null; };
+    const glossaryHref = id => new URL("../reference/glossary.html#" + id, ASSETS).href;
+    const open = (target, ids) => {
+      close();
+      const found = ids.map(id => byId.get(id)).filter(Boolean);
+      if (!found.length) return false;
+      pop = el("div", { class: "gl-pop", role: "dialog", "aria-label": "Glossary" });
+      found.forEach(e => {
+        const body = el("div", { class: "gl-def" });
+        body.innerHTML = e.html;                  // generated from GLOSSARY.md by build_reference.py
+        pop.appendChild(el("div", { class: "gl-entry" }, [el("b", { class: "gl-head", text: e.term }), body]));
+      });
+      pop.appendChild(el("a", { class: "gl-more", href: glossaryHref(found[0].id), text: "Open in the glossary →" }));
+      document.body.appendChild(pop);
+      anchor = target;
+      anchor.classList.add("gl-open");
+      const r = target.getBoundingClientRect(), w = pop.offsetWidth;
+      const left = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - w - 8));
+      const below = r.bottom + pop.offsetHeight + 12 < window.innerHeight || r.top < pop.offsetHeight + 12;
+      pop.style.left = left + "px";
+      pop.style.top = (below ? r.bottom + window.scrollY + 6 : r.top + window.scrollY - pop.offsetHeight - 6) + "px";
+      return true;
+    };
+
+    document.addEventListener("click", ev => {
+      if (pop && pop.contains(ev.target)) return;
+      const t = ev.target.closest(".gl-term");
+      if (t) { if (t === anchor) close(); else open(t, t.dataset.gl.split(" ")); return; }
+      const a = ev.target.closest('a[href*="glossary.html#"]');
+      if (a && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.button === 0 && !a.closest(".gl-pop")) {
+        const id = decodeURIComponent(a.hash.slice(1));
+        if (byId.has(id)) { ev.preventDefault(); if (a === anchor) close(); else open(a, [id]); return; }
+      }
+      close();
+    });
+    document.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
+    window.addEventListener("resize", close);
+  }
 
   /* The search box (assets/search.js) is loaded after the page is built. */
   function loadSearch() {
