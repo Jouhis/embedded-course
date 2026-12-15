@@ -20,6 +20,9 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   lesson addresses move to the new numbers.
 - **Two bench labs for Part 10:** gestures from a real IMU (bench lab 18) and a wake word from a real
   microphone (bench lab 19). The capstone on the bench is now bench lab 20; its old address still opens it.
+- **Glossary words open only in their own sense.** An entry can name the parts where it applies and the
+  phrases where the word means something else, so "your task" no longer opens the RTOS task.
+- **Python code is highlighted,** for the numpy scripts of Part 10.
 - **The arrows of the example rows hide when the pointer leaves.** A clicked arrow kept focus, which kept
   the row's other arrow showing after the pointer had left.
 

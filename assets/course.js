@@ -43,7 +43,7 @@
  * 3. Search. The search box is assets/search.js, loaded by loadSearch() below.
  *
  * 4. Code. Tag every block with its language: <pre><code class="language-c">. Languages: c,
- *    armasm, bash, powershell, cmake, dts, ini, rust, markdown, yaml, ld (linker script), kconfig,
+ *    armasm, bash, powershell, cmake, dts, ini, rust, markdown, yaml, python, ld (linker script), kconfig,
  *    and plaintext for logs, tool output and worked arithmetic (not coloured). Write the code as
  *    plain escaped text; highlight.js adds the colours when the page loads. Every code block
  *    also gets a Copy button.

@@ -2830,3 +2830,31 @@ _Avoid_: Fully connected layer (the same thing; the course says dense)
 **Multiply-accumulate**:
 One multiplication whose product is added to a running sum, the step inside every dot product. A model's arithmetic is counted in multiply-accumulates.
 _Avoid_: MAC (in this course MAC means message authentication code)
+
+**Window (samples)**:
+A block of consecutive samples that a model judges as one example, such as one second of IMU data. A new window starts every hop, so neighbouring windows usually overlap.
+_Avoid_: Frame (in this course a frame is a unit on a link), buffer
+
+**Label (machine learning)**:
+The right answer stored with a recorded example, such as the gesture a window shows, which training uses as the target.
+_Avoid_: Tag, class (the class is the category; the label is one example's answer)
+
+**Training set**:
+The labelled examples the training algorithm fits the model's parameters to.
+
+**Validation set**:
+Labelled examples held back from training and used to compare model versions and choose settings. Every choice based on it makes its score a little optimistic.
+
+**Test set**:
+Labelled examples kept apart until the end and scored once, to estimate how the finished model does on data it has never met.
+_Avoid_: Validation set (a different job: the test set is never used to choose anything)
+
+**Data leakage**:
+Information from the test examples reaching training, through overlapping windows, shared sessions or people, or statistics computed over all data, so the test score overstates the model.
+
+**Data augmentation**:
+Adding transformed copies of training examples, such as rotated IMU windows or audio with added noise, in ways the real data varies. Applied after the split and to the training set only.
+
+**Balanced accuracy**:
+The mean of the per-class accuracies, so a model that ignores a rare class scores low even when that class is a small share of the data.
+_Avoid_: Accuracy (the plain share of correct answers, which a dominant class inflates)

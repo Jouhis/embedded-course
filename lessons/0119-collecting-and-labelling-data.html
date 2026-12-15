@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Collecting and labelling data · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0119">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Collecting and labelling data</h1>
+  <p class="subtitle">Recording, labelling and splitting the examples a model learns from</p>
+
+  <div class="goal">
+    By the end of this lesson you can stream raw sensor samples from the Pico 2 to a PC without losing or misplacing any, turn marked recordings into labelled windows, split them so the test score means something, and add augmented copies where they help.
+  </div>
+
+  <h2>Recordings as the specification of a model</h2>
+  <p>
+    <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118</a> described a model as a function whose constants come from labelled examples. Whatever those examples contain, the model copies, and whatever they leave out, it never learns. In practice, the recorded data takes the place of the written requirements: it decides which motions count as a flick, which count as nothing, and on whose wrist the band is expected to work.
+  </p>
+  <p>
+    A typical first attempt goes like this. A developer straps the IMU to their own wrist, records three hundred flicks at their desk in one afternoon, and the model gets 99 % right on a test set. Then a colleague puts the band on a little looser and turned slightly, half of their flicks go unnoticed, and walking to the coffee machine triggers one. The recordings described one person in one chair, and the test set came from the same afternoon, so it could not reveal the problem. This lesson builds the recording chain for the gesture band of lesson 118 and the checks that catch both mistakes.
+  </p>
+
+  <h2>What one example holds</h2>
+  <p>
+    The model judges a <strong>window</strong>, here one second of a six-axis IMU at 100 Hz as in lesson 118: 100 samples of three accelerometer and three gyroscope axes. A new window starts every 0.25 s, the <strong>hop</strong>, so neighbours overlap by three quarters. A training example is a window with its <strong>label</strong>, the right answer: flick, shake, circle or none.
+  </p>
+  <p>
+    Every recording also carries who wore the sensor, which sitting it came from, the sample rate, the sensor's full-scale range and how it was mounted, because each of these changes the numbers. One sitting of one person is a <strong>session</strong>: the band goes on, several gestures are performed, and the band comes off. Sessions matter more than any other field, as the section on splits shows.
+  </p>
+  <p>
+    The samples are stored raw, as the 16-bit words the sensor delivered, never as converted units or features. Lessons 120 and 123 change the features and the number format, and raw words let us recompute instead of recording again. They also keep the evidence of clipping: exactly 32 767 says the sensor hit the end of its range.
+  </p>
+  <table>
+    <tr><th>Field</th><th>Example</th><th>Why it is kept</th></tr>
+    <tr><td>samples</td><td>4 000 × 6 int16</td><td>the raw words, so features can be recomputed later</td></tr>
+    <tr><td>held</td><td>one flag per sample</td><td>where a gesture was marked; labels are made from it</td></tr>
+    <tr><td>index</td><td>one number per sample</td><td>reveals samples lost on the way</td></tr>
+    <tr><td>label</td><td>flick</td><td>the gesture this session records</td></tr>
+    <tr><td>person, session</td><td>p05, p05-flick-2</td><td>needed to split without leaks</td></tr>
+    <tr><td>rate_hz</td><td>100</td><td>windows and frequencies depend on it</td></tr>
+  </table>
+
+  <h2>Sending samples to the PC over UART</h2>
+  <p>
+    The Pico 2 records nothing itself; it sends every sample to the PC. Sending each window as it completes would send every sample four times, with a 0.25 s hop. The firmware therefore sends each sample once, in <strong>blocks</strong> of 25 consecutive samples, and the PC cuts the windows, which also leaves the window length and the hop free to change later.
+  </p>
+  <p>
+    Each block travels as one frame in the format of <a href="0107-designing-a-serial-protocol.html">lesson 107</a>: a body protected by a CRC-16, encoded with COBS so that the only zero byte on the wire is the delimiter after it. The body starts with a 16-byte header, all fields little-endian:
+  </p>
+  <table>
+    <tr><th>Bytes</th><th>Field</th><th>Content</th></tr>
+    <tr><td>0</td><td>type</td><td>0x01, a block of IMU samples</td></tr>
+    <tr><td>1, 2, 3</td><td>axes, n, reserved</td><td>6, 25, 0</td></tr>
+    <tr><td>4–5</td><td>seq</td><td>block number, wrapping at 65 536</td></tr>
+    <tr><td>6–7</td><td>rate_hz</td><td>100</td></tr>
+    <tr><td>8–11</td><td>first</td><td>index of the block's first sample since start-up</td></tr>
+    <tr><td>12–15</td><td>held</td><td>bit i set when the button was held during sample i</td></tr>
+  </table>
+  <p>
+    The 150 samples follow, and the CRC closes the body, 318 bytes in all. The sequence number reveals a block that never arrived, the sample index a jump in time, and the held mask carries the labels. Before writing firmware, we check that the link can carry this stream; the share of a UART's capacity that a stream uses is
+  </p>
+  <p class="eq"><span>U = N<sub>frame</sub> × 10 × f<sub>frame</sub> ÷ baud</span><span class="eq-n">(1)</span></p>
+  <p>
+    where N<sub>frame</sub> is the number of bytes per frame on the wire, f<sub>frame</sub> the frames per second, and 10 the bits per byte of an 8N1 UART: a start bit, eight data bits and a stop bit, as in <a href="0053-uart-logging.html">lesson 53</a>.
+  </p>
+
+  <h2>Worked example: four sensors on one 115 200 baud link</h2>
+  <p>
+    The project in this lesson uses 115 200 baud. Before reading on, guess which of four streams fit: the gesture band as designed, the same band sending whole windows, a vibration logger, and a microphone.
+  </p>
+  <ol class="steps">
+    <li>Gesture band, frame size. The body is 16 + 25 × 6 × 2 + 2 = 318 bytes. COBS adds at most one byte per 254 and one more, so the encoded frame is at most 320 bytes, and the delimiter makes N<sub>frame</sub> = 321.</li>
+    <li>Gesture band, share of the link. Blocks of 25 at 100 Hz give f<sub>frame</sub> = 4 per second, so U = 321 × 10 × 4 ÷ 115 200 = 11.1 %, of which headers, CRC and COBS are 7 %.</li>
+    <li>Whole windows instead. A frame of 100 samples is 16 + 1 200 + 2 = 1 218 bytes of body, at most 1 224 on the wire, four times a second: U = 42.5 %, almost four times the cost.</li>
+    <li>Vibration logger. Three axes at 1 kHz are 6 000 bytes per second, U = 52 % before framing: it fits, with little to spare.</li>
+    <li>Microphone. 16-bit samples at 16 kHz need 320 000 bit/s, 2.8 times the link. Sound needs USB, or a UART at 460 800 baud or more, where it uses 69 %.</li>
+  </ol>
+  <p>
+    The same arithmetic decides how the firmware sends. A 321-byte frame takes 321 × 10 ÷ 115 200 = 27.9 ms to transmit, almost three sample periods. The UART's transmit FIFO holds 32 bytes (RP2350 datasheet, section 12.1.2.4), 2.8 ms worth, so a call that waits until the whole frame has gone would hold the loop long enough to read three samples late.
+  </p>
+
+  <h2>The firmware loop: sampling on time while a frame goes out</h2>
+  <p>
+    The main loop reads the IMU every 10 ms and feeds the current frame to the UART, and neither job may delay the other. It uses the running deadline of <a href="0114-imu-and-sensor-fusion.html">lesson 114</a> for the first and a non-blocking pump in the style of <a href="0055-timing-and-non-blocking-super.html">lesson 55</a> for the second:
+  </p>
+  <pre><code class="language-c">static void pump_tx(void) {
+    while (tx_pos &lt; tx_len &amp;&amp; uart_is_writable(LINK_UART)) {
+        uart_putc_raw(LINK_UART, (char)tx[tx_pos++]);
+    }
+}
+
+    for (;;) {
+        pump_tx();
+        if (!time_reached(next)) {
+            continue;
+        }
+        next = delayed_by_us(next, PERIOD_US);   // a running deadline: the rate stays 100 Hz
+
+        int16_t *s = block.samples[block.n];
+        if (!imu_read(s)) {
+            for (unsigned a = 0; a &lt; IMU_AXES; a++) {
+                s[a] = 0;                        // keep the time base; the host sees a flat spot
+            }
+        }
+        if (!gpio_get(BUTTON_PIN)) {
+            block.held |= 1u &lt;&lt; block.n;
+        }
+        block.n++;
+        index++;
+
+        if (block.n == BLOCK_SAMPLES) {
+            if (tx_pos == tx_len) {
+                tx_len = frame_encode(&amp;block, tx, sizeof tx);
+                tx_pos = 0;
+            }
+            // Otherwise the last frame is still going out and this block is dropped: seq moves
+            // on anyway, so the host sees the gap instead of a silent jump in time.
+            block.seq++;
+            block.first = index;
+            block.held = 0;
+            block.n = 0;
+        }
+    }</code></pre>
+  <p>
+    <code>pump_tx()</code> copies bytes into the UART's FIFO only while <code>uart_is_writable()</code> reports a free place, and returns as soon as the FIFO is full. Called on every pass, it drains the frame at line speed between samples, and the CPU never waits for the UART.
+  </p>
+  <p>
+    The deadline <code>next</code> advances by exactly 10 ms per sample, so the work in each pass never stretches the period. A failed I2C read stores zeros rather than skipping the sample, which would shift every later sample in time. The button on GP15 reads 0 while held, thanks to the pull-up, and sets the sample's bit in the mask.
+  </p>
+  <p>
+    When a block is full, <code>frame_encode()</code> builds the next frame if the previous one has gone out. Using 11 % of the link, it always has, and otherwise the block is dropped while the sequence number still advances. Queuing frames would only postpone the problem, and the gap in the sequence numbers tells the PC exactly what is missing.
+  </p>
+
+  <h2>Checking the stream on the PC</h2>
+  <p>
+    The project's <code>host/recorder.py</code> reads the port, splits the bytes at every zero, decodes each frame with its own Python COBS and CRC, and joins the blocks into one recording. Since the Python and C sides were written separately, a field packed at the wrong offset on either side shows up at once as rejected frames. Here is its report for a short simulator recording with the button held twice:
+  </p>
+  <pre><code class="language-plaintext">17 frames, 0 rejected (bad CRC or COBS), 0 lost (gaps in seq)
+  425 samples, 4.2 s at 100 Hz
+  gaps in the sample index: 0
+  2 marked gesture(s), held for (s): 0.40, 0.60
+  clipped words: 0 of 2550
+  per axis min / max (raw): ax:0/0  ay:0/0  az:16384/16384  gx:0/0  gy:0/0  gz:0/0</code></pre>
+  <p>
+    Each line is a check. Rejected frames point to noise or a format mismatch, lost frames and index gaps to missing blocks that windows must not span, the held durations to how the button was used, and the clipped count to a sensor range too small for the motion. The last line shows the simulated MPU-6050 lying flat: 16 384 on Z is 1 g at the default ±2 g range (PS-MPU-6000A, sections 6.1 and 6.2).
+  </p>
+
+  <h2>Labels from marked gestures</h2>
+  <p>
+    Each session records one gesture, so the session's label says which gesture, and the button says when. The person holds the button for the whole of each gesture, a little before it starts until a little after it ends, and every run of held samples becomes a marked gesture. A rule then labels each window from these marks:
+  </p>
+  <ul>
+    <li>a window that contains a whole marked gesture gets the session's label;</li>
+    <li>a window that touches no marked gesture is "none";</li>
+    <li>a window that cuts through a marked gesture is left out of the data.</li>
+  </ul>
+
+  <figure>
+    <svg viewBox="0 0 480 330" role="img" aria-label="Timeline from 1.0 to 3.75 seconds. The button is held from 2.10 to 2.60 seconds, while the gyroscope trace swings up and down. Below, eight one-second windows start every quarter second from 1.00 to 2.75 seconds. The windows starting at 1.75 and 2.00 contain the whole held span and are labelled flick; those starting at 1.25, 1.50, 2.25 and 2.50 cut through it and are left out; those starting at 1.00 and 2.75 do not touch it and are labelled none." style="max-width:520px">
+      <rect x="192" y="22" width="60" height="268" fill="currentColor" fill-opacity="0.08"/>
+      <g fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="M60 52 H192 V30 H252 V52 H390"/>
+        <path d="M60 88 H192 C200 88 204 60 212 60 C220 60 224 116 232 116 C240 116 244 88 252 88 H390"/>
+        <path d="M60 300 H390"/>
+        <path d="M60 300 v6 M120 300 v6 M180 300 v6 M240 300 v6 M300 300 v6 M360 300 v6"/>
+      </g>
+      <g fill="none" stroke="currentColor">
+        <path d="M60 136 H180" stroke-width="2"/>
+        <path d="M90 158 H210" stroke-width="2" stroke-dasharray="6 4"/>
+        <path d="M120 180 H240" stroke-width="2" stroke-dasharray="6 4"/>
+        <path d="M150 202 H270" stroke-width="6"/>
+        <path d="M180 224 H300" stroke-width="6"/>
+        <path d="M210 246 H330" stroke-width="2" stroke-dasharray="6 4"/>
+        <path d="M240 268 H360" stroke-width="2" stroke-dasharray="6 4"/>
+        <path d="M270 290 H390" stroke-width="2"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="14">
+        <text x="2" y="46" font-size="13">button</text>
+        <text x="2" y="93" font-size="13">gyro</text>
+        <text x="60" y="124" font-size="13">windows</text>
+        <text x="402" y="141">none</text>
+        <text x="402" y="163">left out</text>
+        <text x="402" y="185">left out</text>
+        <text x="402" y="207">flick</text>
+        <text x="402" y="229">flick</text>
+        <text x="402" y="251">left out</text>
+        <text x="402" y="273">left out</text>
+        <text x="402" y="295">none</text>
+        <text x="60" y="322" text-anchor="middle">1.0</text>
+        <text x="180" y="322" text-anchor="middle">2.0</text>
+        <text x="300" y="322" text-anchor="middle">3.0</text>
+        <text x="402" y="322">t (s)</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. One marked gesture and the windows around it. The button is held from 2.10 to 2.60 s (shaded). Of the one-second windows starting every 0.25&nbsp;s, two contain the whole span and become flick examples (thick), four cut through it and are left out (dashed), and the first and last see no gesture and become none.</figcaption>
+  </figure>
+
+  <p>
+    Leaving cut windows out costs data, and it is still right: half a flick looks like neither a flick nor nothing, and either label would teach the model something false. A gesture of length L appears whole in about (W − L) ÷ hop windows, give or take one, where W is the window length: the 0.5 s flick of figure 1 fits in (1 − 0.5) ÷ 0.25 = 2. A gesture held longer than the window never fits, which is why the recorder prints every held duration.
+  </p>
+  <p>
+    The "none" class needs the most care, since it covers everything the band meets that is not a gesture. Trained on gestures against stillness, a model calls any motion a gesture, so the project's none sessions include walking, typing, raising the arm, slow wrist turns, waving and wiping a table. Write the labelling rules down, including what counts as none and how long to hold the button, so that recordings made months apart follow the same rules.
+  </p>
+
+  <h2>Training, validation and test sets</h2>
+  <p>
+    The labelled windows are divided into three sets. The <strong>training set</strong> is what the training algorithm fits. The <strong>validation set</strong> is held back to compare versions, such as features, model sizes and training lengths, and the <strong>test set</strong> is scored once at the very end, to estimate how the finished model does on data it has never met.
+  </p>
+  <p>
+    Every choice made by looking at the validation score fits the model a little more to that data, so after many rounds of tuning its score is slightly optimistic. The test set stays useful only while no decision is based on it. Peek at its score, change something and score again, and it has become a second validation set.
+  </p>
+  <p>
+    The score itself needs choosing too. In the project's data, 85 % of the windows are none, so a model that never detects anything is right 85 % of the time. The <strong>balanced accuracy</strong> avoids that trap by averaging the accuracy of each class separately:
+  </p>
+  <p class="eq"><span>A<sub>bal</sub> = (c<sub>1</sub> ÷ n<sub>1</sub> + c<sub>2</sub> ÷ n<sub>2</sub> + … + c<sub>K</sub> ÷ n<sub>K</sub>) ÷ K</span><span class="eq-n">(2)</span></p>
+  <p>
+    where K is the number of classes, n<sub>k</sub> the number of test windows of class k, and c<sub>k</sub> how many of those the model got right. The model that always answers none scores 100 % on none and 0 % on each gesture, so A<sub>bal</sub> = 25 %, exactly what four classes give by chance.
+  </p>
+
+  <h2>How a split leaks</h2>
+  <p>
+    The most common way to make the three sets is to shuffle all windows and deal them out at random, and for sensor data this inflates the score. Neighbouring windows overlap by 75 %, so most test windows have a near copy in training. Windows of one session also share the band's position and that day's sensor offsets, and a person's sessions share their style. Test information reaching training through any such path is <strong>data leakage</strong>, and the test score then measures recognition of recordings the model has, in effect, already seen.
+  </p>
+  <p>
+    The cure is to split by group, so that every window of a session goes to the same side or, stricter, every window of a person does. The score then answers how the model does on an unseen session or an unseen person. For a product worn by strangers, the second question is the one that matters.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 450 400" role="img" aria-label="Three panels, each with four rows of twelve boxes standing for the windows of four sessions: person 1 sessions 1 and 2, person 2 sessions 1 and 2. In the random panel, test windows, drawn filled, are scattered across all four rows. In the session panel, all of person 2's first session is test and nothing else. In the person panel, both sessions of person 2 are test." style="max-width:480px">
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="13">
+        <text x="2" y="16" font-size="14">random windows</text>
+        <text x="2" y="146" font-size="14">whole sessions</text>
+        <text x="2" y="276" font-size="14">whole people</text>
+        <text x="2" y="41">p1 s1</text><text x="2" y="63">p1 s2</text><text x="2" y="85">p2 s1</text><text x="2" y="107">p2 s2</text>
+        <text x="2" y="171">p1 s1</text><text x="2" y="193">p1 s2</text><text x="2" y="215">p2 s1</text><text x="2" y="237">p2 s2</text>
+        <text x="2" y="301">p1 s1</text><text x="2" y="323">p1 s2</text><text x="2" y="345">p2 s1</text><text x="2" y="367">p2 s2</text>
+        <text x="102" y="395">training</text>
+        <text x="242" y="395">test</text>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.3">
+        <path d="M70 28h24v14h-24z M100 28h24v14h-24z M160 28h24v14h-24z M190 28h24v14h-24z M220 28h24v14h-24z M250 28h24v14h-24z M310 28h24v14h-24z M340 28h24v14h-24z M400 28h24v14h-24z M100 50h24v14h-24z M130 50h24v14h-24z M160 50h24v14h-24z M190 50h24v14h-24z M250 50h24v14h-24z M280 50h24v14h-24z M310 50h24v14h-24z M370 50h24v14h-24z M400 50h24v14h-24z M70 72h24v14h-24z M100 72h24v14h-24z M130 72h24v14h-24z M220 72h24v14h-24z M250 72h24v14h-24z M280 72h24v14h-24z M310 72h24v14h-24z M340 72h24v14h-24z M370 72h24v14h-24z M70 94h24v14h-24z M130 94h24v14h-24z M160 94h24v14h-24z M190 94h24v14h-24z M220 94h24v14h-24z M280 94h24v14h-24z M340 94h24v14h-24z M370 94h24v14h-24z M400 94h24v14h-24z M70 158h24v14h-24z M100 158h24v14h-24z M130 158h24v14h-24z M160 158h24v14h-24z M190 158h24v14h-24z M220 158h24v14h-24z M250 158h24v14h-24z M280 158h24v14h-24z M310 158h24v14h-24z M340 158h24v14h-24z M370 158h24v14h-24z M400 158h24v14h-24z M70 180h24v14h-24z M100 180h24v14h-24z M130 180h24v14h-24z M160 180h24v14h-24z M190 180h24v14h-24z M220 180h24v14h-24z M250 180h24v14h-24z M280 180h24v14h-24z M310 180h24v14h-24z M340 180h24v14h-24z M370 180h24v14h-24z M400 180h24v14h-24z M70 224h24v14h-24z M100 224h24v14h-24z M130 224h24v14h-24z M160 224h24v14h-24z M190 224h24v14h-24z M220 224h24v14h-24z M250 224h24v14h-24z M280 224h24v14h-24z M310 224h24v14h-24z M340 224h24v14h-24z M370 224h24v14h-24z M400 224h24v14h-24z M70 288h24v14h-24z M100 288h24v14h-24z M130 288h24v14h-24z M160 288h24v14h-24z M190 288h24v14h-24z M220 288h24v14h-24z M250 288h24v14h-24z M280 288h24v14h-24z M310 288h24v14h-24z M340 288h24v14h-24z M370 288h24v14h-24z M400 288h24v14h-24z M70 310h24v14h-24z M100 310h24v14h-24z M130 310h24v14h-24z M160 310h24v14h-24z M190 310h24v14h-24z M220 310h24v14h-24z M250 310h24v14h-24z M280 310h24v14h-24z M310 310h24v14h-24z M340 310h24v14h-24z M370 310h24v14h-24z M400 310h24v14h-24z M70 383h24v14h-24z"/>
+      </g>
+      <g fill="currentColor" fill-opacity="0.7" stroke="currentColor" stroke-width="1.3">
+        <path d="M130 28h24v14h-24z M280 28h24v14h-24z M370 28h24v14h-24z M70 50h24v14h-24z M220 50h24v14h-24z M340 50h24v14h-24z M160 72h24v14h-24z M190 72h24v14h-24z M400 72h24v14h-24z M100 94h24v14h-24z M250 94h24v14h-24z M310 94h24v14h-24z M70 202h24v14h-24z M100 202h24v14h-24z M130 202h24v14h-24z M160 202h24v14h-24z M190 202h24v14h-24z M220 202h24v14h-24z M250 202h24v14h-24z M280 202h24v14h-24z M310 202h24v14h-24z M340 202h24v14h-24z M370 202h24v14h-24z M400 202h24v14h-24z M70 332h24v14h-24z M100 332h24v14h-24z M130 332h24v14h-24z M160 332h24v14h-24z M190 332h24v14h-24z M220 332h24v14h-24z M250 332h24v14h-24z M280 332h24v14h-24z M310 332h24v14h-24z M340 332h24v14h-24z M370 332h24v14h-24z M400 332h24v14h-24z M70 354h24v14h-24z M100 354h24v14h-24z M130 354h24v14h-24z M160 354h24v14h-24z M190 354h24v14h-24z M220 354h24v14h-24z M250 354h24v14h-24z M280 354h24v14h-24z M310 354h24v14h-24z M340 354h24v14h-24z M370 354h24v14h-24z M400 354h24v14h-24z M210 383h24v14h-24z"/>
+      </g>
+    </svg>
+    <figcaption>Figure 2. Four sessions of twelve windows each, split three ways; filled windows go to the test set. A random split puts test windows in every session, each next to its overlapping neighbours in training. Splitting by session keeps a whole session apart, and splitting by person keeps every session of a person apart.</figcaption>
+  </figure>
+
+  <p>
+    The project's <code>host/split.py</code> measures the effect with the simplest classifier as a probe: each test window takes the label of the most similar training window, compared by the mean and standard deviation of each axis. This nearest-neighbour method returns in lesson 121. The data comes from <code>host/make_gestures.py</code>: 96 sessions of twelve simulated people, each wearing the band at their own angle and gesturing at their own strength and speed. Each split is repeated ten times. Before reading the table, predict the order of the scores.
+  </p>
+  <table>
+    <tr><th>Split</th><th>Test windows from a session also in training</th><th>Balanced accuracy</th></tr>
+    <tr><td>random windows</td><td>100 %</td><td>98.6 %</td></tr>
+    <tr><td>whole sessions</td><td>0 %</td><td>89.5 %</td></tr>
+    <tr><td>whole people</td><td>0 %</td><td>87.3 %</td></tr>
+    <tr><td>whole people, with augmentation</td><td>0 %</td><td>93.4 %</td></tr>
+  </table>
+  <p>
+    Nine of the random split's 98.6 points are leakage: once no test window has a sibling in training, the same probe scores 89.5 %. Holding out whole people costs two more, because nobody in training wears the band like the test person. The model is the same in every row; only the honesty of the measurement changes. Across the ten person splits the score also ranged from 81.6 % to 94.8 %, depending on who was held out, which shows how small a sample twelve people are.
+  </p>
+  <p>
+    The splitting code is short. It picks whole groups for the test side, and every window inherits its group's choice:
+  </p>
+  <pre><code class="language-python">def group_split(groups, test_fraction, rng):
+    """True for test. Every group (a session or a person) goes wholly to one side."""
+    names = np.unique(groups)
+    test = rng.choice(names, size=max(1, round(len(names) * test_fraction)), replace=False)
+    return np.isin(groups, test)</code></pre>
+  <p>
+    <code>groups</code> holds each window's session or person. <code>np.unique</code> lists each group once, <code>rng.choice</code> draws a quarter of them, and <code>np.isin</code> marks every window of a drawn group. Passing the session column or the person column chooses how strict the split is.
+  </p>
+
+  <h2>Augmentation: more variety from the same recordings</h2>
+  <p>
+    Recording more people is the real fix for a model that fails on strangers, and it is slow. <strong>Data augmentation</strong> adds transformed copies of training windows, each one a version that could plausibly have been recorded. The transformations must follow how the real data varies, or they teach the model about situations that never occur.
+  </p>
+  <p>
+    For a wrist-worn IMU the largest variation is how the band sits. Turning a window means multiplying each accelerometer and gyroscope vector by the same rotation matrix, which gives what the sensor would have measured in that position. The project's <code>augment()</code> makes four copies of every training window, turned by a random angle around the forearm, tilted by up to 15°, scaled in strength by 0.8 to 1.2 and given a little noise. The person split rises from 87.3 % to 93.4 %.
+  </p>
+  <p>
+    Augmentation comes after the split and on the training side only, since copies of a test window in training would be a new leak. Some transformations change the meaning: the mirror image of a clockwise circle is an anticlockwise one, possibly a different gesture. For sound, typical transformations are added background noise, small time shifts and loudness changes; for vibration, small changes of speed.
+  </p>
+
+  <h2>Try it: record from the simulated IMU and measure a leak</h2>
+  <p>
+    The project <code>projects/0119-imu-recorder</code> is the firmware above on a Pico 2, with Wokwi's MPU-6050 on GP4 and GP5 as in lesson 114 and the mark button on GP15. The firmware is complete except for the frame header and the CRC in <code>src/frame.c</code>. The host scripts are in <code>host/</code> and need numpy and pyserial.
+  </p>
+  <ol class="steps">
+    <li>Open <code>projects/0119-imu-recorder/starter</code> in VS Code, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> to build, then <kbd>F1</kbd> → <em>Wokwi: Start Simulator</em>. The serial monitor shows <code>self-test frame: 318 bytes, CRC 0x0000 (expected 0x3C33)</code> and <code>FRAME SELFTEST FAILED</code>, followed by unreadable characters: those are the binary frames.</li>
+    <li>In <code>src/frame.c</code>, write <code>seq</code>, <code>rate_hz</code>, <code>first</code> and <code>held</code> into the header at the offsets in <code>frame.h</code>, with <code>put_u16()</code> and <code>put_u32()</code>. Then append the CRC-16/CCITT-FALSE of the body, high byte first. Build and restart: the monitor shows <code>CRC 0x3C33 (expected 0x3C33)</code> and <code>FRAME SELFTEST OK</code>.</li>
+    <li>In a terminal, install the packages with <code>pip install numpy pyserial</code>. With the simulator running and its tab visible, run <code>python host/recorder.py record --person me --label flick --session me-flick-1 --seconds 15</code> from <code>projects/0119-imu-recorder</code>. While it records, hold the mark button twice for about half a second. The report shows <code>0 rejected</code>, <code>0 lost</code> and <code>2 marked gesture(s)</code>, with about 60 frames, fewer if the simulator runs slower than real time.</li>
+    <li>Record again, and this time click the MPU-6050 in the simulator and drag one of its acceleration sliders during the recording. The min and max line now shows the change in that axis, in raw words.</li>
+    <li>Run <code>python host/make_gestures.py</code>. It writes 96 sessions to <code>data/synthetic</code>. Look at one with <code>python host/recorder.py show data/synthetic/p05-flick-2.npz</code>: 15 marked gestures, and 145 clipped words, the fast flicks of a strong person exceeding ±250 °/s.</li>
+    <li>Predict the order of the scores, then run <code>python host/split.py --by window</code>, <code>--by session</code> and <code>--by person</code>. They print 98.6 %, 89.5 % and 87.3 %, as in the table above.</li>
+    <li>Run <code>python host/split.py --by person --augment</code>. It prints 93.4 %. Then open <code>host/split.py</code>, change the 360 in <code>rotate()</code> to 30, so that the copies are only turned a little, and run it again: it prints 88.3 %, most of the gain gone, because the copies no longer cover the ways the twelve people wear the band.</li>
+  </ol>
+
+  <div class="win">You streamed raw IMU samples to the PC in checked frames without slowing the sampling, turned button marks into labelled windows, and measured how much a careless split flatters a model before fixing it with group splits and augmentation.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Shuffling windows before splitting</h3>
+  <p>
+    The test score is excellent and the device fails on its first new user. Windows were dealt out one by one, so overlapping neighbours and sessions sat on both sides. Split by session or person, and check that no test window shares a session with training, as <code>split.py</code> prints.
+  </p>
+  <h3>Preparing the data with the test set included</h3>
+  <p>
+    A leak no group split catches: feature scaling or augmentation was computed before the split, so statistics over all windows carried test information into training. Split first, compute every statistic on the training set, and apply it unchanged to the others, as <code>nearest()</code> does.
+  </p>
+  <h3>Joining a recording across lost blocks</h3>
+  <p>
+    A few windows show a sudden step in every axis. Blocks were lost and the samples on either side were joined. Check the lost count and the index gaps, and cut windows only within continuous runs, as <code>windows.cut()</code> does.
+  </p>
+  <h3>Gestures that clip</h3>
+  <p>
+    Fast gestures show flat tops at ±32 767 in the gyroscope words, and strong flicks look alike. The ±250 °/s range is too small for a quick wrist turn. Watch the clipped count, and choose a wider range before recording a large dataset, since recordings at different ranges do not mix.
+  </p>
+  <h3>One person, one desk, one afternoon</h3>
+  <p>
+    Every split looks fine and the product still fails in the field. All recordings came from a few people in one setting, so even the held-out person resembles the training data. Record people of different sizes and habits where the product will be used, and keep the none sessions as varied as real life.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: datasets as versioned artefacts</h2></summary>
+  <p>
+    A dataset changes over a product's life, and models trained on different versions are not comparable. Teams version datasets like code: the split is stored as a file listing which sessions go where, every model records the dataset version it used, and existing test sessions stay where they are when new recordings arrive.
+  </p>
+  <p>
+    Recording people raises questions that machine logs do not: sound can contain speech, and motion can reveal habits or health. Ask for consent, store only what the model needs, and check a public dataset's licence before using it in a product, since many allow research use only.
+  </p>
+  <p>
+    Small datasets make one test split noisy, as the 81.6 % to 94.8 % range showed. Group k-fold cross-validation trains k times, each time holding out a different fold of groups, and averages the k scores. Labels are often checked afterwards with tools that show the signal next to a video, instead of trusting a button pressed in the moment.
+  </p>
+  <p>
+    Devices in the field often record to their own flash, as in <a href="0111-storing-data-in-flash.html">lesson 111</a>, and upload later. This lesson's frames work unchanged in a file. There, the CRC and the sequence numbers detect a corrupted or truncated log just as they detect a bad link.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>Recordings decide what a model can learn. Store raw sensor words together with the label, person, session, sample rate and range.</li>
+    <li>Stream each sample once, in framed blocks with a sequence number and a sample index, and cut windows on the PC. Check the link's capacity with U = N<sub>frame</sub> × 10 × f<sub>frame</sub> ÷ baud.</li>
+    <li>Feed the UART without blocking, so that sending a frame never delays a sample.</li>
+    <li>Label windows from marked gestures: a whole gesture gives its label, no gesture gives none, and a window that cuts a gesture is left out.</li>
+    <li>Keep separate training, validation and test sets, and score with balanced accuracy when one class dominates.</li>
+    <li>Split by session or by person. Random window splits leak through overlap and shared sessions; in this lesson's data they overstated the score by nine points.</li>
+    <li>Augment only the training set, after the split, with transformations that match how the real data varies.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+  {
+    "type": "number",
+    "prompt": "A vibration logger sends 3 axes of 16-bit samples at 800 Hz, in frames of 50 samples with the header and CRC of this lesson's format. Each frame is at most 321 bytes on the wire, COBS and delimiter included. What share of a 115 200 baud 8N1 link does it use, in percent?",
+    "answer": 44.6,
+    "tolerance": 0.01,
+    "unit": "%",
+    "wrong": [
+      {
+        "answer": 41.7,
+        "feedback": "That is the samples alone, 4 800 bytes per second. Each frame also carries 21 bytes of header, CRC, COBS overhead and delimiter."
+      },
+      {
+        "answer": 35.7,
+        "feedback": "That counts 8 bits per byte. An 8N1 UART sends a start and a stop bit with every byte, 10 bits in all."
+      }
+    ],
+    "hint": "800 ÷ 50 frames per second, each 321 bytes of 10 bits, divided by 115 200.",
+    "why": "16 frames per second × 321 bytes × 10 bits = 51 360 bit/s, 44.6 % of 115 200. It fits, but a sample rate twice as high would not."
+  },
+  {
+    "type": "number",
+    "prompt": "In a flick session the button is held from sample 230 to sample 269 inclusive. Windows are 100 samples long and start at samples 0, 25, 50 and so on. How many windows get the label flick under this lesson's rule?",
+    "answer": 3,
+    "tolerance": 0,
+    "unit": "windows",
+    "wrong": [
+      {
+        "answer": 5,
+        "feedback": "Five windows touch the gesture, but the ones starting at 150 and 250 cut through it and are left out."
+      },
+      {
+        "answer": 2,
+        "feedback": "Two is the number left out. Count the windows that start at or before 230 and end at or after 270."
+      }
+    ],
+    "hint": "A window starting at b holds samples b to b + 99. It must start at or before 230 and reach at least sample 269.",
+    "why": "The start must lie between 170 and 230, which allows 175, 200 and 225. The windows at 150 and 250 overlap the gesture without holding all of it, so they are left out; all others are none."
+  },
+  {
+    "type": "mc",
+    "prompt": "A colleague shuffled all windows of eight people, kept a quarter as the test set, and reports 99 % balanced accuracy. On the first two new users, the band misses one flick in three. What is the most likely cause?",
+    "options": [
+      "The model is too small to learn the gestures",
+      "The test set was too small to give a precise score",
+      "Overlapping windows and shared sessions leaked into the test set",
+      "Frames were lost on the UART while recording"
+    ],
+    "answer": 2,
+    "feedback": [
+      "A model too small to learn the gestures would score badly on the test set as well, not 99 %.",
+      "A quarter of eight people's windows is thousands of windows; the score is precise, it measures the wrong thing.",
+      "Right. Each test window had overlapping neighbours from its own session in training, so the score measured recall of known sessions.",
+      "Lost frames would show up as rejected or lost counts and windows left out; they do not explain a high test score."
+    ],
+    "hint": "What did the test windows have in common with the training windows?",
+    "why": "A split by person would have shown the problem before shipping: it asks how the model does on someone it has never seen."
+  },
+  {
+    "type": "mc",
+    "prompt": "You add rotated copies of windows to cope with different ways of wearing the band. Where in the script does that step belong?",
+    "options": [
+      "After the split, applied to the training set only",
+      "Before the split, so that all three sets gain variety",
+      "After the split, applied to the test set only",
+      "After the split, applied to all three sets alike"
+    ],
+    "answer": 0,
+    "feedback": [
+      "Right. The copies add variety to what the model learns from, and the test set stays real recordings of unseen sessions.",
+      "Before the split, copies of one window land on both sides, which is a leak: the test set would contain near twins of training windows.",
+      "Augmenting only the test set changes what is measured into invented data and gives the model no extra variety to learn from.",
+      "Augmented validation and test windows are no longer recordings, so their scores stop describing real use."
+    ],
+    "hint": "Which set is meant to resemble real use as closely as possible?",
+    "why": "Every preparation step that looks at data, from augmentation to feature scaling, is decided on the training set and only applied to the others."
+  },
+  {
+    "type": "number",
+    "prompt": "A test set holds 800 none windows and 100 flick windows. A model answers none for every window. What is its balanced accuracy, in percent?",
+    "answer": 50,
+    "tolerance": 0.01,
+    "unit": "%",
+    "wrong": [
+      {
+        "answer": 88.9,
+        "feedback": "That is plain accuracy, 800 of 900. Balanced accuracy averages the accuracy of each class."
+      },
+      {
+        "answer": 0,
+        "feedback": "The model gets every none window right, so that class scores 100 %."
+      }
+    ],
+    "hint": "Work out the accuracy of each class separately, then average the two.",
+    "why": "None scores 100 % and flick 0 %, so (100 + 0) ÷ 2 = 50 %, exactly what a coin gives with two classes: the model has learned nothing useful."
+  },
+  {
+    "type": "mc",
+    "prompt": "The recorder reports 0 rejected and 2 lost frames, and the sample index jumps forward by 25 in two places. What happened, and what must the windowing do?",
+    "options": [
+      "Two frames were corrupted; their samples can be filled in from neighbours",
+      "Two blocks never arrived; windows must not span either jump",
+      "The sensor's clock drifted; the samples need resampling to 100 Hz",
+      "Nothing is wrong; seq wraps around at 65 536 and restarts"
+    ],
+    "answer": 1,
+    "feedback": [
+      "Corrupted frames are counted as rejected, and there were none. These blocks never reached the decoder at all.",
+      "Right. Two whole blocks of 25 samples are missing, so samples on either side of each jump are 0.25 s further apart than they look.",
+      "Clock drift changes the timing slowly; it does not remove exactly 25 samples at once while frames keep arriving.",
+      "A wrap of seq does not count as lost, and it would not make the sample index jump by 25."
+    ],
+    "hint": "Lost counts gaps in seq; rejected counts frames that failed COBS or the CRC.",
+    "why": "windows.cut() splits a recording at every jump in the index and cuts windows only within continuous runs, so no window joins two moments 0.25 s apart."
+  }
+] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+  {
+    "type": "number",
+    "prompt": "A frame body of 318 bytes happens to contain no zero byte. Using COBS as in <a href=\"0107-designing-a-serial-protocol.html\">lesson 107</a>, how many bytes does the encoder produce, without the delimiter?",
+    "answer": 320,
+    "tolerance": 0,
+    "unit": "bytes",
+    "wrong": [
+      {
+        "answer": 319,
+        "feedback": "One code byte is not enough: a block holds at most 254 data bytes, so 318 bytes need two blocks and two code bytes."
+      },
+      {
+        "answer": 321,
+        "feedback": "That includes the 0x00 delimiter, which the framing layer adds after the encoded bytes."
+      }
+    ],
+    "hint": "Each block is a code byte and up to 254 data bytes.",
+    "why": "A full block of 254 bytes gets code 0xFF and the remaining 64 bytes a second block, so 318 + 2 = 320 bytes. This is why FRAME_WIRE_MAX allows one byte per 254, one more, and the delimiter."
+  },
+  {
+    "type": "number",
+    "prompt": "The accelerometer X registers of an MPU-6050 at its default ±2 g range read 0xF8 then 0x30, as in <a href=\"0114-imu-and-sensor-fusion.html\">lesson 114</a>. What acceleration is that, in g, to three decimal places?",
+    "answer": -0.122,
+    "tolerance": 0.005,
+    "unit": "g",
+    "wrong": [
+      {
+        "answer": 3.878,
+        "feedback": "That treats 0xF830 as unsigned. The word is two's complement, so 0xF830 is −2 000."
+      },
+      {
+        "answer": -0.244,
+        "feedback": "That divides by 8 192, the sensitivity at ±4 g. At ±2 g it is 16 384 LSB per g."
+      }
+    ],
+    "hint": "Join the bytes high first, read the word as signed, divide by 16 384.",
+    "why": "0xF830 is 63 536 unsigned, minus 65 536 gives −2 000, and −2 000 ÷ 16 384 = −0.122 g. The recorder keeps such raw words and converts them only on the PC."
+  }
+] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>, section 12.1.2.4, for the 32-byte UART transmit FIFO. InvenSense <a href="https://cdn.sparkfun.com/datasheets/Components/General%20IC/PS-MPU-6000A.pdf" target="_blank" rel="noopener">MPU-6000/MPU-6050 Product Specification (PS-MPU-6000A, revision 3.1)</a>, sections 6.1 and 6.2, for the default ranges of ±2 g and ±250 °/s and their sensitivities. <a href="https://docs.wokwi.com/parts/wokwi-mpu6050" target="_blank" rel="noopener">Wokwi, MPU6050 part</a>, for the simulated sensor and its controls.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Add a time-shift augmentation to host/split.py that moves each training window by up to ten samples within its recording, and explain why it helps the probe of this lesson so little."
+    Related: <a href="0107-designing-a-serial-protocol.html">Lesson 107: Designing a serial protocol</a>, <a href="0114-imu-and-sensor-fusion.html">Lesson 114: IMU and sensor fusion</a>, and <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118: Machine learning on a microcontroller</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

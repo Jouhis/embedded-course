@@ -16,7 +16,7 @@ import tarfile
 import urllib.request
 
 VERSION = sys.argv[1] if len(sys.argv) > 1 else "11.12.0"
-LANGUAGES = ["c", "armasm", "bash", "powershell", "cmake", "dts", "ini", "rust", "markdown", "yaml", "plaintext"]
+LANGUAGES = ["c", "armasm", "bash", "powershell", "cmake", "dts", "ini", "rust", "markdown", "yaml", "python", "plaintext"]
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "vendor" / "highlight"
 

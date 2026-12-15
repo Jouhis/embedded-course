@@ -24,7 +24,7 @@ PLACEHOLDERS = ["LESSON TITLE", "ONE CONCRETE", "DESCRIBE THE CHANGE", "OBSERVAB
 # Languages bundled in assets/vendor/highlight (tools/maintainer/vendor_highlight.py) plus the two course.js
 # grammars (ld, kconfig). "plaintext" is for logs, tool output and worked arithmetic: never coloured.
 CODE_LANGUAGES = {"c", "armasm", "bash", "powershell", "cmake", "dts", "ini", "rust", "markdown",
-                  "yaml", "ld", "kconfig", "plaintext"}
+                  "yaml", "ld", "kconfig", "python", "plaintext"}
 
 
 def load_manifest():
