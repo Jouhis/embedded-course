@@ -188,6 +188,10 @@ def main(argv):
             passed = re.findall(r"\d+% tests passed.*", res.stdout)
             note = passed[-1].strip() if passed else ""
             problems = [] if res.returncode == 0 else [f"host tests failed (rc {res.returncode}); run: python tools/build.py {rel} --test"]
+            if res.returncode != 0:
+                # The last lines of the build or test output, so a CI log shows the cause.
+                tail = [ln for ln in (res.stdout + res.stderr).splitlines() if ln.strip()][-25:]
+                problems += ["  | " + ln for ln in tail]
             status = "FAIL" if problems else "ok"
             results.append((rel, status, problems + ([note] if note else [])))
             print(f"{status:<10} {rel}" + "".join(f"\n           {x}" for x in problems + ([note] if note else [])), flush=True)
