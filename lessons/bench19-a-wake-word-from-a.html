@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bench lab 19: A wake word from a real microphone · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="bench19">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Bench lab 19: A wake word from a real microphone</h1>
+  <p class="subtitle">Sound sampled by DMA, a keyword model listening all day, and its false wakes counted</p>
+
+  <div class="goal">
+    By the end of this lab you can <strong>stream a microphone into RAM by DMA at a steady 8 kHz, run a keyword model on the newest second four times a second, record and train on your own voice, and measure how often the device wakes for nothing</strong>.
+  </div>
+
+  <h2>A keyword model on a live microphone</h2>
+  <p>
+    Lab 7's sound model learned to tell a three-syllable keyword from other words and from background noise, using generated speech-like clips at 8 kHz. This lab connects a MAX9814 microphone module to the Pico 2's ADC, streams its output into a ring buffer by DMA, and runs that model on the newest second every 0.25 s, the pattern of lesson 124. It is a stretch lab and optional, needing a Pico 2, a MAX9814 module, a push button and five jumper wires, it does not count towards your progress, and it takes about an hour plus a long unattended run.
+  </p>
+  <p>
+    The measurement that matters for a wake word is the false wake rate, because a device that listens all day hears thousands of windows of ordinary sound for every keyword. Lesson 124 turned a count of false events into a rate per hour, with the rule of three for a run that has none. Here you take that measurement on your own desk, first with the generated model and then with one trained on your voice.
+  </p>
+
+  <h2>The microphone, the ADC and the level of the signal</h2>
+  <p>
+    The MAX9814 combines a microphone preamplifier with automatic gain control (AGC), which lowers the gain when sound gets loud. Its output rests at 1.23 V, and its GAIN pin sets the maximum gain: 40 dB tied to VDD, 50 dB tied to GND, and 60 dB left unconnected. It runs from 2.7 to 5.5 V, so the Pico 2's 3.3 V supply suits it <a href="https://cdn-shop.adafruit.com/datasheets/MAX9814.pdf" target="_blank" rel="noopener">(MAX9814 datasheet, Electrical Characteristics)</a>. With the AGC regulating, the same table gives an output of 1.40 V peak to peak, so the signal swings between about 0.53 and 1.93 V, inside the ADC's 0 to 3.3 V range.
+  </p>
+  <p>
+    With 3.3 V across 4 096 codes, one count is 0.81 mV, so the resting level is about 1 530 counts and the AGC's peaks reach about ±870 counts around it. The firmware subtracts the mean of each window, because the training clips are centred at 0. The level still matters after that, because the model's features are band levels in decibels: half the amplitude lowers every band by 6 dB, and the standardised features shift with it. The generated keyword clips have an RMS level between about 150 and 290 counts and quiet clips between about 10 and 50, which the diagnosis line lets you compare with your microphone.
+  </p>
+  <p>
+    How much a level change costs can be measured before touching the board. <code>host/stress.py</code> trains Lab 7's int8 model on three quarters of the generated speakers and scores the held-out quarter with its input changed in the ways a real microphone changes it:
+  </p>
+  <table>
+    <thead><tr><th>Input to the held-out windows</th><th>Balanced accuracy</th><th>Noise heard as keyword</th></tr></thead>
+    <tbody>
+      <tr><td>As recorded</td><td>95.0 %</td><td>0 %</td></tr>
+      <tr><td>Level × 0.5 (−6 dB)</td><td>85.6 %</td><td>0 %</td></tr>
+      <tr><td>Level × 2 (+6 dB)</td><td>83.9 %</td><td>0 %</td></tr>
+      <tr><td>A seam in the window</td><td>57.2 %</td><td>0 %</td></tr>
+      <tr><td>White noise of 20 counts RMS added</td><td>90.0 %</td><td>0 %</td></tr>
+      <tr><td>White noise of 60 counts RMS added</td><td>53.9 %</td><td>60.0 %</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The last row is the one to remember. The model never heard steady background noise louder than its quiet training clips, so most noisy windows land on "keyword", the class whose clips are loudest across all the bands. On a device that classifies four windows a second, that would be thousands of false wakes per hour. The seam row is the starter's bug, described next.
+  </p>
+
+  <h2>Sampling by DMA into a ring</h2>
+  <p>
+    The ADC free-runs, paced by its own timer: with DIV.INT set to <em>n</em>, it starts a conversion once every <em>n</em> + 1 cycles of its 48 MHz clock, so 5 999 gives 8 kHz <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(RP2350 datasheet, section 12.4.3.2)</a>. Each result goes into the ADC's FIFO, which raises the DMA request DREQ_ADC, number 48 in the RP2350's table <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(section 12.6.4.1)</a>. A DMA channel answers each request by copying one 16-bit sample into <code>ring[]</code>, 8 192 samples whose write address wraps, as in lesson 65. The CPU never touches a sample until it wants a window, and the timing of the samples depends only on the ADC's clock.
+  </p>
+  <p>
+    The window is the newest 8 000 samples, which end just before the DMA's current write position. Copying them needs one piece of index arithmetic: if the next write goes to <code>ring[1234]</code>, the window starts at (1 234 − 8 000) mod 8 192 = 1 426, runs to the end of the ring, and continues from 0 to 1 233. In C the mod is <code>&amp; RING_MASK</code>, because 8 192 is a <span class="no-gloss">power</span> of two and unsigned subtraction wraps. The starter skips this and copies <code>ring[0]</code> to <code>ring[7999]</code>, so each window holds the newest samples and some up to a second old, joined wherever the DMA happens to be: the seam of the table.
+  </p>
+  <p>
+    Wokwi's Pico 2 model raises the ADC's request on number 36, the RP2040's, instead of 48. The firmware therefore checks, 20 ms after starting, whether any transfer has happened, and if none has, prints a note and switches to 36. On a real RP2350 the first setting works and the note never appears. Wokwi also ignores the RP2350's endless transfer mode and counts the transfers down, which would only matter after nine hours of simulation.
+  </p>
+  <p>
+    The detector is bench lab 18's, for one class: a wake fires when two of the last three windows say "keyword" and more than four windows have passed since the last wake. Record mode, chosen by holding GP15 low at power-up, prints the second after each press of the button as text; <code>host/record.py</code> saves each clip in lesson 119's format, which Lab 7's script reads.
+  </p>
+
+  <h2>Stage 1: in Wokwi</h2>
+  <ol class="steps">
+    <li>Build and run the starter in <code>projects/bench19-wake-word-microphone</code>. It prints the DREQ note, <code>model sound: 3 classes, 15 of 15 replayed windows as numpy</code>, <code>rate 8000 Hz</code> and <code>BENCH19 OK</code>. A potentiometer stands in for the microphone, so every window is silence.</li>
+    <li>Complete <code>copy_newest()</code>: start at <code>(write_pos() - LAB_WINDOW) &amp; RING_MASK</code>, read the samples in order with the mask, and subtract their mean. Rebuild and check that the start-up lines are unchanged.</li>
+    <li>On your PC, run <code>python host/stress.py</code> and find the rows of the table above. The numbers come from one split of 5 speakers and 180 windows, so a different <code>--seed</code> moves them by a few percent.</li>
+  </ol>
+
+  <h2>Stage 2: on the board</h2>
+  <p>
+    Wire the MAX9814 module: VDD to 3V3(OUT) (pin 36), GND to AGND (pin 33) and OUT to GP26 (pin 31), and leave GAIN unconnected for 60 dB. AGND is the return of the ADC's own ground plane, so the microphone's ground belongs there <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">(Pico 2 datasheet, section 3.1)</a>. Wire the button from GP15 (pin 20) to GND (pin 18). Build the solution or your starter, copy <code>build/blink.uf2</code> to the board, and open its USB serial port.
+  </p>
+  <ol class="steps">
+    <li>Check the start-up lines. There is no DREQ note on the real chip, and the rate is 8 000 Hz within 1 %.</li>
+    <li>Define <code>DIAG</code> at the top of <code>main.c</code>, rebuild and flash. Read the <code>rms</code> of each window while the room is quiet, then while you speak at 30 cm, and compare both with the training levels above. A quiet room above about 50 counts is the noisy case of the table.</li>
+    <li>Say "ka-ri-to" twenty times at 30 cm, a few seconds apart, and count the <code>WAKE</code> lines. Expect few: the model has heard only generated voices, made of a handful of formants and band noise, and never a real one.</li>
+    <li>Record your own data. Hold the button while plugging in the board, then run <code>python host/record.py --port COM5 --person me --label keyword --clips 30</code> (your port instead of <code>COM5</code>), pressing the button and saying "ka-ri-to" straight after each press. Record 30 clips each of <code>other</code> (other words) and <code>noise</code> (the room, typing, a radio at low volume).</li>
+    <li>Copy Lab 7's generated clips from <code>../lab07-your-own-classifier/data/sound</code> into <code>data/</code>, so that the model still hears twenty other voices, then train and export: <code>python ../lab07-your-own-classifier/host/lab7.py export --kind sound --data data --out model/model_data.h</code>. Rebuild, flash in detect mode, and repeat the twenty keywords at 30 cm and at 1 m.</li>
+    <li><strong>Task:</strong> measure the false wake rate. Leave the board running with ordinary sound around it, a radio, a podcast or a room with people, for at least two hours, and count the <code>WAKE</code> lines. Divide by the hours; with none, report the rule of three's bound, 3 ÷ <em>T</em> per hour. Then decide whether that rate would be acceptable for a device in your home.</li>
+  </ol>
+  <p>
+    Your own clips fix the gap between generated and real voices for one person in one room, and the false wake run tells you what the model does with everything it was not trained on. The rule of three also shows the price of a strong claim: to say that false wakes stay below one a day with 95 % confidence, the device has to run 72 hours without one. Products get there with far more data than a lab can collect, including hours of recorded everyday sound as the noise class.
+  </p>
+
+  <div class="win">You streamed a microphone into RAM by DMA, ran a keyword model on it continuously, trained it on your own voice, and measured its false wake rate the way a product team would.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>A window with a seam</h3>
+  <p>
+    The keyword is heard at some moments and missed at others, and the stress test's seam row looks familiar. The window was copied from a fixed place in the ring instead of ending at the write position. Compute the start with the mask, and check it on paper for a write position near 0, where the window wraps.
+  </p>
+  <h3>Clipped recordings</h3>
+  <p>
+    <code>record.py</code> reports peaks near 2 000 counts and prints a clipping warning. The speaker was too close for 60 dB of gain, so the tops of the waveform are cut flat and the band levels change. Speak from 30 cm or more, or tie GAIN to VDD for 40 dB, and record the clips again at the distance the device will hear you from.
+  </p>
+  <h3>The word cut off at the end of a clip</h3>
+  <p>
+    The trained model misses keywords that the clips seem to contain. Each clip is the second after the press, so a late start leaves the last syllable outside it. Speak straight after pressing, and look at the RMS that <code>record.py</code> prints for each clip: a keyword clip as quiet as a noise clip held no word at all.
+  </p>
+  <h3>A noisy ground</h3>
+  <p>
+    The quiet-room RMS is far above 50 counts even with nothing playing. The microphone's ground goes to a digital GND pin by a long wire, so current from the rest of the board shifts the level the ADC measures against. Use AGND (pin 33) and keep the three microphone wires short.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>The ADC's pacing timer and a DMA ring give samples at an exact rate with no CPU work, and the window is copied from the ring only when it is needed.</li>
+    <li>The newest window starts at (write position − window) masked to the ring size; any other start puts a seam in it.</li>
+    <li>A level change of 6 dB costs the generated model about ten points of accuracy, and steady background noise it never heard turns most quiet windows into keywords.</li>
+    <li>Recording your own clips, with the generated ones kept for other voices, closes the gap for you; other people need their own recordings in the data.</li>
+    <li>The false wake rate is measured over hours of ordinary sound, and the rule of three sets how long a run must be to support a claim.</li>
+    <li>Simulators are models too: Wokwi's Pico 2 routes the ADC's DMA request on the RP2040's number, which the firmware detects and reports.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "The DMA's next write goes to ring[500]. The ring holds 8 192 samples and the window is 8 000. At which index does the window start?",
+        "answer": 692, "tolerance": 0, "unit": "",
+        "wrong": [ { "answer": 7500, "feedback": "That subtracts the other way round. The window ends at 499 and reaches back 8 000 samples." },
+                   { "answer": 0, "feedback": "Starting at 0 is the starter's bug: the window then holds a seam." } ],
+        "hint": "(500 − 8 000) mod 8 192.",
+        "why": "500 − 8 000 = −7 500, and −7 500 + 8 192 = 692. The window runs from 692 to 8 191 and on from 0 to 499, 8 000 samples in time order." },
+      { "type": "number",
+        "prompt": "For a 16 kHz model, which DIV.INT value makes the ADC, clocked at 48 MHz, sample at 16 kHz?",
+        "answer": 2999, "tolerance": 0, "unit": "",
+        "wrong": [ { "answer": 3000, "feedback": "The ADC starts a conversion every DIV.INT + 1 cycles, so the value is one less than the ratio." } ],
+        "hint": "A conversion every DIV.INT + 1 cycles of 48 MHz.",
+        "why": "48 000 000 ÷ 16 000 = 3 000 cycles per sample, so DIV.INT = 2 999. It must stay above 95, as one conversion takes 96 cycles (RP2350 datasheet, 12.4.3)." },
+      { "type": "mc",
+        "prompt": "After 3 hours of a radio playing next to the board, no WAKE line has appeared. What false wake rate can you claim with 95 % confidence?",
+        "options": [ "Below one false wake per hour", "Zero false wakes per hour", "Below one false wake per day", "Below three false wakes per hour" ],
+        "answer": 0,
+        "feedback": [ "Right. The rule of three gives an upper bound of 3 ÷ 3 h = 1 per hour.", "No events in a finite run cannot prove a rate of zero.", "One a day needs 72 hours without a wake.", "That divides 3 by one hour, not by the three hours of the run." ],
+        "hint": "Lesson 124: with no events in T hours, the bound is 3 ÷ T.",
+        "why": "The bound shrinks only with the length of the run, which is why products measure false wakes over days of recorded sound." },
+      { "type": "mc",
+        "prompt": "With DIAG on, the quiet room reads rms 110 and the device wakes several times an hour with nobody speaking. Which change addresses the cause?",
+        "options": [ "Record noise clips in this room and retrain", "Raise the gain to hear the keyword better", "Lower the vote to one window of three", "Shorten the refractory period to 1 window" ],
+        "answer": 0,
+        "feedback": [ "Right. The background is louder than every quiet clip the model has seen, so it needs this noise in its noise class.", "More gain makes the background louder still.", "Fewer votes make false wakes more frequent, not less.", "A shorter refractory period allows more wakes, not fewer." ],
+        "hint": "Compare 110 with the quiet training clips' 10 to 50 counts.",
+        "why": "The stress test's noisy row shows the mechanism: background the model never heard lands on the keyword class. The detector settings only trade misses for false wakes." }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://cdn-shop.adafruit.com/datasheets/MAX9814.pdf" target="_blank" rel="noopener">MAX9814 datasheet</a>, the Electrical Characteristics table: output bias, gain settings and the AGC's regulated output level. <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>, sections 12.4.3.2 (free-running sampling), 12.4.3.5 (ADC and DMA) and 12.6.4.1 (the DREQ table). Then read <code>copy_newest()</code> and <code>host/stress.py</code> in this project.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Extend host/stress.py with recorded background noise from my data folder instead of white noise, and show me how the noise class changes when I add those clips to training."
+    Related: <a href="0065-dma-on-the-rp2040.html">Lesson 65: DMA on the RP2040</a>, <a href="0124-the-model-in-the-product.html">Lesson 124: The model in the product</a>, <a href="lab07-your-own-classifier.html">Lab 7: Your own classifier</a>, <a href="bench18-gestures-from-a-real-imu.html">Bench lab 18: Gestures from a real IMU</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

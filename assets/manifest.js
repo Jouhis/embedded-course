@@ -2352,7 +2352,7 @@ window.COURSE_MANIFEST = {
    "kind": "bench",
    "number": 19,
    "title": "Bench lab 19: A wake word from a real microphone",
-   "detail": "An electret microphone module on the ADC, sampled at 16 kHz by DMA; record your own word, train, deploy, and measure false wakes per hour against background noise.",
+   "detail": "An electret microphone module on the ADC, sampled at 8 kHz by DMA into a ring; record your own word, train with Lab 7's sound pipeline, deploy, and measure false wakes per hour against background noise.",
    "file": "bench19-a-wake-word-from-a.html",
    "after": "lesson 124",
    "afterId": "0124",
@@ -2364,10 +2364,10 @@ window.COURSE_MANIFEST = {
    "board": "Pico 2",
    "needs": {
     "board": "Pico 2 (Raspberry Pi Pico 2 with headers)",
-    "tools": "none",
-    "parts": "MAX9814 microphone module, three jumper wires"
+    "tools": "Python with numpy and pyserial",
+    "parts": "MAX9814 microphone module, a push button, five jumper wires"
    },
-   "published": false
+   "published": true
   },
   {
    "id": "bench20",

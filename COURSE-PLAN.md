@@ -362,10 +362,10 @@ Part 10
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: Python with numpy and pyserial
   - Parts: MPU-6050 breakout (GY-521), a push button, six jumper wires
-- 🔬⭐ **Bench lab 19: A wake word from a real microphone** (after lesson 124). An electret microphone module on the ADC, sampled at 16 kHz by DMA; record your own word, train, deploy, and measure false wakes per hour against background noise.
+- 🔬⭐ **Bench lab 19: A wake word from a real microphone** (after lesson 124). An electret microphone module on the ADC, sampled at 8 kHz by DMA into a ring; record your own word, train with Lab 7's sound pipeline, deploy, and measure false wakes per hour against background noise.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
-  - Tools: none
-  - Parts: MAX9814 microphone module, three jumper wires
+  - Tools: Python with numpy and pyserial
+  - Parts: MAX9814 microphone module, a push button, five jumper wires
 
 Part 12
 - 🔬⭐ **Bench lab 20: The capstone on the bench** (after lesson 136). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
