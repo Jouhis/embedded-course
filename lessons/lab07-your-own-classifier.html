@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lab 7: Your own classifier · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="lab07">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Lab 7: Your own classifier</h1>
+  <p class="subtitle">One sensor, one written specification, and a model on the Pico 2 that meets it</p>
+
+  <div class="goal">
+    By the end of this lab you can <strong>write a specification for a classifier before training it, take motion, vibration or sound data through features, training and int8 quantization, run the model on the Pico 2, and show with measurements that it meets every line of the specification</strong>.
+  </div>
+
+  <h2>From seven lessons to one product</h2>
+  <p>
+    Part 10 built one pipeline a piece at a time: recordings and honest splits in <a href="0119-collecting-and-labelling-data.html">lesson 119</a>, features in <a href="0120-features.html">lesson 120</a>, small models and networks in lessons 121 and 122, int8 and its costs in <a href="0123-quantization-and-what-a-model.html">lesson 123</a>, and the step from classifier to product in <a href="0124-the-model-in-the-product.html">lesson 124</a>. In this lab you run the whole pipeline for a sensor of your choice, and the result is judged the way a product is judged: against numbers written down before the work started.
+  </p>
+  <p>
+    You pick one of three kinds of data. Motion is lesson 119's wristband, six IMU axes at 100 Hz, with four gesture classes. Vibration is lesson 120's fan, one accelerometer axis at 1 kHz, healthy or with one of two faults. Sound is new: one microphone at 8 kHz and three classes, a keyword, other words and background noise. The firmware is the same for all three; only the features, the model and the specification change.
+  </p>
+
+  <h2>A specification written before training</h2>
+  <p>
+    A specification for a classifier answers four questions with numbers: how often it must be right, how long one decision may take, and how much flash and RAM it may use. The numbers come from the product, not from the model. A wristband that reacts to gestures needs its answer within a fraction of the hop, and it shares the chip with a radio and a display, so the classifier gets a budget, not whatever is left. A fault monitor might accept a slower answer but run on a smaller chip, and a keyword detector has to listen continuously, which puts its time per window directly into the battery's life.
+  </p>
+  <p>
+    Writing the numbers first keeps the evaluation honest. A team that writes the specification after seeing the results tends to write down the results. Each line also needs a stated method: accuracy means balanced accuracy on held-out people, fans or speakers, never on a random split (lesson 119); time means one complete inference, features included, because lesson 124 showed that the features can cost more than the network; and RAM includes the window a real sensor fills, not only the layer buffers.
+  </p>
+  <p>
+    In this lab the specification is the file <code>spec.h</code>, and the firmware checks every line of it:
+  </p>
+  <pre><code class="language-c">#define SPEC_KIND             "motion"  /* the data the spec was written for (LAB_KIND_NAME) */
+#define SPEC_MIN_ACC_X10      950       /* held-out balanced accuracy, int8, in 0.1 %: 95.0 % */
+#define SPEC_MAX_TIME_US      2000      /* one inference: features and network, at most 2 ms */
+#define SPEC_MAX_FLASH_BYTES  4096      /* the model's tables in flash */
+#define SPEC_MAX_RAM_BYTES    4096      /* window, features and layer buffers in RAM */</code></pre>
+  <p>
+    Accuracy is stored in tenths of a percent so the firmware compares integers. The accuracy line is the only one measured on the PC, since it needs hundreds of held-out windows with known labels; the others are measured by the firmware itself, and lesson 123's rule applies to the time: Wokwi's timing is a model, so a real specification is finally checked with the cycle counter on a board.
+  </p>
+
+  <h2>Three kinds of data through one pipeline</h2>
+  <p>
+    The host script <code>host/lab7.py</code> takes each kind through the same steps. It reads sessions in lesson 119's file format, cuts windows, computes features, splits by group, trains lesson 122's dense network with one hidden layer, quantizes it to int8 with lesson 123's code, and writes <code>model/model_data.h</code>. Only the feature step differs between the kinds:
+  </p>
+  <table>
+    <tr><th>Kind</th><th>Window</th><th>Features</th><th>Classes</th><th>Groups for the split</th></tr>
+    <tr><td>motion</td><td>100 samples × 6 axes, every 0.25 s</td><td>mean, spread, range, step per axis: 24</td><td>none, flick, shake, circle</td><td>12 people</td></tr>
+    <tr><td>vibration</td><td>512 samples × 1 axis</td><td><span class="no-gloss">energy</span> in 8 bands, in dB: 8</td><td>healthy, imbalance, bearing</td><td>90 fans</td></tr>
+    <tr><td>sound</td><td>8 000 samples, 1 s</td><td>31 frames × 8 bands: 248</td><td>noise, keyword, other</td><td>20 speakers</td></tr>
+  </table>
+  <p>
+    The sound clips come from <code>host/make_sounds.py</code>, and they are synthetic. Each word is built from syllables: a short burst of filtered noise for a consonant, then a vowel made of harmonics of a voice pitch, shaped by two resonances that move within the syllable. Every speaker has their own pitch, voice length, speed and room noise. The keyword is always the same three syllables, and the "other" words use the same syllables in other orders, so no single sound decides the class. The clips are speech-like enough to need a spectrogram, but they are not speech, and bench lab 19 replaces them with your own recordings in the same format.
+  </p>
+  <p>
+    With 16 hidden units and default settings, the pipeline gives these results on the PC, as balanced accuracy over three group-wise splits and costs from the firmware in a Debug build in Wokwi:
+  </p>
+  <table>
+    <tr><th>Kind</th><th>Accuracy, int8</th><th>Multiply-accumulates</th><th>Model flash</th><th>RAM</th><th>Time in Wokwi</th></tr>
+    <tr><td>motion</td><td>99.7 %</td><td>448</td><td>720 B</td><td>1 416 B</td><td>0.35 ms</td></tr>
+    <tr><td>vibration</td><td>99.6 %</td><td>176</td><td>316 B</td><td>15 492 B</td><td>2.5 ms</td></tr>
+    <tr><td>sound</td><td>93.0 %</td><td>4 016</td><td>6 076 B</td><td>30 644 B</td><td>36 ms</td></tr>
+  </table>
+  <p>
+    The synthetic motion and vibration data are easy for this model, so for them the interesting lines of a specification are time and memory. Sound is hard enough that accuracy becomes a real trade, and it is the best choice if you want to work on the model itself.
+  </p>
+
+  <h2>Worked example: costing a keyword model before training</h2>
+  <p>
+    A specification can be checked on paper before any training, with the equations of <a href="0118-machine-learning-on-a-microcontroller.html">lesson 118</a>. Suppose the keyword detector must decide every 0.25 s, may use 10 % of a core for that, at most 8 kB of flash for the model and 32 kB of RAM. Predict which line is tightest before following the steps.
+  </p>
+  <ol class="steps">
+    <li>The features. A 1 s clip at 8 kHz is cut into 31 frames of 256 samples, 32 ms each, and each frame gives 8 band energies: 31 × 8 = 248 features.</li>
+    <li>The network. 248 inputs, 16 hidden units, 3 classes: 248 × 16 + 16 × 3 = 4 016 multiply-accumulates and as many int8 weights.</li>
+    <li>The flash. 4 016 weights at 1 byte, 19 int32 biases at 4 bytes, and the 248 feature means and spreads as floats at 8 bytes per feature: 4 016 + 76 + 1 984 = 6 076 bytes, within 8 kB.</li>
+    <li>The RAM. The clip itself is 8 000 int16 samples, 16 000 bytes. The FFT of lesson 120 keeps 12 288 bytes of buffers and tables, one frame as floats takes 1 024, and the features and layers 1 332: 30 644 bytes, just within 32 kB.</li>
+    <li>The time. 10 % of 0.25 s is 25 ms. The network's 4 016 multiply-accumulates take well under 1 ms even at lesson 118's cautious 10 cycles each, so the question is the 31 FFTs.</li>
+  </ol>
+  <p>
+    The firmware measures 36 ms in Wokwi's Debug build and 28 ms in a Release build, both over the 25 ms line, and almost all of it is features. That is typical of sound and vibration: the spectrogram costs far more than a small network, so the places to look are fewer or shorter frames, a lower sample rate or a faster transform, not the model. RAM is the other tight line, and it is set by the window, which no change to the network can shrink. The double buffering a live microphone needs would push it past 32 kB.
+  </p>
+
+  <h2>Accuracy: more data or a bigger model</h2>
+  <p>
+    When the accuracy line fails, the obvious move is a bigger network, and for the sound data it buys little. The script can make more speakers just as easily, and the comparison is worth seeing:
+  </p>
+  <table>
+    <tr><th>Sound data and network</th><th>Accuracy, int8</th><th>Multiply-accumulates</th></tr>
+    <tr><td>20 speakers, 16 hidden units</td><td>93.0 %</td><td>4 016</td></tr>
+    <tr><td>20 speakers, 32 hidden units</td><td>93.9 %</td><td>8 032</td></tr>
+    <tr><td>40 speakers, 16 hidden units</td><td>96.9 %</td><td>4 016</td></tr>
+    <tr><td>40 speakers, 32 hidden units</td><td>97.6 %</td><td>8 032</td></tr>
+  </table>
+  <p>
+    Doubling the network costs twice the arithmetic and gains less than a point; doubling the speakers costs nothing on the device and gains four. The model's errors come from speakers unlike any in training, which is the same lesson as the person-wise split of lesson 119: variety in the data is usually worth more than capacity in the model. Real recordings are more varied still, which is why bench lab 19 asks for several voices and rooms.
+  </p>
+
+  <h2>The firmware: replaying windows and checking the specification</h2>
+  <p>
+    Wokwi has no microphone and no moving IMU, so the firmware replays windows recorded from held-out groups, stored in flash by the export. They pass through <code>lab_classify()</code>, the same function a live sensor's window would reach, which computes the features, standardises them, quantizes them and runs the two int8 layers. For every window, the firmware compares the class with the true label and with numpy's int8 answer, which the export stored alongside it.
+  </p>
+  <p>
+    The comparison with numpy expects every answer to agree, because the integer path after the features is exact and the features themselves agree to about one part in a million. That strictness paid off while this lab was built: in Wokwi's Pico 2, <code>log10f()</code> from both the SDK and the C library returns wrong results at run time, which made the band energies wrong and a third to two thirds of the answers differ. The project's <code>features.c</code> therefore computes decibels with <code>db10()</code>, a logarithm built from the float's exponent bits and a short series for its mantissa, using only multiplies, adds and one division, which the simulator handles as the chip does. On a real board <code>log10f()</code> would do, but a model checked only on the PC would have shipped wrong.
+  </p>
+  <p>
+    The last part of <code>main.c</code> turns the specification into checks. One helper prints a line and counts failures:
+  </p>
+  <pre><code class="language-c">static void check(const char *what, long value, long limit, int at_least, const char *unit) {
+    int ok = at_least ? value &gt;= limit : value &lt;= limit;
+    printf("  %-28s %8ld %-3s  spec %s %ld %s  %s\n", what, value, unit, at_least ? "&gt;=" : "&lt;=", limit, unit,
+           ok ? "PASS" : "FAIL");
+    failed += !ok;
+}</code></pre>
+  <p>
+    The accuracy line compares <code>HOST_ACC_INT8_X10</code>, measured by the export on held-out groups, with the specification. The agreement line requires every replayed answer to equal numpy's. Time is the mean of five runs over every replayed window, from <code>time_us_64()</code>. Flash adds the sizes of the weight, bias and standardisation tables with <code>sizeof</code>, and RAM adds the window, every buffer in <code>lab.c</code> and, for vibration and sound, the FFT's 12 288 bytes. The firmware prints <code>LAB7 OK</code> only when every line passes.
+  </p>
+
+  <h2>Design choices</h2>
+  <p>
+    The specification lives in a header rather than in a document so that a failing line fails the build's test, the way lesson 82's unit tests fail. The firmware checks the kind as well, so that a specification written for gestures cannot pass with a vibration model. Accuracy comes from the PC because the device sees only a few dozen windows; it cannot estimate 99 % from 24 samples, but it can show that it reproduces the PC's answers exactly, which links the two measurements.
+  </p>
+  <p>
+    The network has one hidden layer of adjustable width, and the features are fixed per kind. That keeps the C side to one function and leaves the choices that matter most in this part: how much data, which features, how wide a network, and which limits to write down. Replacing the network with a convolution or the features with a cheaper transform is a fine extension, and the specification check stays the same.
+  </p>
+
+  <h2>The project</h2>
+  <p>
+    The project is <code>projects/lab07-your-own-classifier</code>. Its <code>host/</code> folder holds <code>lab7.py</code> and <code>make_sounds.py</code>, which reuse the scripts of lessons 119 to 123, and <code>model/model_data.h</code> is written by the export and shared by both firmware folders. The model shipped with the project is the motion model.
+  </p>
+  <ol class="steps">
+    <li><code>solution/</code>: complete. <code>src/lab.c</code> holds the classifier, <code>spec.h</code> a specification for gestures, and <code>main.c</code> the replay and the checks. It prints <code>LAB7 OK</code>.</li>
+    <li><code>starter/</code>: the same files with <code>TODO(learner)</code> in two places: the inference steps in <code>lab_classify()</code>, and the specification in <code>spec.h</code>, which holds the gesture example until you write your own.</li>
+    <li>On the PC you need Python with numpy. Run the host script from the project folder, then build and simulate the firmware as in earlier labs.</li>
+  </ol>
+
+  <h2>Requirements</h2>
+  <ol>
+    <li>Choose one kind of data, motion, vibration or sound, and write its specification in <code>spec.h</code> before training: minimum held-out balanced accuracy in int8, maximum time per inference, maximum model flash and maximum RAM.</li>
+    <li>Below the defines, write one comment line per limit saying where its number comes from in your imagined product.</li>
+    <li>Make the data with <code>python host/lab7.py data --kind K</code>, or record your own sessions in lesson 119's format and pass their folder with <code>--data</code>.</li>
+    <li>Train with <code>python host/lab7.py train --kind K</code>, choosing <code>--hidden</code>, <code>--epochs</code> and the amount of data, until the reported int8 accuracy and costs meet your specification.</li>
+    <li>Export the model with the same options and <code>export</code>.</li>
+    <li>Complete <code>lab_classify()</code> in <code>src/lab.c</code> so that it computes the same class as numpy for every replayed window.</li>
+    <li>The firmware prints every specification line with <code>PASS</code> and then <code>LAB7 OK</code>.</li>
+  </ol>
+
+  <h2>Acceptance criteria</h2>
+  <ul>
+    <li>The starter, built unchanged, prints <code>answers equal to numpy</code> with <code>FAIL</code> and ends with <code>LAB7 FAILED</code>.</li>
+    <li>With your <code>lab_classify()</code>, the line <code>replayed windows</code> shows as many answers equal to numpy as there are windows, for the motion model shipped with the project.</li>
+    <li>Your <code>spec.h</code> names your kind of data, and every limit has a comment giving its reason.</li>
+    <li>After your export, the firmware's header line names your kind, and every specification line passes, ending with <code>LAB7 OK</code>.</li>
+    <li>Tightening one limit below what the model reaches, such as the RAM by 1 kB, makes exactly that line fail and the firmware end with <code>LAB7 FAILED: 1 spec line(s)</code>.</li>
+    <li>A Release build, <code>python -I tools/build.py … --release</code>, still prints <code>LAB7 OK</code>, and you have noted how its time compares with the Debug build's.</li>
+  </ul>
+
+  <h2>Milestones</h2>
+  <ol class="steps">
+    <li><strong>M1: the specification.</strong> Pick your kind and write <code>spec.h</code> with its reasons, before running any training.</li>
+    <li><strong>M2: the classifier on the shipped model.</strong> Complete <code>lab_classify()</code> and run the starter with the motion model: every replayed answer must equal numpy's, even if your specification is for another kind.</li>
+    <li><strong>M3: your data and model.</strong> Make or record your data, train, and adjust the hidden units and the amount of data until the PC's report meets your accuracy and cost lines.</li>
+    <li><strong>M4: on the device.</strong> Export, rebuild and run. Fix any failing line by changing the model, the data or, where the product allows it, the specification, and write down which you changed and why.</li>
+    <li><strong>M5: the margins.</strong> Tighten one limit to see it fail, build in Release, and compare the time with the estimate from lesson 118's equations.</li>
+  </ol>
+
+  <h2>Hints</h2>
+  <details>
+    <summary>Hint for lab_classify()</summary>
+    <p>It is lesson 123's <code>a_int8()</code> with features in front: <code>normalize(feat, FEAT_MEAN, FEAT_SCALE, LAB_FEATURES)</code>, then <code>quantize_input()</code> for every feature into <code>q[]</code>, <code>dense_s8()</code> into <code>acc[]</code>, <code>requantize_relu()</code> into <code>hidden[]</code>, <code>dense_s8()</code> into <code>scores[]</code>, and the index of the largest score. Use the static buffers that are already declared, so the RAM count stays right.</p>
+  </details>
+  <details>
+    <summary>Hint if only some answers differ from numpy</summary>
+    <p>A few differing answers mean the features or the order of steps differ slightly. Check that you standardise before quantizing, that you pass <code>IN_INV_SCALE</code> and not its inverse, and that the hidden layer goes through <code>requantize_relu()</code> before the second layer. If every answer is class 0, the function still returns early.</p>
+  </details>
+  <details>
+    <summary>Hint if sound misses its time or RAM line</summary>
+    <p>Look at what the line measures before changing the model. For sound, the 31 FFTs dominate the time and the 16 kB clip with the FFT's buffers dominate the RAM. A Release build helps the time; a shorter clip, fewer bands or a lower sample rate help both, but each changes the features, so retrain and export after the change in <code>lab7.py</code> and <code>lab.c</code> together.</p>
+  </details>
+  <details>
+    <summary>Hint if the accuracy line fails</summary>
+    <p>Try more data before a bigger model: <code>python host/make_sounds.py --speakers 40 --out data/sound40</code>, then train with <code>--data data/sound40</code>. Read the per-split numbers too: if they spread widely, the test groups are few, and the mean alone hides how much the result depends on who was held out.</p>
+  </details>
+
+  <h2>Expected output</h2>
+  <p>The solution prints about this with the motion model; the times depend on the build and the simulator.</p>
+  <pre><code class="language-plaintext">LAB7 motion: 4 classes, 24 features, network 24 -&gt; 16 -&gt; 4, 24 test windows
+  window  0  true circle     device circle
+  window  1  true circle     device circle
+  window  2  true none       device none
+...
+replayed windows: 24 of 24 right, 24 of 24 as numpy
+spec check (motion):
+  held-out accuracy x10 (PC)        997      spec &gt;= 950   PASS
+  answers equal to numpy             24      spec &gt;= 24   PASS
+  time per inference                352 us   spec &lt;= 2000 us  PASS
+  model flash                       720 B    spec &lt;= 4096 B  PASS
+  RAM for one inference            1416 B    spec &lt;= 4096 B  PASS
+LAB7 OK</code></pre>
+
+  <div class="win">You wrote down what your classifier had to achieve, trained and quantized a model for your own choice of sensor, ran it on the Pico 2 with answers identical to the PC's, and showed every line of the specification passing.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>A specification copied from the results</h3>
+  <p>
+    Every limit is a few percent above what the model happened to reach, and no comment explains any of them. The numbers were written after training, so they describe the model, not the product. Write <code>spec.h</code> first, with a reason per line, and change a line afterwards only with a reason from the product.
+  </p>
+  <h3>Accuracy from the replayed windows</h3>
+  <p>
+    The report claims 100 % because all 24 replayed windows were right. Two dozen windows cannot distinguish 95 % from 100 %; the held-out accuracy from the PC, over hundreds of windows and several splits, is the measurement. The replay shows that the device reproduces the PC, nothing more.
+  </p>
+  <h3>A model exported for one kind, a specification for another</h3>
+  <p>
+    The firmware fails on the kind line although all numbers pass. The export rewrote <code>model_data.h</code> for another kind than <code>SPEC_KIND</code>. Export the kind your specification describes, or write a specification for the new one.
+  </p>
+  <h3>RAM counted without the window</h3>
+  <p>
+    A sound model seems to need 2 kB, and the product then runs out of memory. The layer buffers were counted, but not the 16 kB clip or the FFT's buffers, which dominate. Count everything one inference touches, as <code>lab_ram_bytes()</code> does, and add the second buffer a live stream needs.
+  </p>
+  <h3>Trusting library maths in the simulator</h3>
+  <p>
+    All answers for vibration or sound differ from numpy in Wokwi, while the same C matches on the PC. A maths function such as <code>log10f()</code> behaves differently in the simulator. Find the first step where device and numpy disagree by printing intermediate values, and replace the function there, as <code>db10()</code> does.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: specifications, model cards and test on target</h2></summary>
+  <p>
+    Teams that ship models usually keep a short document with each model, often called a model card, that records the data it was trained on, the groups it was tested on, its accuracy per class and per group, its costs and its known weaknesses. It plays the same role as <code>spec.h</code> and the export's report together, and it travels with the model through updates, as lesson 124's format number does.
+  </p>
+  <p>
+    Specifications in products are also per group: a gesture detector must reach its accuracy for left-handed users and for children, not only on average, and a fault monitor for every motor size. A model that meets the average while failing one group fails the specification. Measuring per group needs enough recordings of each, which is often the most expensive part of a project.
+  </p>
+  <p>
+    Finally, the check on the target device is routine in industry, usually as a test that runs the exported model on the real chip, or in a simulator trusted for the instructions used, and compares its outputs with the training framework's on a fixed set of inputs. Inference libraries ship such reference tests for their kernels, for the same reason this lab compares every answer with numpy.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A classifier's specification gives accuracy, time, flash and RAM as numbers with a stated method, written before training from the product's needs.</li>
+    <li>One pipeline serves motion, vibration and sound; only the features change, and they often cost more than the network.</li>
+    <li>Costs can be checked on paper first: features and multiply-accumulates from the shapes, flash from the parameters, RAM from the window and every buffer.</li>
+    <li>More varied data improved the sound model far more than a wider network, at no cost on the device.</li>
+    <li>The device's answers are compared with numpy's exactly, which caught a simulator's faulty logarithm that a PC-only check would have missed.</li>
+    <li>Accuracy is measured on held-out groups on the PC; the device proves it reproduces those answers and measures time, flash and RAM.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "A vibration model uses windows of 1 024 samples and 12 band energies, with a network 12 → 8 → 3. How many multiply-accumulates does the network need?",
+        "answer": 120, "tolerance": 0, "unit": "",
+        "wrong": [ { "answer": 1024, "feedback": "That is the window length; the network only sees the 12 features." },
+                   { "answer": 23, "feedback": "That adds the layer sizes; each layer multiplies its inputs by its outputs." } ],
+        "hint": "M = n<sub>in</sub> × n<sub>out</sub> for each layer, summed.",
+        "why": "12 × 8 + 8 × 3 = 96 + 24 = 120. The FFT of 1 024 samples costs far more than this, which is typical for vibration." },
+      { "type": "number",
+        "prompt": "A keyword model replays 1 s clips at 8 kHz as int16, and the FFT needs 12 288 bytes of buffers. Ignoring the small layer buffers, how many bytes of RAM does one inference need, in kB of 1 000 bytes?",
+        "answer": 28.3, "tolerance": 0.01, "unit": "kB",
+        "wrong": [ { "answer": 16, "feedback": "That is the clip alone; the FFT's buffers come on top." },
+                   { "answer": 12.3, "feedback": "That is the FFT alone; the clip has to be in RAM too." } ],
+        "hint": "8 000 samples × 2 bytes, plus 12 288.",
+        "why": "16 000 + 12 288 = 28 288 bytes. A live microphone also fills the next clip while this one is judged, adding another 16 kB." },
+      { "type": "mc",
+        "prompt": "Your sound model reaches 93 % against a specification of 95 %. Which change should you try first?",
+        "options": [ "Record more speakers and retrain", "Double the hidden units to 32", "Lower the specification to 93 %", "Train for three times as many epochs" ],
+        "answer": 0,
+        "feedback": [ "Right. In this lab, 40 speakers instead of 20 gave 96.9 % with the same network, at no cost on the device.", "That gained under a point here and doubled the arithmetic.", "A specification changes only for a reason from the product, never because the model fell short.", "The model's errors come from unfamiliar speakers; more passes over the same speakers do not fix that." ],
+        "hint": "Where do the errors come from: the model's size or the data's variety?",
+        "why": "Errors on held-out speakers mean the training data lacked their kind of voice, which only more varied data supplies." },
+      { "type": "mc",
+        "prompt": "All 24 replayed windows are right on the device. A colleague writes \"device accuracy 100 %\" in the report. What is wrong?",
+        "options": [ "24 windows cannot tell 95 % from 100 %", "The device's accuracy must be lower than the PC's", "Replayed windows are training windows", "Accuracy can only be measured in Wokwi" ],
+        "answer": 0,
+        "feedback": [ "Right. With 24 windows, a 95 % model is right on all of them about 29 % of the time. The held-out accuracy over hundreds of windows on the PC is the measurement.", "The device reproduces the PC's int8 answers exactly, so its accuracy is the same, not lower.", "The export takes them from held-out groups, never from training.", "The PC measures accuracy; the simulator and the board check that the device gives the same answers." ],
+        "hint": "How likely is a 95 % model to get 24 out of 24?",
+        "why": "0.95<sup>24</sup> ≈ 0.29, so a perfect replay says little about the rate. It proves agreement with the PC, which carries the PC's measurement over to the device." },
+      { "type": "mc",
+        "prompt": "The vibration model's time line fails at 2.5 ms against 2 ms. What does most of that time go to?",
+        "options": [ "The FFT of the 512-sample window", "The 176 multiply-accumulates of the network", "The int8 quantization of the 8 features", "Printing the result over the UART" ],
+        "answer": 0,
+        "feedback": [ "Right. A 512-point FFT with windowing and band sums costs far more than a network of 176 multiply-accumulates.", "176 multiply-accumulates take a few microseconds even at 10 cycles each.", "Eight multiplies and roundings are negligible.", "The timer brackets only lab_classify(); printing comes after." ],
+        "hint": "Compare the work of the features with the network's 176 operations.",
+        "why": "For FFT-based features the transform dominates, so speed comes from a Release build, a shorter window or the CMSIS-DSP FFT of lesson 117, not from the model." }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    The pipeline reuses the scripts and C code of lessons 119 to 123; every number in this lab comes from the project's <code>host/lab7.py</code> and from its firmware in Wokwi. The synthetic sound clips come from <code>host/make_sounds.py</code> and are not recordings of speech. The Wokwi behaviour of <code>log10f()</code> was observed with Wokwi CLI 0.29.1 on the Pico 2 board. Raspberry Pi <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>, section 1, for its 520 kB of SRAM and 150 MHz, and section 3.7.4.11 for the DWT cycle counter that measures time on a real board.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "My sound model misses its 25 ms time line in lab 7. Change lab7.py and lab.c together so the spectrogram uses 16 frames of 512 samples, retrain, and tell me what that did to accuracy, time and RAM."
+    Related: <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118: Machine learning on a microcontroller</a>, <a href="0123-quantization-and-what-a-model.html">Lesson 123: Quantization and what a model costs</a>, and <a href="0124-the-model-in-the-product.html">Lesson 124: The model in the product</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
