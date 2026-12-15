@@ -198,7 +198,7 @@
 - [Nordic DevAcademy: nRF Connect SDK Fundamentals](https://academy.nordicsemi.com/courses/nrf-connect-sdk-fundamentals/)
   An excellent free Zephyr course (Nordic's SDK is built on Zephyr). Use for: Part 7.2.
 - [The Embedded Rust Book](https://docs.rust-embedded.org/book/)
-  Official Rust embedded working group book. Use for: lesson 120.
+  Official Rust embedded working group book. Use for: lesson 127.
 - [Embedded Artistry](https://embeddedartistry.com/)
   Articles on embedded architecture, process and C/C++. Use for: Part 6.
 - [Unity test framework (Throw The Switch)](https://www.throwtheswitch.org/unity)
@@ -211,13 +211,13 @@
   Which Cortex-M cores have hardware SDIV and UDIV, with a table of M0, M0+, M1, M3 and M4. Use for: lesson 21, the reason a software divide is slow on the M0+.
 
 - [rp2040-hal 0.11.0 documentation (docs.rs)](https://docs.rs/rp2040-hal/0.11.0/rp2040_hal/)
-  The rp2040-hal crate: GPIO, clocks, UART and interrupts. The docs.rs gpio page does not show the interrupt methods; read them in the crate source (src/gpio/mod.rs, set_interrupt_enabled, interrupt_status and clear_interrupt). Use for: lesson 120.
+  The rp2040-hal crate: GPIO, clocks, UART and interrupts. The docs.rs gpio page does not show the interrupt methods; read them in the crate source (src/gpio/mod.rs, set_interrupt_enabled, interrupt_status and clear_interrupt). Use for: lesson 127.
 
 - [The Embedded Rust Book, Singletons](https://docs.rust-embedded.org/book/peripherals/singletons.html)
-  Peripherals::take() and why the singleton gives one owner per peripheral. Use for: lesson 120. Secondary to the book's root page already listed above.
+  Peripherals::take() and why the singleton gives one owner per peripheral. Use for: lesson 127. Secondary to the book's root page already listed above.
 
 - [Ferrocene (Ferrous Systems)](https://www.ferrous-systems.com/ferrocene)
-  A Rust toolchain from Ferrous Systems that is offered for safety-critical projects (ISO 26262 and IEC 61508). Its qualification scope changes by release; check the vendor's current statement before use. Use for: lesson 120, the balance section. Vendor source: mark as secondary.
+  A Rust toolchain from Ferrous Systems that is offered for safety-critical projects (ISO 26262 and IEC 61508). Its qualification scope changes by release; check the vendor's current statement before use. Use for: lesson 127, the balance section. Vendor source: mark as secondary.
 
 - [Wokwi license](https://wokwi.com/license)
   Personal 30-day license for Wokwi VS Code, free for open-source projects, and paid for commercial use. The page does not state renewal. Use for: lesson 1 (license terms).
@@ -238,10 +238,10 @@
   The page that says secrets are not passed to a workflow triggered from a forked repository (GITHUB_TOKEN is still passed). Use for: lesson 84, the simulate job's if line. Opened in this pass.
 
 - [KiCad 9.0 documentation: Pcbnew (docs.kicad.org)](https://docs.kicad.org/9.0/en/pcbnew/pcbnew.html)
-  The board editor: the design rules checker (copper clearance, minimum width, and that every pad is connected as the netlist says), the board setup dialog that holds the design rules, and the fabrication outputs and drill files. Verified as the KiCad 9.0 manual in this build. Use for: lesson 118.
+  The board editor: the design rules checker (copper clearance, minimum width, and that every pad is connected as the netlist says), the board setup dialog that holds the design rules, and the fabrication outputs and drill files. Verified as the KiCad 9.0 manual in this build. Use for: lesson 125.
 
 - [RFC 2217: Telnet COM Port Control Option (rfc-editor.org)](https://www.rfc-editor.org/rfc/rfc2217)
-  Not fetched in this pass. Lesson 127 mentions RFC 2217 in one sentence and does not link it yet.
+  Not fetched in this pass. Lesson 134 mentions RFC 2217 in one sentence and does not link it yet.
 
 ### Protocol and topic specifications
 - [UM10204: I2C-bus Specification (NXP)](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)
@@ -257,7 +257,7 @@
 - [The Scientist and Engineer's Guide to DSP, Steven W. Smith](https://www.dspguide.com/)
   A free DSP textbook. Use for: lesson 113.
 - [Bootlin embedded Linux training materials](https://bootlin.com/training/embedded-linux/)
-  Free, professional training slides and labs. Use for: lesson 119.
+  Free, professional training slides and labs. Use for: lesson 126.
 
 - [Liu and Layland, "Scheduling Algorithms for Multiprogramming in a Hard-Real-Time Environment", Journal of the ACM 20(1), 1973](https://doi.org/10.1145/321738.321743)
   The utilisation bound n(2^(1/n) − 1) for rate-monotonic scheduling. Use for: lesson 96. Check the DOI before merging; it was not opened during this build.
@@ -296,25 +296,25 @@
   The chapter on recursive (IIR) filters. The fetch confirmed the PDF name Chapter19.pdf but not the chapter title; check the title in the book. Use for: lesson 113.
 
 - [Klipper Code Overview (klipper3d.org)](https://www.klipper3d.org/Code_Overview.html)
-  The Klipper host and MCU split: the host plans moves and sends queue_step commands, and the MCU fires steps from hardware timers. Use for: lesson 119 (the hybrid pattern) and the host and MCU split glossary entry.
+  The Klipper host and MCU split: the host plans moves and sends queue_step commands, and the MCU fires steps from hardware timers. Use for: lesson 126 (the hybrid pattern) and the host and MCU split glossary entry.
 
 - [Klipper Kinematics (klipper3d.org)](https://www.klipper3d.org/Kinematics.html)
   Constant acceleration, the trapezoid generator, v² = v0² + 2ad in its look-ahead section, why acceleration is limited (so steppers do not skip), and how step times are generated. Use for: lesson 60.
 
 - [Klipper Protocol (klipper3d.org)](https://www.klipper3d.org/Protocol.html)
-  The host-to-MCU message protocol, with the clock value in each command and the window of messages in flight. Use for: lesson 119.
+  The host-to-MCU message protocol, with the clock value in each command and the window of messages in flight. Use for: lesson 126.
 
 - [Buildroot (buildroot.org)](https://buildroot.org/)
-  The Buildroot project page: a tool for generating embedded Linux systems through cross-compilation. Use for: lesson 119.
+  The Buildroot project page: a tool for generating embedded Linux systems through cross-compilation. Use for: lesson 126.
 
 - [Yocto Project overview manual (docs.yoctoproject.org)](https://docs.yoctoproject.org/overview-manual/yp-intro.html)
-  The introduction to the Yocto Project for custom embedded Linux systems. Its comparison with Buildroot is not on this page, so cite Bootlin for the trade-off. Use for: lesson 119.
+  The introduction to the Yocto Project for custom embedded Linux systems. Its comparison with Buildroot is not on this page, so cite Bootlin for the trade-off. Use for: lesson 126.
 
 - [NXP, Functional safety white paper: IEC 61508 and ISO 26262 (2013, vendor)](https://nxp.com/docs/en/white-paper/FCTNLSFTYWP.pdf)
-  A vendor overview of both standards, with the SIL and ASIL levels and the comparison table. A 2013 vendor document: read the numbers as an overview. Use for: lesson 121. This is the only free functional safety primer fetched, so it fills the Gap noted below, partly.
+  A vendor overview of both standards, with the SIL and ASIL levels and the comparison table. A 2013 vendor document: read the numbers as an overview. Use for: lesson 128. This is the only free functional safety primer fetched, so it fills the Gap noted below, partly.
 
 - [Microchip SRAM self-test documentation: DIAG_SRAM_MarchCMinus](https://onlinedocs.microchip.com/oxy/GUID-CA566412-3E3C-467B-98AF-9F1D156615B7-en-US-3/GUID-4236B5E8-131B-4198-BED7-A31CE5426ACD.html)
-  The vendor's March C- SRAM test, which describes it as detecting stuck-at faults among others. The page was seen in a search result, not opened in full. Use for: lesson 121.
+  The vendor's March C- SRAM test, which describes it as detecting stuck-at faults among others. The page was seen in a search result, not opened in full. Use for: lesson 128.
 
 - [IEC 60063 (EN 60063:2015): preferred number series for resistors and capacitors (DIN publication page)](https://www.din.de/en/getting-involved/standards-committees/dke/publications/wdc-beuth:din21:240741276)
   The standard that defines the E12 and E24 series. Use for: lesson 9, the E12 rounding rule. The publication page does not show the table; the values are the ones in the E12 section of the sheet in `reference/electronics-formulas.html`.
@@ -433,43 +433,43 @@
   How CMock generates a mock from a header, and the _ExpectAndReturn, _IgnoreAndReturn and _Verify functions. Use for: lesson 83. CMock needs Ruby, which the course does not install.
 
 - [KiCad 9.0 documentation: Eeschema (docs.kicad.org)](https://docs.kicad.org/9.0/en/eeschema/eeschema.html)
-  The schematic editor: choosing symbols, assigning footprints, the electrical rules check, the netlist and annotation. Verified as the KiCad 9.0.9 manual. Use for: lesson 118.
+  The schematic editor: choosing symbols, assigning footprints, the electrical rules check, the netlist and annotation. Verified as the KiCad 9.0.9 manual. Use for: lesson 125.
 
 - [KiCad documentation](https://docs.kicad.org/) and [Phil's Lab (YouTube)](https://www.youtube.com/@PhilsLab)
-  Official docs, plus the best practical PCB design channel. Use for: lesson 118.
+  Official docs, plus the best practical PCB design channel. Use for: lesson 125.
 
 - [Raspberry Pi Debug Probe](https://www.raspberrypi.com/products/debug-probe/)
-  The product page: a complete debug hardware solution for Arm microcontrollers, a USB-to-SWD and USB-to-UART bridge, powered by RP2040. Use for: lesson 130 (the starter kit and the probe wiring). The page gives no price.
+  The product page: a complete debug hardware solution for Arm microcontrollers, a USB-to-SWD and USB-to-UART bridge, powered by RP2040. Use for: lesson 137 (the starter kit and the probe wiring). The page gives no price.
 
 - [Raspberry Pi: Debug Probe documentation](https://www.raspberrypi.com/documentation/microcontrollers/debug-probe.html)
-  The SWD wiring (three-pin JST-SH and the header pins), and OpenOCD with GDB on port 3333 using interface/cmsis-dap.cfg and target/rp2040.cfg. Use for: lesson 130, moving a Wokwi project to a board. Opened in this build.
+  The SWD wiring (three-pin JST-SH and the header pins), and OpenOCD with GDB on port 3333 using interface/cmsis-dap.cfg and target/rp2040.cfg. Use for: lesson 137, moving a Wokwi project to a board. Opened in this build.
 
 - [Raspberry Pi: Pico series documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html)
-  BOOTSEL mode (held while plugging in), drag-and-drop UF2 programming, and picotool. Use for: lesson 130 and the UF2 and BOOTSEL glossary entries. Opened in this build.
+  BOOTSEL mode (held while plugging in), drag-and-drop UF2 programming, and picotool. Use for: lesson 137 and the UF2 and BOOTSEL glossary entries. Opened in this build.
 
 - [picotool (Raspberry Pi, GitHub)](https://github.com/raspberrypi/picotool)
-  The command-line tool: `picotool info`, `picotool load blink.uf2`, and erase. Use for: lesson 130. Read in this build (the README's usage examples).
+  The command-line tool: `picotool info`, `picotool load blink.uf2`, and erase. Use for: lesson 137. Read in this build (the README's usage examples).
 
 - [Raspberry Pi Pico 2 product page](https://www.raspberrypi.com/products/raspberry-pi-pico-2/)
-  The RP2350 with dual Cortex-M33 or Hazard3 RISC-V cores at 150 MHz, and "available now from $5" (the price was seen when the lesson was written, 31 October 2026). Use for: lesson 130 (the starter kit). Opened in this build.
+  The RP2350 with dual Cortex-M33 or Hazard3 RISC-V cores at 150 MHz, and "available now from $5" (the price was seen when the lesson was written, 31 October 2026). Use for: lesson 137 (the starter kit). Opened in this build.
 
 - [NUCLEO-F411RE (STMicroelectronics)](https://www.st.com/en/evaluation-tools/nucleo-f411re.html)
-  The STM32 Nucleo-64 board with the STM32F411RE, Arduino and ST morpho connectivity, and the on-board ST-LINK debugger. Use for: lesson 130 (the starter kit). The page timed out in this build; the facts came from a search snippet of the same page.
+  The STM32 Nucleo-64 board with the STM32F411RE, Arduino and ST morpho connectivity, and the on-board ST-LINK debugger. Use for: lesson 137 (the starter kit). The page timed out in this build; the facts came from a search snippet of the same page.
 
 - [sigrok wiki: fx2lafw](https://sigrok.org/wiki/Fx2lafw)
-  The open firmware for FX2 and FX2LP logic analyzer clones: which devices are supported, and the 8-probe pin mapping (PB0 to PB7). Use for: lesson 130 (the logic analyzer). The wiki gives no sample rate; check the clone's listing. Opened in this build.
+  The open firmware for FX2 and FX2LP logic analyzer clones: which devices are supported, and the 8-probe pin mapping (PB0 to PB7). Use for: lesson 137 (the logic analyzer). The wiki gives no sample rate; check the clone's listing. Opened in this build.
 
 - [Espressif: ESP-IDF Get Started](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/index.html)
-  The official ESP32 framework (ESP-IDF), built with CMake and Ninja. Use for: lesson 130 (next topics: ESP32). Opened in this build.
+  The official ESP32 framework (ESP-IDF), built with CMake and Ninja. Use for: lesson 137 (next topics: ESP32). Opened in this build.
 
 - [Nordic: nRF54L15 development kit](https://www.nordicsemi.com/Products/Development-hardware/nRF54L15-DK)
-  The nRF54L15 is a Bluetooth LE SoC with a 128 MHz Arm Cortex-M33 core. Use for: lesson 130 (next topics: BLE). Opened in this build; no price shown.
+  The nRF54L15 is a Bluetooth LE SoC with a 128 MHz Arm Cortex-M33 core. Use for: lesson 137 (next topics: BLE). Opened in this build; no price shown.
 
 - [Embassy: async framework for embedded Rust](https://embassy.dev/)
-  Embassy supports STM32 (embassy-stm32), RP2040 (embassy-rp) and the nRF52, nRF53 and nRF91 series. Use for: lesson 130 and lesson 120. Opened in this build.
+  Embassy supports STM32 (embassy-stm32), RP2040 (embassy-rp) and the nRF52, nRF53 and nRF91 series. Use for: lesson 137 and lesson 127. Opened in this build.
 
 - [CNX Software: CS32 MCU clone of STM32 in a Blue Pill board](https://cnx-software.com/?p=63676)
-  Describes the CS32F103 as compatible with the STM32F103, notes the inconsistent flash size in its datasheet, and quotes readers who had debugging problems (anecdotes, not tests). Use for: lesson 130 (the Blue Pill clone warning). Secondary source.
+  Describes the CS32F103 as compatible with the STM32F103, notes the inconsistent flash size in its datasheet, and quotes readers who had debugging problems (anecdotes, not tests). Use for: lesson 137 (the Blue Pill clone warning). Secondary source.
 
 - [Wokwi for VS Code: getting started](https://docs.wokwi.com/vscode/getting-started)
   Installing the Wokwi extension and requesting a license with F1, then Wokwi: Request a new License. Use for: lesson 1 (license steps).
@@ -496,5 +496,5 @@
   Conversations with embedded engineers. Use for: hearing how practitioners work.
 
 ## Gaps
-- No high-trust, free, MCU-focused **functional safety** primer found yet (lesson 121). Look for one before writing it.
+- No high-trust, free, MCU-focused **functional safety** primer found yet (lesson 128). Look for one before writing it.
 - The **embedded security** source (lesson 112) still needs to be chosen. Candidates: Arm PSA Certified docs, the Interrupt articles on secure boot.

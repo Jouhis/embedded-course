@@ -109,7 +109,7 @@ Steps:
    when it leaves that wire out). Check on paper that each lane clears the parts' boxes.
 3. Preview once: `file_upload` the diagram.json alone to the firmware stand-in (or
    `__setDiagram`), then one zoom on the circuit. Zoom again only to check a fix. Labs that
-   share a layout (0122 for 0124–0126) need one preview.
+   share a layout (0129 for 0131–0133) need one preview.
 4. Re-run the solution (section 2 or 3): a layout change must not change results.
 
 ## Rules

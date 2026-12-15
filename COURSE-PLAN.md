@@ -3,7 +3,7 @@
 **Mission (draft):** Learn embedded development from the electronics up, and finish with a complete, tested capstone project.
 **Learner:** Already programs; new to electronics.
 **Platforms:** Raspberry Pi Pico (RP2040, Pico SDK, C) and STM32 Blue Pill (STM32F103, CMSIS + HAL), simulated with Wokwi in VS Code.
-**Size:** 130 lessons, 6 labs, 9 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 117 and 118 to 121, Lab 6 and Checkpoint 7.
+**Size:** 137 lessons, 7 labs, 10 checkpoint exams. The optional (⭐) items are lessons 67, 98 to 103, 114, 117 and 125 to 128, Lab 6 and Checkpoint 7.
 
 **Legend**
 - 🔧 lab
@@ -206,43 +206,61 @@
 
 > 🔬 Bench labs you can do now (optional, real board): 17 (Mains hum on the ADC).
 
-## Part 10: Electives
+## Part 10: Machine Learning on a Microcontroller
+One pipeline for any sensor: collect, features, model, quantize, deploy and evaluate. Three kinds of data run through the part: motion (accelerometer and gyro windows, for gestures), vibration (a motor that is healthy or worn, for spotting faults) and sound (short clips, for a wake word). Plain C on the device and numpy on the PC; no ML library is needed, the common ones are only named. In Wokwi the firmware replays recorded windows from flash through the same input function a real sensor would feed. Lessons 114 and 117 are optional, so these lessons repeat what they need from them.
+
+118. 💡 Machine learning on a microcontroller: when a model beats a rule, and what it costs
+119. Collecting and labelling data: windows over UART, splits without leaks, augmentation
+120. Features: turning a window into numbers (time and frequency domain, spectrograms, normalization)
+121. Small models first: nearest centroid, k-NN, logistic regression, decision trees and anomaly scores
+122. Neural networks in C: dense layers, 1D and 2D convolutions, trained in numpy
+123. Quantization and what a model costs: int8, fixed point, flash, RAM and cycles
+124. The model in the product: streaming, smoothing, thresholds, evaluation and updates
+
+- 📝 **Checkpoint 10**
+- 🔧 **Lab 7, "Your own classifier":** pick motion, vibration or sound, then collect, train, quantize and deploy a model that meets a written spec for accuracy, time per inference, flash and RAM
+
+> 🔬 Bench labs you can do now (optional, real board): 18 (Gestures from a real IMU), 19 (A wake word from a real microphone).
+
+## Part 11: Electives
 These four lessons are optional: each opens a field the course only touches, so take the ones that match where you are going.
 
-118. ⭐ PCB design in KiCad: from schematic to board
-119. ⭐ Embedded Linux: when to use it instead of an MCU
-120. ⭐ Embedded Rust on the Pico (including setup)
-121. ⭐ Functional safety: IEC 61508 and ISO 26262
+125. ⭐ PCB design in KiCad: from schematic to board
+126. ⭐ Embedded Linux: when to use it instead of an MCU
+127. ⭐ Embedded Rust on the Pico (including setup)
+128. ⭐ Functional safety: IEC 61508 and ISO 26262
 
-## Part 11: Capstone
-122. Capstone 1: requirements and the state machine for a filament-dryer controller
-123. Capstone 2: layered architecture, tasks, and the pin map
-124. Capstone 3: the NTC driver and unit tests
-125. Capstone 4: heater PWM, buttons, display, and safety checks
-126. Capstone 5: RTOS threads and PID heater control
-127. Capstone 6: Modbus RTU interface and the host master
-128. Capstone 7: the bootloader and the image layout
-129. Capstone 8: CI and the finished capstone
-130. Next steps: real hardware to buy, communities
+## Part 12: Capstone
+129. Capstone 1: requirements and the state machine for a filament-dryer controller
+130. Capstone 2: layered architecture, tasks, and the pin map
+131. Capstone 3: the NTC driver and unit tests
+132. Capstone 4: heater PWM, buttons, display, and safety checks
+133. Capstone 5: RTOS threads and PID heater control
+134. Capstone 6: Modbus RTU interface and the host master
+135. Capstone 7: the bootloader and the image layout
+136. Capstone 8: CI and the finished capstone
+137. Next steps: real hardware to buy, communities
 
-> 🔬 Bench labs you can do now (optional, real board): 18 (The capstone on the bench).
+> 🔬 Bench labs you can do now (optional, real board): 20 (The capstone on the bench).
 
 ## Bench Track (extra, not required)
 The bench labs are optional extras on real boards. The core course stays simulator-only: every lesson, lab, checkpoint, capstone step and the course completion requirement can be finished in Wokwi alone. Learners who skip the bench track lose nothing that is assessed, and no lesson links to a bench lab as a prerequisite. Budget target: under €100 total. Each lab has three stages: a sim stage that passes in Wokwi (or Renode where Wokwi can't model the chip), a board stage with a specific symptom, and a diagnosis checklist with hints. Every bench lab ends with the fix committed to the learner's repo.
 
-**Time limit:** each bench lab takes at most 1 hour. Labs that would run longer (bench labs 8, 9, 13 and 18) ship with a ready-made starter or are split into parts of 1 hour or less.
+**Time limit:** each bench lab takes at most 1 hour. Labs that would run longer (bench labs 8, 9, 13 and 20) ship with a ready-made starter or are split into parts of 1 hour or less.
 
 **Hardware** (prices from memory; verify before publishing)
 | Item | Approx. cost | Wokwi sim | Used in bench labs |
 |---|---|---|---|
-| Raspberry Pi Pico 2 (RP2350) | €7 | Yes (board part exists) | bench labs 0–8, 14, 16, 17, 18 |
+| Raspberry Pi Pico 2 (RP2350) | €7 | Yes (board part exists) | bench labs 0–8, 14, 16–20 |
 | STM32U5 Nucleo (NUCLEO-U545RE-Q) | €30 | Not found in Wokwi docs; Renode or compile-only | 9, 10, 12, 13, 15 |
-| Parts kit: breadboard, jumper wires, LEDs, resistors, button, potentiometer, 10 kΩ NTC | €10 | | 1, 2, 4, 5, 8, 17, 18 |
+| Parts kit: breadboard, jumper wires, LEDs, resistors, button, potentiometer, 10 kΩ NTC | €10 | | 1, 2, 4, 5, 8, 17–20 |
 | SSD1306 I2C OLED | €5 | | 6, 8 |
 | Logic analyzer (8-channel, 24 MHz clone) | €10 | | 3, 4, 6, 10, 11, 15 |
 | Multimeter (if the learner doesn't own one) | €15 | | 1, 5, 12 |
 | WS2812 strip and 74HCT125 level shifter | €6 | | 7 |
-| **Total** | **about €83** | | |
+| MPU-6050 IMU breakout (GY-521) | €3 | Yes | 18 |
+| MAX9814 electret microphone module | €3 | No | 19 |
+| **Total** | **about €89** | | |
 | ESP32 DevKit, optional appendix | €8–10 | Yes | ESP32 extras 1 and 2 |
 
 Only two boards are needed: the Pico 2 and the Nucleo-U5. Nucleo boards include an onboard ST-LINK debugger, so no extra probe is needed. No bench lab ever connects 5 V to an RP2350 or STM32 pin.
@@ -339,8 +357,18 @@ Part 9
   - Tools: none
   - Parts: 30 cm jumper wire, 1 MΩ resistor
 
-Part 11
-- 🔬⭐ **Bench lab 18: The capstone on the bench** (after lesson 129). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
+Part 10
+- 🔬 **Bench lab 18: Gestures from a real IMU** (after lesson 124). Record labelled gesture windows from an MPU-6050 on the Pico 2 over UART, train with the Part 10 scripts, deploy, and find out why a model that scored well on the simulated data misses real gestures (orientation, mounting, sample rate).
+  - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
+  - Tools: none
+  - Parts: MPU-6050 breakout (GY-521), four jumper wires
+- 🔬⭐ **Bench lab 19: A wake word from a real microphone** (after lesson 124). An electret microphone module on the ADC, sampled at 16 kHz by DMA; record your own word, train, deploy, and measure false wakes per hour against background noise.
+  - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
+  - Tools: none
+  - Parts: MAX9814 microphone module, three jumper wires
+
+Part 12
+- 🔬⭐ **Bench lab 20: The capstone on the bench** (after lesson 136). Real NTC; a low-voltage power resistor stands in for the heater. Low voltage only, never mains. Split into parts of 1 hour or less.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: heat-resistant tape
   - Parts: SSD1306 I2C OLED, two 4.7 kΩ resistors, two pushbuttons, 10 kΩ NTC, 10 kΩ, 22 Ω 5 W resistor, logic-level N-MOSFET, 100 Ω, LED and 330 Ω
@@ -349,15 +377,16 @@ ESP32 appendix (only if the ESP32 is included)
 - ⭐ **ESP32 extra 1:** A busy loop trips the task watchdog on the board.
 - ⭐ **ESP32 extra 2:** A button on GPIO0 blocks boot (strapping pin).
 
-Totals: 19 bench labs (15 core, 4 stretch) plus 2 in the ESP32 appendix. 13 on the Pico 2, 6 on the Nucleo-U5. Every part except Part 3 (pure C, fully covered in the sim) has at least one.
+Totals: 21 bench labs (16 core, 5 stretch) plus 2 in the ESP32 appendix. 15 on the Pico 2, 6 on the Nucleo-U5. Every part except Part 3 (pure C, fully covered in the sim) has at least one.
 
 **Rollout**
 1. Bench labs 0, 2, 4, 5 on the Pico 2 (cheapest, closest to the existing Pico lessons).
 2. Bench labs 3, 6, 14, 16, 17 (Pico 2, no new hardware beyond the kit).
 3. Bench labs 9, 10, 11, 12 on the U5.
 4. Bench lab 15 once the U5 FreeRTOS starter exists.
-5. Bench labs 1, 7, 8, 13, 18.
-6. The ESP32 appendix only if the hardware is added.
+5. Bench labs 1, 7, 8, 13, 20.
+6. Bench labs 18 and 19 (Part 10, with an IMU and a microphone module).
+7. The ESP32 appendix only if the hardware is added.
 
 **Maintenance:** CI compiles every bench board target; on-hardware steps are manual checks re-run each release.
 

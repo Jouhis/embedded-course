@@ -3,7 +3,7 @@ POS = {'pico': (0, 0)}
 ROUTES = {}
 if BENCH == 'bench01':
     # LED on GP15 (left edge): its wire drops down a lane to the resistor and LED under the
-    # Pico; the cathode returns under the Pico into GND.5 (as in 0119).
+    # Pico; the cathode returns under the Pico into GND.5 (as in 0126).
     POS.update({'r1': (-49.35, 254, 90), 'led1': (-35, 292, 180)})
     ROUTES.update({
         ('pico:GP15', 'r1:1'): ['x-20'],

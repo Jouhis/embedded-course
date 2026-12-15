@@ -1,4 +1,4 @@
-# Shared by 0100, 0101, 0102, 0119: a button left of the Pico, level with GP14. 2.r takes GP14
+# Shared by 0100, 0101, 0102, 0126: a button left of the Pico, level with GP14. 2.r takes GP14
 # straight across; 1.r (the other contact) is just above and drops into GND.4, the ground pin
 # right above GP14, so nothing crosses.
 def btn_gp14_gnd4(pos, routes, btn):

@@ -86,8 +86,10 @@
   // Numbering "6" (version 0.2.0) added lessons 60 (motors), 65 (DMA), 108 and 109 (wireless, networking),
   // 114 (sensor fusion), 116 (motor control) and 117 (FFT): 60 to 63 moved up one, 64 to 105 up two,
   // 106 to 109 up four, 110 up five and 111 to 123 up seven.
+  // Numbering "7" (version 0.3.0) added Part 10, machine learning (lessons 118 to 124): 118 to 130 moved
+  // up seven, and bench lab 18 (the capstone on the bench) became bench lab 20.
   const NUMBERING_KEY = "embedded-course-numbering";
-  const NUMBERING_NOW = "6";
+  const NUMBERING_NOW = "7";
   const RENUMBER_TO_2 = (() => {
     const map = { 88: [88, 89], 89: [90], 90: [91], 91: [92, 93], 110: [112, 113], 111: [114, 115],
                   112: [116], 113: [117, 118, 119], 114: [120], 115: [121], 116: [122] };
@@ -111,15 +113,23 @@
     for (let n = 60; n <= 123; n++) map[n] = [n + inserts.reduce((s, [a, c]) => s + (n > a ? c : 0), 0)];
     return map;
   })();
+  const RENUMBER_TO_7 = (() => {
+    const map = {};
+    for (let n = 118; n <= 130; n++) map[n] = [n + 7];
+    return map;
+  })();
   // Moves progress saved under numbering `was` (null: before numbering 2) to the current one.
   function migrateFrom(p, was) {
     if (was === NUMBERING_NOW) return p;
-    const from = ["2", "3", "4", "5"].indexOf(was) + 1;   // 0: before numbering 2
+    const from = ["2", "3", "4", "5", "6"].indexOf(was) + 1;   // 0: before numbering 2
     if (from < 1) p = migrateNumbering(p, RENUMBER_TO_2);
     if (from < 2) p = migrateNumbering(p, RENUMBER_TO_3);
     if (from < 3) p = migrateNumbering(p, RENUMBER_TO_4);
     if (from < 4) p = migrateCheckpointKeys(migrateNumbering(p, RENUMBER_TO_5), RENUMBER_TO_5);
-    return migrateCheckpointKeys(migrateNumbering(p, RENUMBER_TO_6), RENUMBER_TO_6);
+    if (from < 5) p = migrateCheckpointKeys(migrateNumbering(p, RENUMBER_TO_6), RENUMBER_TO_6);
+    p = migrateCheckpointKeys(migrateNumbering(p, RENUMBER_TO_7), RENUMBER_TO_7);
+    if (p.bench18 && !p.bench20) { p.bench20 = p.bench18; delete p.bench18; }
+    return p;
   }
   // Checkpoint records hold estimates keyed by lesson id; move those keys with the lessons.
   function migrateCheckpointKeys(p, map) {

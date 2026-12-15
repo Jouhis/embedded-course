@@ -11,6 +11,18 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
+## 0.3.0 (unreleased)
+
+- **Part 10, Machine Learning on a Microcontroller** (lessons 118 to 124, Checkpoint 10 and Lab 7). One
+  pipeline for any sensor, from collecting data to a model running in plain C on the Pico 2, with motion,
+  vibration and sound as the examples. The Electives are now Part 11 (lessons 125 to 128) and the Capstone
+  Part 12 (lessons 129 to 136); Next steps is lesson 137. Saved progress, exported progress files and old
+  lesson addresses move to the new numbers.
+- **Two bench labs for Part 10:** gestures from a real IMU (bench lab 18) and a wake word from a real
+  microphone (bench lab 19). The capstone on the bench is now bench lab 20; its old address still opens it.
+- **The arrows of the example rows hide when the pointer leaves.** A clicked arrow kept focus, which kept
+  the row's other arrow showing after the pointer had left.
+
 ## 0.2.2 (2026-12-15)
 
 - **The glossary box opens from the word's underline as one line.** The underline and the box's stripe

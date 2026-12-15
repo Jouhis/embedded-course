@@ -3,9 +3,9 @@
  *   <div class="widget kettle"></div>
  *
  * Temperature: a 10 kΩ NTC (B = 3950) between OUT and ground with a 10 kΩ resistor from 3.3 V to OUT, read by
- *   a 12-bit ADC, converted with the Beta equation (as in lessons 124 and 58). An open sensor reads 4095, a
- *   shorted one 0 (lesson 124).
- * Heater: a relay switched with slow PWM (time-proportional), period 2 s. Power is the duty cycle (lesson 125).
+ *   a 12-bit ADC, converted with the Beta equation (as in lessons 131 and 58). An open sensor reads 4095, a
+ *   shorted one 0 (lesson 131).
+ * Heater: a relay switched with slow PWM (time-proportional), period 2 s. Power is the duty cycle (lesson 132).
  * Firmware every 100 ms, a switch-based state machine: IDLE, HEATING (full power), HOLDING (PI keep-warm),
  *   FAULT. Boil detection: above 97 °C, less than 0.3 °C rise in 10 s. Faults: over 110 °C, ADC at 0..20 or
  *   4075..4095 (sensor short or open). Lifting the kettle off the base stops the heater.
@@ -114,9 +114,9 @@
     const kTop = () => m.lifted ? -30 : 0;
     const co = I.callouts(s, [
       ["boil", 8, 96, 152, "Boil detection", ["Near 100 °C the reading", "stops rising: the water", "boils, so the heater stops."], [113, 56], () => [212, 268 + kTop()]],
-      ["ntc", 8, 282, 152, "NTC thermistor", ["Its resistance falls as it", "warms. With the 10 kΩ", "resistor it is a divider."], [8, 124], [292, 522]],
+      ["ntc", 8, 282, 152, "NTC thermistor", ["Its resistance falls as it", "warms. With the 10 kΩ", "resistor it is a divider."], [8, 131], [292, 522]],
       ["base", 8, 392, 152, "On-base switch", ["Kettle lifted: the switch", "opens and the heater", "stops at once."], [52, 56], [404, 514]],
-      ["fault", 8, 490, 152, "Over-temperature", ["Over 110 °C, or a sensor", "reading 0 or 4095:", "heater off, state FAULT."], [86, 121], [300, 598]],
+      ["fault", 8, 490, 152, "Over-temperature", ["Over 110 °C, or a sensor", "reading 0 or 4095:", "heater off, state FAULT."], [86, 128], [300, 598]],
       ["heat", 474, 134, 106, "Heater", ["A relay turns the", "element on for", "duty × 2 s, each", "2 s: slow PWM."], [59, 14], [515, 118]],
       ["pid", 474, 236, 106, "PI control", ["Holding 70 or", "80 °C: power", "shrinks as the", "error shrinks."], [115], [CHIP.x, CHIP.y + 16]],
       ["adc", 474, 346, 106, "ADC", ["12 bits: 0 to", "4095. Hotter", "water, lower code."], [58], [615, 470]],

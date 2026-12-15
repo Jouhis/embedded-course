@@ -54,7 +54,7 @@
 - Zephyr board names: `rpi_pico` and `stm32_min_dev` (Blue Pill, "blue" revision, HSE plus PLL at 72 MHz).
 - Pico SDK 2.3.1 at `~/.pico-sdk/sdk/2.3.1`. Templates set `PICO_NO_PICOTOOL=1` because Wokwi runs the `.elf` directly.
 - Bench labs use `templates/pico2-sdk` (`PICO_BOARD pico2`, stdio on UART0 and USB, `pico_add_uf2_output`). The UF2 needs picotool: without an installed one the SDK fetches and builds it, and `tools/build.py` sets `PICOTOOL_FETCH_FROM_GIT_PATH=~/.pico-sdk/picotool-build` so this happens once. The first bench build needs the internet.
-- Rust (lesson 120): set up and building; see "Embedded Rust (verified 2026-10-31)" below.
+- Rust (lesson 127): set up and building; see "Embedded Rust (verified 2026-10-31)" below.
 
 ## Shared components (verified with Node tests)
 - `assets/cpusim.js`: a teaching CPU with MSP/PSP, CONTROL, MRS/MSR, SVC, IRQ entry and return (EXC_RETURN F9/FD) and a pipeline view. A working two-task context switch via SVC (each task on its own PSP stack, the handler swaps PSPs) was verified; lesson 91 should build on it. Not modelled: nested exceptions, PendSV priority, real instruction encodings (all instructions are 2 bytes; MOV accepts 32-bit constants).
