@@ -1659,7 +1659,7 @@ window.COURSE_MANIFEST = {
      "section": null,
      "conceptOnly": true,
      "optional": false,
-     "published": false
+     "published": true
     },
     {
      "id": "0119",

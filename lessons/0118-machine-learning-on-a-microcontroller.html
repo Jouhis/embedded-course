@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Machine learning on a microcontroller · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0118" data-concept>
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Machine learning on a microcontroller</h1>
+  <p class="subtitle">Sensor decisions learned from examples, and their cost</p>
+
+  <div class="goal">
+    By the end of this lesson you can decide whether a sensor problem calls for a hand-written rule or a learned model, trace the path from a window of samples to a decision, and estimate a model's flash, RAM and time on the Pico 2 from the sizes of its layers.
+  </div>
+
+  <h2>Sensor patterns that resist a hand-written rule</h2>
+  <p>
+    Almost every decision the firmware in this course has made so far came from a rule we wrote ourselves. The debouncer of <a href="0052-gpio-input-and-debouncing.html">lesson 52</a> calls a button pressed once its input has agreed with itself for long enough, a thermostat switches its heater off above a temperature limit, and the PID controller of <a href="0115-pid-control.html">lesson 115</a> turns an error into an output through three constants we tuned. In each case an engineer knew which number mattered and roughly where the line between the cases lay.
+  </p>
+  <p>
+    Other problems look similar and are much harder. A wristband should tell a deliberate flick of the wrist from a shake and from ordinary walking. A fan should report that its bearing has started to wear months before it seizes. A lamp should switch on when someone says one particular word and ignore every other sound in the room. In all three the evidence is spread over hundreds or thousands of samples, and what separates the cases is a shape across the whole window, which no single threshold on a single number captures.
+  </p>
+  <p>
+    Machine learning lets an algorithm choose that boundary from recorded examples whose right answers we know. This part builds the whole chain on the Pico 2, from recording data in lesson 119 to the finished product in lesson 124, in plain C on the device and with numpy, Python's array library, on the PC. This first lesson sets out what a model is, where it sits in the firmware, when a rule is still the better tool, and how to tell in advance whether a model will fit.
+  </p>
+
+  <h2>A threshold as the simplest rule</h2>
+  <p>
+    Take a fan with an accelerometer screwed to its motor housing, sampled for one second at a time. The root-mean-square (RMS) value of the acceleration over that second, the measure of a signal's size that <a href="0113-digital-filtering.html">lesson 113</a> used for noise, grows when something shakes. A fan with a loose mount vibrates far more than a healthy one, so the rule writes itself: raise an alarm when the RMS exceeds a limit.
+  </p>
+  <p>
+    Choosing that limit is already a small piece of learning done by hand. Suppose we measure twenty healthy fans and find RMS values between 0.3 and 0.8 m/s², then loosen the mounts and find values between 2 and 5 m/s². Any limit in the gap separates the groups, and its middle, 1.4 m/s², leaves the most margin for fans we have not measured. The thermistor's beta coefficient in <a href="0058-adc.html">lesson 58</a> came about the same way: the manufacturer fitted one constant to measurements, and the firmware only evaluates the formula.
+  </p>
+  <p>
+    A worn bearing is harder. Suppose, as in the illustrative data of figure 1, that the wear adds a little energy in one frequency band and raises the overall RMS by only a few percent, well inside the spread from one healthy fan to the next. A threshold on the overall RMS then cannot see it. A second number helps, the RMS of the signal inside that band, and with two numbers per window each recording becomes a point on a plane.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 500 272" role="img" aria-label="Scatter plot of overall vibration RMS against band RMS. Healthy fans, drawn as circles, sit low on the band axis; worn fans, drawn as crosses, sit higher. Both groups span the same range of overall RMS, so a vertical limit cannot separate them, while a sloped line separates them completely." style="max-width:560px">
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <path d="M60 220 H470 M60 220 V20"/>
+        <path d="M193.3 220 v5 M326.7 220 v5 M460 220 v5 M60 130 h-5 M60 40 h-5"/>
+        <path d="M326.7 220 V44" stroke-dasharray="4 4" stroke-width="1"/>
+        <path d="M160 165.6 L443.3 113.6" stroke-width="2"/>
+        <circle cx="210.0" cy="191.2" r="4"/><circle cx="243.3" cy="176.8" r="4"/><circle cx="266.7" cy="194.8" r="4"/><circle cx="293.3" cy="166.0" r="4"/><circle cx="320.0" cy="184.0" r="4"/><circle cx="343.3" cy="155.2" r="4"/><circle cx="226.7" cy="162.4" r="4"/><circle cx="280.0" cy="148.0" r="4"/><circle cx="360.0" cy="173.2" r="4"/><circle cx="306.7" cy="202.0" r="4"/>
+        <path d="M239.3 108.0 l8 8 m0 -8 l-8 8 M262.7 86.4 l8 8 m0 -8 l-8 8 M289.3 115.2 l8 8 m0 -8 l-8 8 M322.7 72.0 l8 8 m0 -8 l-8 8 M349.3 97.2 l8 8 m0 -8 l-8 8 M372.7 64.8 l8 8 m0 -8 l-8 8 M389.3 86.4 l8 8 m0 -8 l-8 8 M282.7 64.8 l8 8 m0 -8 l-8 8 M339.3 118.8 l8 8 m0 -8 l-8 8 M406.0 104.4 l8 8 m0 -8 l-8 8"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="14">
+        <text x="60" y="242" text-anchor="middle">0</text>
+        <text x="193.3" y="242" text-anchor="middle">0.4</text>
+        <text x="326.7" y="242" text-anchor="middle">0.8</text>
+        <text x="460" y="242" text-anchor="middle">1.2</text>
+        <text x="265" y="266" text-anchor="middle">overall RMS (m/s²)</text>
+        <text x="48" y="225" text-anchor="end">0</text>
+        <text x="48" y="135" text-anchor="end">0.25</text>
+        <text x="48" y="45" text-anchor="end">0.5</text>
+        <text x="66" y="16">band RMS (m/s²)</text>
+        <text x="120" y="214">healthy</text>
+        <text x="190" y="80">worn</text>
+        <text x="450" y="128">s = 0</text>
+        <text x="334" y="40">RMS limit</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. Twenty fans as points, each from one second of vibration (illustrative values). Circles are healthy fans, crosses worn ones. Both groups cover the same range of overall RMS, so the dashed limit on that number alone puts fans of both kinds on each side of it. The sloped line s&nbsp;=&nbsp;0, a weighted sum of both numbers, separates them completely.</figcaption>
+  </figure>
+
+  <p>
+    In figure 1 neither number on its own separates the groups, but a sloped line does: a fan is worn when a weighted sum of its two numbers exceeds a constant. With two numbers we could still draw that line by eye. With twenty-four, nobody can look at the points any more, and choosing the weights becomes a job for an algorithm.
+  </p>
+
+  <h2>A model as a function with learned constants</h2>
+  <p>
+    A <strong>model</strong> in this sense is a function from a list of input numbers to an answer, whose form we choose and whose constants are chosen for us from examples. The list of input numbers describing one window is its <strong>feature vector</strong>, and each number in it is a feature. The simplest useful form is the weighted sum behind the line in figure 1, a score
+  </p>
+  <p class="eq"><span>s = w<sub>1</sub>·x<sub>1</sub> + w<sub>2</sub>·x<sub>2</sub> + … + w<sub>n</sub>·x<sub>n</sub> + b</span><span class="eq-n">(1)</span></p>
+  <p>
+    where x<sub>1</sub> to x<sub>n</sub> are the n features of the window, w<sub>1</sub> to w<sub>n</sub> the weights, and b a constant called the bias. A positive score means worn and a negative one healthy, so the line in figure 1 is the set of points where s = 0 for n = 2. The weights and the bias together are the model's parameters, and they are everything the model knows.
+  </p>
+  <p>
+    <strong>Training</strong> is the process that chooses the parameters. It needs labelled examples, recorded windows each stored with the right answer, its label, and it runs on the PC. The algorithm starts from arbitrary weights, measures how wrong the scores are on the examples, nudges every weight in the direction that makes them less wrong, and repeats until the error stops falling; lesson 121 writes such a loop in numpy. <strong>Inference</strong> is the other half: evaluating the trained function on a new window, which is all the microcontroller ever does.
+  </p>
+  <p>
+    This split makes machine learning practical on a microcontroller. Training needs every example in memory and millions of operations, but it happens once, on a PC. Inference needs only the parameters, stored as a constant table in flash, and one multiply and one add per weight, so a model that took an afternoon to train can run in tens of microseconds on the Pico 2.
+  </p>
+  <p>
+    With more than two answers, the model keeps one score per class, each with its own weights, and picks the highest; the weights form a table with one row per class. A neural network (lesson 122) chains several such tables with a non-linear step between them so that the boundary can bend, but on the device it is still loops of multiply and add over constant tables, which plain C handles well.
+  </p>
+
+  <h2>Three kinds of question a model answers</h2>
+  <p>
+    The same machinery answers three kinds of question, and which one a product asks decides what data has to be collected.
+  </p>
+  <table>
+    <thead><tr><th>Task</th><th>The model's answer</th><th>Example</th><th>What the training data needs</th></tr></thead>
+    <tbody>
+      <tr><td>Classification</td><td>one class from a fixed set</td><td>a gesture: flick, shake, circle or none; a spoken word or any other sound</td><td>labelled examples of every class, including "none of these"</td></tr>
+      <tr><td>Regression</td><td>a number</td><td>a fan's air flow estimated from its motor current and speed</td><td>examples whose true value was measured with a reference instrument</td></tr>
+      <tr><td>Anomaly detection</td><td>how unusual a window is</td><td>a bearing starting to wear</td><td>mostly normal examples, since faults are rare and each looks different</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>Classification</strong> is the most common task on a microcontroller, and the gestures and the spoken word in this part are both classification. The class "none of these" deserves attention from the start, because in a real product it is the answer for almost every window: the wristband spends nearly all its time on a wrist that is doing something else. <strong>Regression</strong> uses the same scores without the final choice of the largest, so the part treats it alongside classification.
+  </p>
+  <p>
+    <strong>Anomaly detection</strong> turns the problem around. A fan maker can record thousands of hours of healthy fans, but only a handful of worn bearings, and the next fault may look like none of them. So the model learns only what normal looks like and reports how far each new window lies from it. The decision is then a threshold on that distance, a hand-written rule on top of a learned one, and that combination of the two runs through the whole part.
+  </p>
+
+  <h2>From a sensor to a decision</h2>
+  <p>
+    A model is one stage in a longer chain, shown in figure 2 with the device on the left and the PC on the right.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 450 398" role="img" aria-label="Two columns of boxes. Left, on the device for every window: samples, window, features, model, post-processing, action, each leading to the next. Right, on the PC once per model version: recordings and labels, the same feature code, training, and constants as a C header, which an arrow carries into the model box on the left. A dashed line joins the two feature boxes." style="max-width:480px">
+      <defs>
+        <marker id="ah118" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+      </defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <rect x="20" y="40" width="150" height="40" rx="4"/>
+        <rect x="20" y="102" width="150" height="40" rx="4"/>
+        <rect x="20" y="164" width="150" height="40" rx="4"/>
+        <rect x="20" y="226" width="150" height="40" rx="4" stroke-width="2.4"/>
+        <rect x="20" y="288" width="150" height="40" rx="4"/>
+        <rect x="20" y="350" width="150" height="40" rx="4"/>
+        <path d="M95 80 V100" marker-end="url(#ah118)"/>
+        <path d="M95 142 V162" marker-end="url(#ah118)"/>
+        <path d="M95 204 V224" marker-end="url(#ah118)"/>
+        <path d="M95 266 V286" marker-end="url(#ah118)"/>
+        <path d="M95 328 V348" marker-end="url(#ah118)"/>
+        <rect x="270" y="102" width="160" height="40" rx="4"/>
+        <rect x="270" y="164" width="160" height="40" rx="4"/>
+        <rect x="270" y="226" width="160" height="40" rx="4"/>
+        <rect x="270" y="288" width="160" height="40" rx="4"/>
+        <path d="M350 142 V162" marker-end="url(#ah118)"/>
+        <path d="M350 204 V224" marker-end="url(#ah118)"/>
+        <path d="M350 266 V286" marker-end="url(#ah118)"/>
+        <path d="M270 308 H210 V246 H172" marker-end="url(#ah118)"/>
+        <path d="M170 184 H270" stroke-dasharray="4 4" stroke-width="1"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="middle">
+        <text x="95" y="24" font-size="13">on the device</text>
+        <text x="350" y="86" font-size="13">on the PC</text>
+        <text x="95" y="65">samples</text>
+        <text x="95" y="127">window</text>
+        <text x="95" y="189">features</text>
+        <text x="95" y="251">model</text>
+        <text x="95" y="313">post-processing</text>
+        <text x="95" y="375">action</text>
+        <text x="350" y="119">recordings</text><text x="350" y="136">and labels</text>
+        <text x="350" y="181">features</text><text x="350" y="198">(same code)</text>
+        <text x="350" y="251">training</text>
+        <text x="350" y="305">constants as</text><text x="350" y="322">a C header</text>
+        <text x="220" y="327" font-size="12">compiled in</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. The chain on the device, run for every window (left), and on the PC, run once per model version (right). The feature code exists on both sides and must compute the same numbers, which the dashed line marks. Training produces only a table of constants, which the firmware build compiles into the model stage.</figcaption>
+  </figure>
+
+  <p>
+    The samples arrive at a fixed sample rate, read by a timer or by DMA as in <a href="0076-dma.html">lesson 76</a>. The firmware cuts them into <strong>windows</strong>, blocks of consecutive samples that the model judges one at a time, such as one second of accelerometer data. Windows usually overlap, a new one starting every quarter of a second, so that a gesture falling across the boundary of two windows still appears whole in a third.
+  </p>
+  <p>
+    The features stage shrinks each window to a few numbers that carry the information the model needs: the mean and RMS of each axis, the energy in a few frequency bands, or for sound a picture of how its spectrum changes over time. Lesson 120 builds these from the transform of <a href="0117-the-fpu-cmsis-dsp-and.html">lesson 117</a>, and repeats what it needs from that optional lesson. The model turns the features into scores, and post-processing turns the scores into a decision the product can act on.
+  </p>
+  <p>
+    Post-processing matters more than its small box suggests. Now and then one window gets the answer wrong, so the firmware acts only when the same class wins several windows in a row with a score above a minimum. That is the debouncer of lesson 52 applied to a model's output, and lesson 124 tunes it against a measured rate of false alarms.
+  </p>
+  <p>
+    On the PC, recordings with their labels pass through the same feature code, training produces the parameters, and a script writes them out as a C header. The dashed line in figure 2 marks the classic trap: if the PC computes its features in g and the firmware in raw sensor counts, the model meets numbers on the device it never saw in training, so lesson 120 tests the C features against the numpy ones.
+  </p>
+
+  <h2>Inference in C</h2>
+  <p>
+    The core of the model stage for several classes is short enough to read in one go. This is equation 1 once per class, followed by the choice of the highest score:
+  </p>
+  <pre><code class="language-c">#include &lt;stddef.h&gt;
+#include "gesture_model.h"   /* N_FEATURES, N_CLASSES, W and B, written by the training script */
+
+/* Scores one feature vector and returns the index of the class with the highest score. */
+size_t model_classify(const float x[N_FEATURES])
+{
+    size_t best = 0;
+    float best_score = 0.0f;
+
+    for (size_t c = 0; c &lt; N_CLASSES; c++) {
+        float s = B[c];                       /* start from the bias of this class */
+        for (size_t i = 0; i &lt; N_FEATURES; i++) {
+            s += W[c][i] * x[i];              /* one multiply-accumulate per weight */
+        }
+        if (c == 0 || s &gt; best_score) {      /* the first class sets the bar */
+            best = c;
+            best_score = s;
+        }
+    }
+    return best;
+}</code></pre>
+  <p>
+    The header <code>gesture_model.h</code> is generated, never edited by hand. It defines the two sizes as macros and the parameters as <code>static const float W[N_CLASSES][N_FEATURES]</code> and <code>static const float B[N_CLASSES]</code>. Because both are <code>const</code>, the linker places them in flash, as <a href="0046-volatile-const-and-static.html">lesson 46</a> showed, and they cost no RAM; without the <code>const</code> the start-up code of <a href="0042-startup-code-and-the-vector.html">lesson 42</a> would copy every weight into RAM before <code>main</code> runs.
+  </p>
+  <p>
+    The function takes the feature vector as a pointer to <code>const float</code>, so it promises not to change the caller's data. The outer loop visits the classes and starts each score from that class's bias. The inner loop is equation 1: one multiplication and one addition per weight, an operation called a <strong>multiply-accumulate</strong>, the unit in which a model's arithmetic is counted. The comparison keeps the best class so far, and the <code>c == 0</code> condition lets the first class set the bar, since its score may well be negative.
+  </p>
+  <p>
+    Nothing in this function is specific to machine learning: the model's knowledge sits in the table, and the code only applies it. The networks of lesson 122 add more tables and a few lines per layer, and lesson 123 replaces the floats with 8-bit integers to make the tables four times smaller.
+  </p>
+
+  <h2>The three budgets of a model</h2>
+  <p>
+    Before anyone records data, the first question is whether a model of the intended size fits the chip. Flash holds the parameters, RAM holds the window and each layer's intermediate results, and the CPU work per window must fit between windows alongside the rest of the firmware. The Pico 2 is generous on all three: its RP2350 runs two Cortex-M33 cores at 150 MHz with 520 kB of on-chip SRAM <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(RP2350 datasheet, section 1)</a>, the cores include the floating-point and DSP extensions <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(RP2350 datasheet, section 3)</a>, and the board carries 4 MB of flash <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">(Pico 2 datasheet, section 1)</a>.
+  </p>
+  <p>
+    The models in this part are built from <strong>dense layers</strong>, layers in which every output has its own weight for every input, exactly like the table in the code above. For a dense layer with n<sub>in</sub> inputs and n<sub>out</sub> outputs, the number of parameters is
+  </p>
+  <p class="eq"><span>P = n<sub>in</sub> × n<sub>out</sub> + n<sub>out</sub></span><span class="eq-n">(2)</span></p>
+  <p>
+    where the first term counts the weights and the second the biases, one per output. The arithmetic per inference is one multiply-accumulate per weight:
+  </p>
+  <p class="eq"><span>M = n<sub>in</sub> × n<sub>out</sub></span><span class="eq-n">(3)</span></p>
+  <p>
+    where M is the number of multiply-accumulates. The bias additions are few enough to leave out. The flash a model needs follows from the parameter count,
+  </p>
+  <p class="eq"><span>bytes = P × bytes per parameter</span><span class="eq-n">(4)</span></p>
+  <p>
+    where a <code>float</code> takes 4 bytes and an 8-bit integer 1 byte; lesson 123 refines this, since its biases stay 32 bits wide. The cost of one multiply-accumulate depends on the compiler, the data types and where the operands live, so for planning this part assumes 10 CPU cycles per multiply-accumulate for plain float C, a cautious round figure that lesson 123 replaces with a cycle count measured on the chip. The time per inference is then
+  </p>
+  <p class="eq"><span>t = M × c ÷ f<sub>clk</sub></span><span class="eq-n">(5)</span></p>
+  <p>
+    where c is the cycles per multiply-accumulate and f<sub>clk</sub> the core clock, 150 MHz on the Pico 2.
+  </p>
+
+  <h2>Worked example: two gesture models on the Pico 2</h2>
+  <p>
+    The wristband reads an IMU with three accelerometer and three gyroscope axes, as in the optional <a href="0114-imu-and-sensor-fusion.html">lesson 114</a>, at 100 samples per second, and judges one-second windows for three gestures plus "none". Design A computes 4 features per axis, 24 in all, and feeds them to two dense layers, 24 → 16 → 4. Design B feeds the raw window to 600 → 32 → 4. Before reading on, guess how many times more arithmetic design B needs.
+  </p>
+  <ol class="steps">
+    <li><strong>The window.</strong> 6 axes × 100 samples per second × 1 s = 600 values. The IMU delivers 16-bit words, so the window takes 1&nbsp;200 bytes of RAM in both designs.</li>
+    <li><strong>Design A, first layer.</strong> Equation 2 gives P = 24 × 16 + 16 = 400, and equation 3 gives M = 384.</li>
+    <li><strong>Design A, second layer.</strong> P = 16 × 4 + 4 = 68 and M = 64, so 468 parameters and 448 multiply-accumulates in total, plus the features, which touch each sample a few times.</li>
+    <li><strong>Design A, flash and time.</strong> 468 × 4 = 1&nbsp;872 bytes, and by equation 5, t = 448 × 10 ÷ 150 MHz = 29.9 µs.</li>
+    <li><strong>Design B, first layer.</strong> P = 600 × 32 + 32 = 19&nbsp;232 and M = 600 × 32 = 19&nbsp;200.</li>
+    <li><strong>Design B, second layer.</strong> P = 32 × 4 + 4 = 132 and M = 128, so 19&nbsp;364 parameters and 19&nbsp;328 multiply-accumulates.</li>
+    <li><strong>Design B, flash and time.</strong> 19&nbsp;364 × 4 = 77&nbsp;456 bytes, and t = 19&nbsp;328 × 10 ÷ 150 MHz = 1.29 ms.</li>
+  </ol>
+  <table>
+    <thead><tr><th></th><th>Design A (features)</th><th>Design B (raw window)</th></tr></thead>
+    <tbody>
+      <tr><td>Parameters</td><td>468</td><td>19&nbsp;364</td></tr>
+      <tr><td>Flash in float</td><td>1&nbsp;872 bytes</td><td>77&nbsp;456 bytes</td></tr>
+      <tr><td>Multiply-accumulates</td><td>448</td><td>19&nbsp;328</td></tr>
+      <tr><td>Estimated time at 150 MHz</td><td>30 µs</td><td>1.29 ms</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Design B needs about 43 times as much arithmetic, yet both fit the Pico 2 easily: design B uses under 2 % of the flash, and with a new window every 250 ms its 1.29 ms is about half a percent of one core. More useful than the verdict is the pattern: a dense network's size is set almost entirely by its first layer, the input size times the layer's width, so the cheapest way to shrink a model is to give it fewer, better inputs. That is what features are for.
+  </p>
+  <p>
+    Sound makes the point sharply. One second at 16&nbsp;000 samples per second, fed raw into a dense layer of 32 outputs, gives that layer 16&nbsp;000 × 32 + 32 = 512&nbsp;032 parameters, about 2 MB in float or half the Pico 2's flash, and about 34 ms of arithmetic per window. That is why lesson 120 turns sound into a compact spectrogram and lesson 122 uses convolutions, layers that reuse one small set of weights across the whole input.
+  </p>
+  <p>
+    RAM needs a second look. Samples keep arriving while the model works, so the firmware holds the window being judged and the one being filled, the double buffering of <a href="0076-dma.html">lesson 76</a>, and each layer needs its input and output at once. For design A that is 40 floats, 160 bytes, but in a large convolutional network these buffers can outgrow the parameters, and lesson 123 adds them up.
+  </p>
+
+  <h2>When a hand-written rule is the better choice</h2>
+  <p>
+    Replacing a rule with a model costs data collection, a training pipeline to maintain, and errors that are hard to reason about, since nobody wrote the boundary down. A rule costs one line and fails in ways an engineer can predict. Four questions settle most cases.
+  </p>
+  <ul>
+    <li>Is there a physical law or a datasheet limit behind the decision? A heater's maximum temperature or a battery's cut-off voltage makes a rule, and a model would only add uncertainty.</li>
+    <li>Does the evidence sit in one or two numbers, or is it spread over many? One or two can be plotted and given a threshold by hand; many interacting numbers call for a model.</li>
+    <li>Can labelled examples of every class be collected from many units, users and conditions? A model learns only what it has seen, including the quirks of the few fans or people it saw.</li>
+    <li>Must every decision be shown correct for every input, as a safety function must (<a href="0128-functional-safety.html">lesson 128</a>, optional)? A learned model cannot offer that proof, so it may warn early, but the protective shutdown stays a rule.</li>
+  </ul>
+  <p>
+    In practice the two work together: the rule for the loose mount stays, the bearing model adds an early warning, and the over-temperature cut-off sits below both. Before training anything, write the best rule you can and measure it on the same test data; if the model cannot clearly beat it, the rule ships.
+  </p>
+
+  <h2>Try it: rule or model, and what it costs</h2>
+  <p>
+    There is no simulator project in this lesson, because a model needs data before there is anything to run, and lesson 119 records it. The exercises below make this lesson's two decisions instead: whether a problem needs a model, and whether a proposed model fits the Pico 2.
+  </p>
+  <ol class="steps">
+    <li>Work through the first two questions below, which describe products. For each, run through the four questions of the previous section before choosing.</li>
+    <li>For the budget questions, use equations 2 to 5 with 4 bytes per parameter, 10 cycles per multiply-accumulate and 150 MHz, and work each layer separately as in the worked example.</li>
+    <li>When a result surprises you, find the layer that dominates it. Almost always it is the first.</li>
+  </ol>
+  <div class="widget quiz" data-title="Rule or model, and its budget">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "A battery-powered sensor must stop drawing current when its lithium cell falls below the minimum voltage in the cell's datasheet, 3.0 V. A colleague proposes training a model on voltage, temperature and load current to decide when to shut down. What do you build?",
+          "options": [
+            "A classifier trained on recordings of real discharges",
+            "An anomaly detector trained on healthy discharge curves",
+            "A comparison against 3.0 V, with a little hysteresis",
+            "A regression model that predicts the remaining charge"
+          ],
+          "answer": 2,
+          "feedback": [
+            "A classifier could only learn to approximate a threshold that is already known exactly, and it might be wrong on a discharge it never saw.",
+            "Anomaly detection suits faults nobody can describe in advance. Here the condition is described exactly by the datasheet.",
+            "Right. The limit comes from the cell's datasheet, so the decision is one number against a known threshold, and a rule is exact, cheap and easy to verify.",
+            "A charge estimate can be useful for a display, but the protective shutdown still has to be the plain limit."
+          ],
+          "hint": "Is there a measured limit behind this decision?",
+          "why": "When a datasheet or a law of physics gives the boundary, a rule wins. Models earn their cost where the boundary is unknown and spread over many numbers."
+        },
+        {
+          "type": "mc",
+          "prompt": "A smart doorbell should tell a knock on the door from rain, wind and a passing truck, using a vibration sensor on the door frame. Each kind of event is a burst of a few hundred milliseconds with its own rhythm and spectrum. What do you build?",
+          "options": [
+            "A threshold on the peak acceleration",
+            "A classifier over features of each window",
+            "A threshold on the RMS of each window",
+            "A PID loop on the vibration level"
+          ],
+          "answer": 1,
+          "feedback": [
+            "A hard knock and a truck can reach the same peak, so one number cannot separate them.",
+            "Right. The difference lies in rhythm and spectrum across the window, the kind of evidence spread over many numbers that a model handles well.",
+            "RMS measures how much the door shakes, not how, and rain and knocking overlap in it.",
+            "A PID loop controls an output towards a setpoint; there is nothing to control here, only events to recognise."
+          ],
+          "hint": "Could you separate the cases by looking at one number?",
+          "why": "Classes that differ in shape rather than size are the typical case for a classifier. Labelled examples are easy to collect here too: knock a hundred times and record a few rainy nights."
+        },
+        {
+          "type": "number",
+          "prompt": "A vibration model takes 32 features and has dense layers 32 → 24 → 8 → 2. How many parameters does it have?",
+          "answer": 1010,
+          "tolerance": 0.001,
+          "unit": "",
+          "hint": "Equation 2 for each layer: n<sub>in</sub> × n<sub>out</sub> + n<sub>out</sub>, then add the three.",
+          "wrong": [
+            {
+              "answer": 976,
+              "feedback": "That counts the weights only. Each layer also has one bias per output: 24 + 8 + 2 = 34 more."
+            },
+            {
+              "answer": 34,
+              "feedback": "That is the number of biases alone. Add the weights, n<sub>in</sub> × n<sub>out</sub> for each layer."
+            }
+          ],
+          "why": "32 × 24 + 24 = 792, 24 × 8 + 8 = 200 and 8 × 2 + 2 = 18, so 1 010 parameters, about 4 kB in float. The first layer holds almost 80 % of them."
+        },
+        {
+          "type": "number",
+          "prompt": "A keyword model's convolutional layers total 2.4 million multiply-accumulates per inference. With 10 cycles each at 150 MHz, how long does one inference take, in milliseconds?",
+          "answer": 160,
+          "tolerance": 0.01,
+          "unit": "ms",
+          "hint": "Equation 5: t = M × c ÷ f<sub>clk</sub>, then convert seconds to milliseconds.",
+          "wrong": [
+            {
+              "answer": 16,
+              "feedback": "Check the powers of ten: 2.4 × 10⁶ × 10 = 2.4 × 10⁷ cycles."
+            },
+            {
+              "answer": 0.16,
+              "feedback": "That is the time in seconds. The question asks for milliseconds."
+            }
+          ],
+          "why": "2.4 × 10⁶ × 10 ÷ 150 × 10⁶ = 0.16 s = 160 ms. With a new window every 250 ms that leaves too little for the rest of the firmware, so the model has to shrink, or the int8 arithmetic of lesson 123 has to make each multiply-accumulate cheaper."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="win">You can tell a decision that needs a learned model from one that needs a rule, name the stages between a sensor's samples and a model's decision, and estimate whether a model fits the Pico 2's flash, RAM and time before a single sample is recorded.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Testing on the data the model was trained on</h3>
+  <p>
+    A gesture model scores 99 % in the training script and misses half the gestures when a colleague tries the wristband. The test windows came from the same sessions as the training windows, so the model was tested on what it had memorised. Keep whole sessions, people or machines out of training and test on those, as lesson 119 does.
+  </p>
+  <h3>Features computed differently on the PC and on the device</h3>
+  <p>
+    The model works in the notebook, and on the Pico 2 it answers "none" to everything. The PC scaled the accelerometer to m/s² and the firmware fed raw counts, or the PC used a window of 128 samples and the firmware 100. Compute the features of the same recorded window on both sides and compare them number by number, as lesson 120 does in a unit test, before blaming the model.
+  </p>
+  <h3>A high score that hides a useless model</h3>
+  <p>
+    A wake-word model reports 95 % accuracy and never wakes up. In the test data 95 % of the windows were "none", so a model that always answers "none" scores exactly that. Look at the results per class, as lesson 124 does with a confusion matrix, and collect enough examples of the rare classes.
+  </p>
+  <h3>Budgeting flash and forgetting RAM and time</h3>
+  <p>
+    The weights fit in flash, but the firmware crashes with a stack overflow, or the sensor buffer overruns during inference. The layer buffers were local arrays on a task's stack, and the inference outlasted the gap between windows. Put large buffers in static storage, size stacks as in <a href="0095-stack-sizing.html">lesson 95</a>, and estimate the time with equation 5 first.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: libraries, frameworks and where the work goes</h2></summary>
+  <p>
+    Larger models in products often run on a library instead of hand-written loops. TensorFlow Lite for Microcontrollers, from Google, targets microcontrollers "with limited memory (tens to hundreds of kilobytes)" and runs models converted from the LiteRT and TensorFlow tools <a href="https://github.com/tensorflow/tflite-micro" target="_blank" rel="noopener">(TFLM repository, README)</a>. Arm's CMSIS-NN is a set of neural network kernels for Cortex-M processors that follows the int8 and int16 arithmetic of that framework bit for bit <a href="https://github.com/ARM-software/CMSIS-NN" target="_blank" rel="noopener">(CMSIS-NN repository, README)</a>. 
+  </p>
+  <p>
+    This course writes the loops itself, for two reasons. The models here are small enough that the loops are short, and writing them shows exactly what each layer costs, so that choosing a library later is an informed decision. The arithmetic inside those libraries is the same dot products and int8 scaling that lessons 122 and 123 write by hand, so moving a model from one to the other is a small step.
+  </p>
+  <p>
+    On the PC, this part trains every model with numpy, since the models train in seconds to minutes on a laptop and the code shows each step. Frameworks such as PyTorch and Keras train larger networks faster; the firmware does not care where the weights came from, as long as the export script writes them in the layout the C code expects. In most projects the larger share of the work goes into the data: recording enough of it, labelling it correctly, and keeping test data apart from training data.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A rule fits when one or two numbers and a known limit decide the case; a learned model fits when the evidence is spread over many numbers and examples can be collected.</li>
+    <li>A model is a function of fixed form whose constants, the weights and biases, are chosen by training on labelled examples; the score of equation 1 is the simplest one.</li>
+    <li>Training runs once on the PC; inference runs on the device for every window and needs only the constants and one multiply-accumulate per weight.</li>
+    <li>Classification picks a class, regression gives a number, and anomaly detection measures how far a window lies from normal, learned mostly from normal data.</li>
+    <li>On the device the chain is samples, overlapping windows, features, model and post-processing; the features must be computed identically on the PC and on the device.</li>
+    <li>A dense layer has n<sub>in</sub> × n<sub>out</sub> + n<sub>out</sub> parameters and n<sub>in</sub> × n<sub>out</sub> multiply-accumulates, so the input size and the first layer dominate a model's cost.</li>
+    <li>Estimate flash from the parameters, RAM from the windows and layer buffers, and time with t = M × c ÷ f<sub>clk</sub> before collecting any data.</li>
+    <li>Protective limits stay hand-written rules; a model may only add warnings above them, and it must beat the best rule on the same test data to ship.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "A team trains a gesture classifier on 2 000 windows cut from ten recording sessions, shuffles all windows, and tests on a random 20 % of them: 98 % correct. On the first day of field tests it gets 70 %. What is the most likely cause?",
+          "options": [
+            "The network has too few layers to generalise",
+            "The float weights lost precision in the header",
+            "The field sensors run at a higher sample rate",
+            "Test windows came from the training sessions"
+          ],
+          "answer": 3,
+          "feedback": [
+            "A model that is too small usually scores badly in the lab as well; a large gap between lab and field points at the test data first.",
+            "A float written with enough digits reproduces the trained value closely; this would not cost 28 percentage points.",
+            "Possible in principle, but nothing in the story suggests it, and the shuffled split explains the gap on its own.",
+            "Right. Shuffling windows before splitting puts near-copies of the training windows into the test set, so the 98 % measured how well the model remembered windows it had already seen."
+          ],
+          "hint": "What did the test windows have in common with the training windows?",
+          "why": "Split by session, person or machine, never by window. Lesson 119 keeps whole sessions out of training, which makes the measured accuracy a fair forecast for new users."
+        },
+        {
+          "type": "number",
+          "prompt": "A model for a smart plug takes 40 features through dense layers 40 → 20 → 5, with float parameters. How many bytes of flash do its parameters take?",
+          "answer": 3700,
+          "tolerance": 0.001,
+          "unit": "bytes",
+          "hint": "Count the parameters of both layers with equation 2, then multiply by 4.",
+          "wrong": [
+            {
+              "answer": 925,
+              "feedback": "That is the parameter count. Each float takes 4 bytes."
+            },
+            {
+              "answer": 3600,
+              "feedback": "Those are the weights only. Add the 25 biases, 100 bytes more."
+            }
+          ],
+          "why": "40 × 20 + 20 = 820 and 20 × 5 + 5 = 105, so 925 parameters and 3 700 bytes. In int8 the weights would shrink to a quarter, which matters once models reach tens of kilobytes."
+        },
+        {
+          "type": "mc",
+          "prompt": "A heater controller has an over-temperature cut-off at 110 °C. A colleague trained an anomaly model on months of normal heating curves and suggests it could replace the cut-off, since it reacts earlier to unusual behaviour. What do you answer?",
+          "options": [
+            "Replace the cut-off, since the model reacts earlier",
+            "Keep the cut-off and add the model as a warning",
+            "Keep the cut-off and drop the model completely",
+            "Raise the cut-off to 130 °C now the model watches"
+          ],
+          "answer": 1,
+          "feedback": [
+            "The model only knows the heating curves it saw; a fault that looks normal to it would leave the heater on.",
+            "Right. The early warning is valuable, but only the hard limit can be shown to act for every input, so it stays underneath.",
+            "The model adds real value as an early warning; there is no need to throw it away, only to keep it out of the protective path.",
+            "The model gives no guarantee, so it cannot justify a less safe limit."
+          ],
+          "hint": "Which of the two can be shown to act for every possible input?",
+          "why": "Learned models and safety limits combine in layers: the model may warn, the rule must protect. The same structure appears in every product of this part."
+        },
+        {
+          "type": "number",
+          "prompt": "A vibration model performs 12 000 multiply-accumulates per window. With the planning figure of 10 cycles each at 150 MHz, how long does an inference take, in milliseconds?",
+          "answer": 0.8,
+          "tolerance": 0.01,
+          "unit": "ms",
+          "hint": "Equation 5 gives seconds: t = M × c ÷ f<sub>clk</sub>.",
+          "wrong": [
+            {
+              "answer": 0.08,
+              "feedback": "Check the cycle count: 12 000 × 10 = 120 000 cycles."
+            },
+            {
+              "answer": 8,
+              "feedback": "120 000 cycles at 150 MHz is 0.8 ms, not 8 ms; check the division."
+            }
+          ],
+          "why": "12 000 × 10 = 120 000 cycles, and 120 000 ÷ 150 000 000 = 0.0008 s = 0.8 ms. Against a window every 250 ms that is 0.3 % of one core, so this model fits with room to spare."
+        },
+        {
+          "type": "mc",
+          "prompt": "A wristband's model scores well in the training script. On the Pico 2 it answers \"none\" for every gesture, yet it gives the right answers when the PC feeds it windows recorded on the band. What do you check first?",
+          "options": [
+            "The weights header, for rounding in the float values",
+            "The model's size, in case it is too small to cope",
+            "The live feature code against the PC's on one window",
+            "The training data, in case \"none\" is too common"
+          ],
+          "answer": 2,
+          "feedback": [
+            "The same header gives right answers on recorded windows, so the weights are not the problem.",
+            "The same model classifies recorded windows correctly, so its size is not what fails on the device.",
+            "Right. The model is fine on recorded windows, so the difference lies in what reaches it live: scaling, units, axis order or window length in the feature code.",
+            "That would show up on the recorded windows as well, and it does not."
+          ],
+          "hint": "What is different between the run that works and the run that fails?",
+          "why": "When a model works on recorded data and fails live, the fault lies upstream of it. Comparing the features of one window on both sides finds unit and scaling errors in minutes."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    {
+      "questions": [
+        {
+          "type": "mc",
+          "prompt": "A model's weights are declared <code>static float W[32][600] = { ... };</code> in a generated header, with the trained values and without <code>const</code>. What does that cost on the Pico 2, following <a href=\"0042-startup-code-and-the-vector.html\">lesson 42</a>?",
+          "options": [
+            "76 800 bytes of flash and nothing at all in RAM",
+            "Nothing extra, since the compiler sees no writes",
+            "A hard fault the first time the model is called",
+            "76 800 bytes of RAM, filled from flash at start-up"
+          ],
+          "answer": 3,
+          "feedback": [
+            "That is what const gives. Without it the table must be writable, so it needs a copy in RAM.",
+            "The compiler must still allow writes from other files, so the variable is placed in .data with a RAM copy.",
+            "Reading a variable in .data is perfectly legal; it is only wasteful here.",
+            "Right. An initialised variable that may be written lives in .data: its initial values sit in flash, and the start-up code copies them into RAM, so the table costs both."
+          ],
+          "hint": "Where does an initialised variable that the program may change live while the program runs?",
+          "why": "32 × 600 × 4 = 76 800 bytes, about 15 % of the RAM, wasted on a copy that never changes. Generated weight headers should always declare their tables const."
+        },
+        {
+          "type": "number",
+          "prompt": "Like the integrator of <a href=\"0052-gpio-input-and-debouncing.html\">lesson 52</a>, the wristband acts only after its model reports the same gesture in 3 windows in a row, with a new window every 0.25 s. How much later than the first detecting window does the action happen, in seconds?",
+          "answer": 0.5,
+          "tolerance": 0.01,
+          "unit": "s",
+          "hint": "The first window counts as one of the three. How many more hops are needed?",
+          "wrong": [
+            {
+              "answer": 0.75,
+              "feedback": "That counts three hops, but the first detecting window is already one of the three."
+            }
+          ],
+          "why": "Two more windows arrive 0.25 s apart, so the action comes 0.5 s after the first detection. Requiring agreement trades response time for fewer false alarms, exactly as a longer debounce time does for a button."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="source">
+    <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>: section 1 for the cores, clock and SRAM, and section 3 for the Cortex-M33 configuration with the DSP and FPU extensions; the <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">Pico 2 datasheet</a>, section 1, for the 4 MB flash. For the libraries, the READMEs of <a href="https://github.com/tensorflow/tflite-micro" target="_blank" rel="noopener">TensorFlow Lite for Microcontrollers</a> and <a href="https://github.com/ARM-software/CMSIS-NN" target="_blank" rel="noopener">CMSIS-NN</a>.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Here is a sensor product I have in mind: [describe it]. Walk me through whether it needs a learned model or a rule, which features you would start with, and estimate the flash, RAM and time of a first model on the Pico 2."
+    Related: <a href="0052-gpio-input-and-debouncing.html">Lesson 52: GPIO input and debouncing</a>, <a href="0113-digital-filtering.html">Lesson 113: Digital filtering</a>, and <a href="0117-the-fpu-cmsis-dsp-and.html">Lesson 117: The FPU, CMSIS-DSP and an FFT</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
