@@ -2925,3 +2925,18 @@ Keeping the largest of every few neighbouring values, which shortens a signal or
 
 **CNN (convolutional neural network)**:
 A neural network built mainly from convolution layers, usually with pooling and a final dense layer.
+
+**Quantization**:
+Storing a model's weights and the values between its layers as small integers, usually int8, each standing for a real value times a scale. Cuts flash and RAM about four times compared with float.
+
+**Quantization scale**:
+The real value of one integer step in a quantized tensor, so that v ≈ S × q. For symmetric int8, S = max |v| ÷ 127.
+
+**Calibration (quantization)**:
+Running the float model over representative data to record the range of the values between layers, from which their quantization scales are fixed.
+
+**Requantization**:
+Converting a layer's int32 sums back to int8 codes on the next layer's scale, by a fixed-point multiplier and a shift, with rounding and saturation.
+
+**DSP extension**:
+Optional Armv7E-M and Armv8-M instructions for signal processing, such as saturating arithmetic and SMLAD, which multiplies two pairs of 16-bit values and adds both products in one instruction. The RP2350's Cortex-M33 cores include it.

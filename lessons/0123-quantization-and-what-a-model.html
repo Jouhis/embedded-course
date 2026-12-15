@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quantization and what a model costs · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0123">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Quantization and what a model costs</h1>
+  <p class="subtitle">Storing a network in 8-bit integers, and measuring its flash, RAM and time</p>
+
+  <div class="goal">
+    By the end of this lesson you can quantize a trained network to int8, run it in C with int32 sums and a fixed-point multiplier, check it against numpy bit for bit, and measure what it costs on the Pico 2 in flash, RAM and time, knowing which of those numbers the simulator can give you.
+  </div>
+
+  <h2>Three costs of a model on the device</h2>
+  <p>
+    <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118</a> estimated a model's cost before it existed: 4 bytes of flash per parameter, and 10 CPU cycles per multiply-accumulate as a cautious planning figure. Lessons 121 and 122 then trained real models, and design B of lesson 118, a dense network on the raw window, turned out as accurate as any of them at 19 364 parameters, 77 kB of flash in float.
+  </p>
+  <p>
+    This lesson replaces the estimates with measurements and then shrinks the numbers. The three costs are flash for the parameters, RAM for the values computed during one inference, and time per inference. <strong>Quantization</strong>, storing the parameters and the values between layers as small integers instead of floats, cuts the first two by up to four times. Whether it also saves time depends on the instructions the code uses, and this is the cost the simulator measures least faithfully.
+  </p>
+
+  <h2>Quantizing a value to int8</h2>
+  <p>
+    An int8 holds the whole numbers from −128 to 127. To store real numbers in it, each tensor, such as one layer's weights, gets a <strong>scale</strong> S, and a real value v is stored as the integer code
+  </p>
+  <p class="eq"><span>q = round(v ÷ S),&nbsp;&nbsp;v ≈ S × q</span><span class="eq-n">(1)</span></p>
+  <p>
+    where the code is clamped to the range −127 to 127. The simplest choice of scale maps the largest magnitude in the tensor onto 127, S = max |v| ÷ 127, so no value is clipped and zero stays exactly zero. Each stored value is then off by at most S ÷ 2, half a step. This is the Q format idea of <a href="0021-fixed-point-vs-floating-point.html">lesson 21</a> with a scale chosen per tensor instead of a fixed <span class="no-gloss">power</span> of two.
+  </p>
+  <p>
+    Take four weights, 0.82, −1.27, 0.05 and 0.30. The largest magnitude is 1.27, so S = 1.27 ÷ 127 = 0.01, and the codes are 82, −127, 5 and 30. Here every weight happens to fall on a step exactly; in general the error stays below 0.005. The weights of a trained layer are known in advance, so their scale is fixed at export time.
+  </p>
+  <p>
+    The values between layers are not known in advance, since they depend on each input. Their scales come from <strong>calibration</strong>: the training script runs the float network over the training windows, records the largest value at each point, and fixes the scale from it. A value larger than anything seen in calibration is clamped to 127, which is why calibration data should cover the full range the sensor can produce.
+  </p>
+
+  <h2>A dense layer in integers</h2>
+  <p>
+    With weights stored as S<sub>w</sub> × q<sub>w</sub> and inputs as S<sub>x</sub> × q<sub>x</sub>, every product in a dense layer becomes S<sub>w</sub>S<sub>x</sub> × q<sub>w</sub>q<sub>x</sub>. The scales are the same for every term, so they factor out of the sum:
+  </p>
+  <p class="eq"><span>y = S<sub>w</sub>S<sub>x</sub> × (b<sub>q</sub> + Σ q<sub>w,i</sub> q<sub>x,i</sub>)</span><span class="eq-n">(2)</span></p>
+  <p>
+    where b<sub>q</sub> = round(b ÷ (S<sub>w</sub>S<sub>x</sub>)) is the bias stored as an int32 on the same scale as the sum. Everything inside the brackets is integer arithmetic: an int8 times an int8 is at most 127 × 127 = 16 129 in magnitude, so an int32 holds the sum of up to 133 144 such products, far more than the 600 of design B. The device computes this sum, called the <strong>accumulator</strong>, and never multiplies by a scale inside the loop.
+  </p>
+  <p>
+    The next layer needs its input as int8 codes again, on the scale S<sub>h</sub> fixed by calibration. Converting the accumulator means multiplying it by one constant,
+  </p>
+  <p class="eq"><span>q<sub>h</sub> = round(acc × M),&nbsp;&nbsp;M = S<sub>w</sub>S<sub>x</sub> ÷ S<sub>h</sub></span><span class="eq-n">(3)</span></p>
+  <p>
+    then clamping to the int8 range. M is a small number, 0.00912 for the first layer of design A, and to keep the whole path in integers the device stores it as a fixed-point fraction: an int32 m between 2<sup>30</sup> and 2<sup>31</sup> and a shift n, so that M = m ÷ 2<sup>31 + n</sup>. Multiplying by M is then one 64-bit multiply, one add for rounding and one shift. The last layer skips this step entirely, because the class is the largest of the four int32 scores, and scaling them all by the same positive factor would not change which one is largest.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 460 470" role="img" aria-label="The int8 network as a column of six steps joined by arrows: 24 int8 inputs meet the 16 by 24 int8 weights; 16 sums in int32 with the biases, 448 products; multiply by m and shift right by 31 plus shift, to rescale; clamp to 0 to 127, the ReLU and saturation; 16 int8 hidden values meet the 4 by 16 int8 weights; 4 int32 scores, whose argmax is the class." style="max-width:460px">
+      <defs><marker id="ah123" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor">
+        <rect x="40" y="14" width="380" height="52" rx="6" stroke-width="1.3"/>
+        <rect x="40" y="92" width="380" height="52" rx="6" stroke-width="1.3"/>
+        <rect x="40" y="170" width="380" height="52" rx="6" stroke-width="1.3"/>
+        <rect x="40" y="248" width="380" height="52" rx="6" stroke-width="1.3"/>
+        <rect x="40" y="326" width="380" height="52" rx="6" stroke-width="1.3"/>
+        <rect x="40" y="404" width="380" height="52" rx="6" stroke-width="1.3"/>
+        <path d="M230 68 V89" stroke-width="1.3" marker-end="url(#ah123)"/>
+        <path d="M230 146 V167" stroke-width="1.3" marker-end="url(#ah123)"/>
+        <path d="M230 224 V245" stroke-width="1.3" marker-end="url(#ah123)"/>
+        <path d="M230 302 V323" stroke-width="1.3" marker-end="url(#ah123)"/>
+        <path d="M230 380 V401" stroke-width="1.3" marker-end="url(#ah123)"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace">
+        <text x="230" y="36" text-anchor="middle" font-size="14">x: 24 × int8</text>
+        <text x="230" y="55" text-anchor="middle" font-size="13">W1: 16 × 24 × int8</text>
+        <text x="230" y="114" text-anchor="middle" font-size="14">16 sums in int32</text>
+        <text x="230" y="133" text-anchor="middle" font-size="13">b1 added, 448 products</text>
+        <text x="230" y="192" text-anchor="middle" font-size="14">× m, then >> (31 + shift)</text>
+        <text x="230" y="211" text-anchor="middle" font-size="13">rescale to the hidden scale</text>
+        <text x="230" y="270" text-anchor="middle" font-size="14">clamp to 0 … 127</text>
+        <text x="230" y="289" text-anchor="middle" font-size="13">ReLU and saturation</text>
+        <text x="230" y="348" text-anchor="middle" font-size="14">h: 16 × int8</text>
+        <text x="230" y="367" text-anchor="middle" font-size="13">W2: 4 × 16 × int8</text>
+        <text x="230" y="426" text-anchor="middle" font-size="14">4 scores in int32</text>
+        <text x="230" y="445" text-anchor="middle" font-size="13">argmax: the class</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. Design A in int8. Only the step between the layers needs more than 32 bits, for the product with the multiplier m; everything else is int8 or int32, and no float appears between the input and the class.</figcaption>
+  </figure>
+
+  <h2>Worked example: requantizing one sum</h2>
+  <p>
+    The first layer of design A has M = 0.00912435, exported as m = 1 254 040 689 and n = 6. One hidden unit's accumulator is 5 000. Predict the int8 code before following the steps.
+  </p>
+  <ol class="steps">
+    <li>The real value. 5 000 × 0.00912435 = 45.62, which should round to 46.</li>
+    <li>The product. 5 000 × 1 254 040 689 = 6 270 203 445 000, which needs 43 bits, so the multiply is done in int64.</li>
+    <li>Rounding. The shift will divide by 2<sup>37</sup>, so add half of that first: 2<sup>36</sup> = 68 719 476 736, giving 6 338 922 921 736.</li>
+    <li>The shift. 6 338 922 921 736 ÷ 2<sup>37</sup> = 46.12, and the arithmetic shift right keeps the whole part, 46.</li>
+    <li>The clamp. 46 lies within 0 to 127, so the ReLU and the saturation leave it unchanged.</li>
+  </ol>
+  <p>
+    The integer path gives exactly the code that the float calculation rounds to. That exactness is useful in testing: numpy can run the same integer steps, and the C code must then agree with it bit for bit, not merely within a tolerance. This lesson's firmware checks every int8 score against numpy's with <code>==</code>.
+  </p>
+
+  <h2>The int8 layer in C</h2>
+  <p>
+    The project's <code>src/nn_s8.c</code> holds the two functions of figure 2. The sum is the dense layer of lesson 122 with integer types:
+  </p>
+  <pre><code class="language-c">void dense_s8(const int8_t *x, int n_in, const int8_t *w, const int32_t *b, int n_out, int32_t *acc) {
+    for (int o = 0; o &lt; n_out; o++) {
+        const int8_t *row = &amp;w[o * n_in];
+        int32_t s = b[o];
+        for (int i = 0; i &lt; n_in; i++) {
+            s += (int32_t)row[i] * (int32_t)x[i];   /* int8 x int8, summed in int32 */
+        }
+        acc[o] = s;
+    }
+}
+
+int8_t requantize_relu(int32_t acc, int32_t m, int shift) {
+    const int total = 31 + shift;
+    int64_t p = (int64_t)acc * m;                  /* up to 62 bits: needs int64 */
+    p += (int64_t)1 &lt;&lt; (total - 1);                /* add a half, so the shift rounds to nearest */
+    int64_t q = p &gt;&gt; total;                        /* arithmetic shift: divides by 2^total */
+    if (q &lt; 0) {
+        q = 0;                                     /* the ReLU */
+    }
+    if (q &gt; 127) {
+        q = 127;                                   /* saturate instead of wrapping */
+    }
+    return (int8_t)q;
+}</code></pre>
+  <p>
+    The casts to <code>int32_t</code> in the inner loop are there for the reader: C's integer promotion of <a href="0045-stdint-types-integer-promotion-overflow.html">lesson 45</a> would widen the int8 values to int anyway, but writing it shows that the product is meant to be 32 bits wide. In <code>requantize_relu()</code>, the cast to <code>int64_t</code> before the multiply is essential, because the product of a 32-bit accumulator and a 31-bit multiplier overflows int32 for any accumulator above 1 in magnitude. The two clamps do the ReLU and the saturation of <a href="0021-fixed-point-vs-floating-point.html">lesson 21</a> in one place.
+  </p>
+  <p>
+    A right shift of a negative number is implementation-defined in C, and GCC for Arm defines it as an arithmetic shift. Here it does not matter, since every negative result is clamped to zero. The input itself is quantized once per window by <code>quantize_input()</code>, which multiplies by a stored 1 ÷ S instead of dividing by S: a <code>VDIV.F32</code> occupies the FPU for 14 cycles <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(RP2350 datasheet, section 3.7.4.9.10)</a>, and design B quantizes 600 inputs per window.
+  </p>
+
+  <h2>Accuracy at 8, 6 and 4 bits</h2>
+  <p>
+    The project's <code>host/quantize.py bits</code> runs the integer arithmetic in numpy for both designs of lesson 122, with the codes limited to 8, 6 or 4 bits, on the same person splits as before.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 470 350" role="img" aria-label="Balanced accuracy on held-out people against the number of bits, on an axis from 90 to 100 percent. Design A, filled circles: 99.6 % in float, 99.6 at 8 bits, 99.5 at 6 bits and 93.1 at 4 bits. Design B, open squares: 99.7 in float, 99.8 at 8 bits, 99.7 at 6 bits and 96.0 at 4 bits." style="max-width:520px">
+      <g fill="none" stroke="currentColor">
+        <path d="M62 270 H440 M62 270 V24" stroke-width="1.4"/>
+        <path d="M62 270 h-5 M62 222 h-5 M62 174 h-5 M62 126 h-5 M62 78 h-5 M62 30 h-5" stroke-width="1.4"/>
+        <path d="M110 39.6 L210 39.6 L310 42.0 L410 195.6" stroke-width="1.2"/>
+        <path d="M110 37.2 L210 34.8 L310 37.2 L410 126.0" stroke-width="1.2" stroke-dasharray="5 4"/>
+        <circle cx="110" cy="39.6" r="5" fill="currentColor" stroke="none"/>
+        <circle cx="210" cy="39.6" r="5" fill="currentColor" stroke="none"/>
+        <circle cx="310" cy="42.0" r="5" fill="currentColor" stroke="none"/>
+        <circle cx="410" cy="195.6" r="5" fill="currentColor" stroke="none"/>
+        <rect x="105" y="32.2" width="10" height="10" fill="none" stroke-width="1.6"/>
+        <rect x="205" y="29.8" width="10" height="10" fill="none" stroke-width="1.6"/>
+        <rect x="305" y="32.2" width="10" height="10" fill="none" stroke-width="1.6"/>
+        <rect x="405" y="121.0" width="10" height="10" fill="none" stroke-width="1.6"/>
+        <circle cx="96" cy="333" r="5" fill="currentColor" stroke="none"/>
+        <rect x="256" y="328" width="10" height="10" stroke-width="1.6"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="14">
+        <text x="52" y="275" text-anchor="end">90</text>
+        <text x="52" y="227" text-anchor="end">92</text>
+        <text x="52" y="179" text-anchor="end">94</text>
+        <text x="52" y="131" text-anchor="end">96</text>
+        <text x="52" y="83" text-anchor="end">98</text>
+        <text x="52" y="35" text-anchor="end">100</text>
+        <text x="20" y="14">balanced accuracy (%)</text>
+        <text x="110" y="296" text-anchor="middle">float</text>
+        <text x="210" y="296" text-anchor="middle">8 bits</text>
+        <text x="310" y="296" text-anchor="middle">6 bits</text>
+        <text x="410" y="296" text-anchor="middle">4 bits</text>
+        <text x="108" y="338">design A</text>
+        <text x="274" y="338">design B</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. The gesture networks of lesson 122 quantized to fewer bits, measured on held-out people over three splits. Note the axis starts at 90&nbsp;%. Down to 6 bits the networks lose almost nothing; at 4 bits, 7 levels on each side of zero are too coarse.</figcaption>
+  </figure>
+
+  <p>
+    At 8 bits neither network loses anything measurable, and design B even gains 0.1 points, which is within the variation between splits. At 6 bits, 31 levels on each side of zero, the loss is still a tenth of a point. At 4 bits the steps become too coarse for the small weights that carry fine distinctions, and design A drops to 93.1 %. That is why int8 is the usual default: it saves four times the flash of float at almost no cost in accuracy, while going lower needs care, such as separate scales for each output of a layer, or training that already sees the rounding.
+  </p>
+
+  <h2>Measuring flash and RAM</h2>
+  <p>
+    Flash and RAM can be measured exactly, in the simulator or on the board, because they are fixed when the firmware is linked. The firmware prints the size of each network's tables with <code>sizeof</code>, and <code>arm-none-eabi-nm -S --size-sort build/blink.elf</code> lists every table with its size, which must agree.
+  </p>
+  <table>
+    <tr><th>Network</th><th>Weights and biases in flash</th><th>Buffers in RAM per inference</th></tr>
+    <tr><td>design A, float</td><td>1 872 B</td><td>80 B</td></tr>
+    <tr><td>design A, int8</td><td>528 B</td><td>120 B</td></tr>
+    <tr><td>design B, float</td><td>77 456 B</td><td>144 B</td></tr>
+    <tr><td>design B, int8</td><td>19 472 B</td><td>776 B</td></tr>
+  </table>
+  <p>
+    The flash shrinks almost exactly four times, from 4 bytes to 1 per weight, except for the int32 biases. RAM tells a less obvious story. Both int8 versions need more RAM than their float versions, because they keep a quantized copy of the input and an int32 accumulator for each hidden unit, and for small dense networks those extras outweigh the savings. Quantization pays off in RAM when the values between layers are large: the first layer of lesson 122's spectrogram network produced 14 160 values, 57 kB in float and 14 kB in int8.
+  </p>
+  <p>
+    The whole firmware, measured with <code>arm-none-eabi-size</code>, has 155 444 bytes of code and constants. Most of that is the test windows, the float weights kept for the comparison, and the SDK's USB and <code>printf</code> code, not the network itself. Budget against the size of the network's own tables, and check the total against the 4 MB of flash on the Pico 2 <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">(Pico 2 datasheet, section 1)</a>.
+  </p>
+
+  <h2>Measuring time, and what the simulator hides</h2>
+  <p>
+    On the chip, the most precise clock is the DWT cycle counter of the Cortex-M33, which counts every core cycle <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(RP2350 datasheet, section 3.7.4.11)</a>. The firmware switches it on, runs each network 50 times and prints the cycles per inference. Wokwi does not model this counter, so in the simulator it reads 0, and the firmware also prints the time from the microsecond timer of <a href="0055-timing-and-non-blocking-super.html">lesson 55</a>, read with <code>time_us_64()</code>. With a release build, <code>python -I tools/build.py … --release</code>, the simulator reports:
+  </p>
+  <table>
+    <tr><th>Network (Wokwi, release build)</th><th>Time per inference</th><th>Cycles per multiply-accumulate at 150 MHz</th></tr>
+    <tr><td>design B, float</td><td>1 424 µs</td><td>11.1</td></tr>
+    <tr><td>design B, int8</td><td>1 632 µs</td><td>12.7</td></tr>
+    <tr><td>design B, int8 with SMLAD</td><td>1 022 µs</td><td>7.9</td></tr>
+  </table>
+  <p>
+    The simulator's 11 cycles per float multiply-accumulate land close to lesson 118's planning figure of 10, but they come from Wokwi's model of the instructions, not from the chip. The datasheet gives the real constraints. A <code>VFMA.F32</code> occupies the FPU for 3 cycles, so a loop that accumulates into one register reaches at best one multiply-accumulate every 3 cycles <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(section 3.7.4.9.10)</a>, while integer multiply-accumulates can run at one per cycle <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(section 3.7.4.9.3)</a>. Loading the operands costs further cycles in both cases, and the simulator does not model the 16 kB XIP cache that holds recently read flash <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(section 4.4)</a>, which design B's 77 kB of float weights overflow on every inference.
+  </p>
+  <p>
+    The int8 row shows that small integers alone do not make the code faster. The compiler turns the plain C loop into two byte reads and one multiply-accumulate per weight, about as many instructions as the float loop. The speed comes from the Cortex-M33's DSP extension, which the RP2350 includes <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">(section 3.7.2)</a>. The project's <code>dense_s8_dual()</code> reads four weights and four inputs in one 32-bit word each, widens them to pairs of int16 with <code>SXTB16</code>, and multiplies and adds two pairs per <code>SMLAD</code> instruction, so four multiply-accumulates take about as many instructions as one did before. Optimised kernel libraries for Cortex-M are built on exactly this. On a real Pico 2 the same firmware prints the cycle counts, and those are the numbers to put in a specification.
+  </p>
+
+  <h2>Try it: the model's bill on the Pico 2</h2>
+  <p>
+    The project <code>projects/0123-model-cost-pico2</code> runs both designs in float and int8 on a simulated Pico 2. The networks come from <code>model/model_data.h</code>, which <code>host/quantize.py export</code> writes and both starter and solution share. In the starter, the integer sum and the requantization are still to write.
+  </p>
+  <ol class="steps">
+    <li>Build <code>projects/0123-model-cost-pico2/starter</code> with <code>python -I tools/build.py</code> and start the simulation. It prints the cost table and then <code>COST FAILED: the C answers differ from numpy's</code>, because the int8 networks return zeros.</li>
+    <li>In <code>src/nn_s8.c</code>, complete <code>dense_s8()</code> from equation 2 and <code>requantize_relu()</code> from the worked example. Rebuild and run: <code>answers against numpy: 0 mismatch(es)</code>, then <code>COST OK</code>.</li>
+    <li>Break the rounding on purpose: remove the line that adds half before the shift. About a fifth of the hidden codes now come out one lower, and the exact comparison reports dozens of mismatched scores. Put it back.</li>
+    <li>Rebuild with <code>--release</code> and run again. Compare the times with the table above, and work out cycles per multiply-accumulate from the 19 328 of design B.</li>
+    <li>Run <code>arm-none-eabi-nm -S --size-sort build/blink.elf</code> and find <code>B_W1F</code> and <code>B_W1Q</code>: 0x12c00 and 0x4b00 bytes, 76 800 and 19 200.</li>
+    <li>From the project folder, run <code>python host/quantize.py bits</code> to reproduce figure 1, then <code>python host/quantize.py export</code> to retrain, requantize and rewrite the header; rebuild and check that the firmware still prints <code>COST OK</code>.</li>
+  </ol>
+
+  <div class="win">You quantized two networks to int8, ran them in C with int32 sums and a fixed-point multiplier that matches numpy bit for bit, and measured their flash, RAM and time, with a clear idea of which numbers the simulator gets right.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Overflow in the rescaling multiply</h3>
+  <p>
+    Most hidden values come out as 0 or 127 regardless of the input. The accumulator was multiplied by m in 32 bits, which overflowed and wrapped. Cast to <code>int64_t</code> before multiplying, as in <code>requantize_relu()</code>, and keep a test with a large accumulator.
+  </p>
+  <h3>Rounding that differs between numpy and C</h3>
+  <p>
+    A handful of scores differ by one or two units, never more. The two sides rounded differently: numpy's <code>round()</code> sends halves to the nearest even number, C's <code>roundf()</code> away from zero, and a float64 division in numpy differs in its last bit from a float32 one in C. Write the integer steps on both sides in the same order with the same types, as <code>quantize.py</code> does, and compare with <code>==</code>.
+  </p>
+  <h3>Calibration that misses the real range</h3>
+  <p>
+    The quantized model matches the float one on the test windows but fails on strong gestures in the field. Calibration saw only gentle recordings, so stronger inputs exceed the largest code and are clamped. Calibrate on data that covers the sensor's full range, and log how often values reach 127 on the device.
+  </p>
+  <h3>A comparison the simulator gets wrong</h3>
+  <p>
+    While this lesson was written, the float network gave other answers in Wokwi than on the PC, with the same C and the same weights. The ReLU, written as <code>if (v[i] &lt; 0.0f)</code>, compiled to a compare with an immediate 0.0 that the Wokwi version used for the course evaluates wrongly. <code>fmaxf(v[i], 0.0f)</code> avoids that instruction, and the checks against numpy found the difference within one run: test on the target, simulated or real, and not only on the PC.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: zero points, per-channel scales and kernel libraries</h2></summary>
+  <p>
+    The scheme in this lesson is symmetric: zero maps to code zero. Common inference formats also allow a zero point Z, with v ≈ S × (q − Z), so that a range such as 0 to 6 after a ReLU uses all 256 codes instead of half of them. The zero point adds correction terms to the sum, which libraries precompute. Weights usually get a separate scale for each output channel, which keeps small filters precise when one large filter would otherwise set the scale for all of them.
+  </p>
+  <p>
+    Training can also anticipate quantization. Quantization-aware training rounds the weights and values during training while keeping float copies for the gradient, so the network learns to tolerate the steps; it is what makes 4-bit networks practical. For int8 on sensor data, rounding after training, as here, is usually enough.
+  </p>
+  <p>
+    On Cortex-M, CMSIS-NN provides int8 and int16 kernels built on the DSP instructions used in <code>dense_s8_dual()</code>, following the same integer arithmetic as TensorFlow Lite for Microcontrollers. Whichever library runs the model, its flash and RAM come from the linker and its time from the cycle counter on the real chip, measured exactly as in this lesson.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A model costs flash for its parameters, RAM for the values of one inference, and time per inference.</li>
+    <li>Symmetric int8 quantization stores v as q = round(v ÷ S), with S = max |v| ÷ 127 for weights and from calibration data for values between layers.</li>
+    <li>A dense layer then sums int8 products in int32, and a fixed-point multiplier m with a shift rescales the sum for the next layer.</li>
+    <li>int8 cuts the weights' flash four times at almost no accuracy cost for these networks; 4 bits is too coarse without extra care.</li>
+    <li>Flash and RAM come exactly from the linker; time needs the cycle counter on the real chip, because the simulator's timing is a model.</li>
+    <li>int8 is faster only when the code uses the DSP extension's dual multiply-accumulate; plain C int8 loops run about as fast as float.</li>
+    <li>Quantized code can be checked against numpy bit for bit, which catches rounding, overflow and even simulator differences.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+  {
+    "type": "number",
+    "prompt": "A layer's weights range from −0.64 to 0.508. With symmetric int8 quantization, what code does the weight 0.2 get?",
+    "answer": 40,
+    "tolerance": 0,
+    "unit": "",
+    "wrong": [
+      {
+        "answer": 50,
+        "feedback": "That takes the scale from 0.508, the largest positive weight. The scale comes from the largest magnitude, 0.64."
+      },
+      {
+        "answer": 20,
+        "feedback": "That treats the scale as 0.01. Here S = 0.64 ÷ 127 = 0.00504."
+      }
+    ],
+    "hint": "S = max |w| ÷ 127, then q = round(w ÷ S).",
+    "why": "S = 0.64 ÷ 127 = 0.005039, and 0.2 ÷ 0.005039 = 39.7, which rounds to 40. Stored as 40 × 0.005039 = 0.2016, an error under half a step."
+  },
+  {
+    "type": "number",
+    "prompt": "A network has 52 000 weights and 300 biases. How many bytes of flash do they take as int8 weights with int32 biases?",
+    "answer": 53200,
+    "tolerance": 0,
+    "unit": "bytes",
+    "wrong": [
+      {
+        "answer": 52300,
+        "feedback": "The biases stay int32, 4 bytes each."
+      },
+      {
+        "answer": 209200,
+        "feedback": "That is the float size, 4 bytes for every parameter."
+      }
+    ],
+    "hint": "1 byte per weight, 4 per bias.",
+    "why": "52 000 + 300 × 4 = 53 200 bytes, against 209 200 in float: almost exactly a quarter, because the biases are few."
+  },
+  {
+    "type": "number",
+    "prompt": "An int8 dense layer sums int8 × int8 products in int32, plus a bias of at most 10<sup>6</sup> in magnitude. What is the largest number of inputs it can take with no risk of overflow?",
+    "answer": 133082,
+    "tolerance": 0.0005,
+    "unit": "inputs",
+    "wrong": [
+      {
+        "answer": 133144,
+        "feedback": "That ignores the bias, which is part of the same sum."
+      },
+      {
+        "answer": 16129,
+        "feedback": "16 129 is the largest single product, 127 × 127, not the number of inputs."
+      }
+    ],
+    "hint": "(2<sup>31</sup> − 1 − 10<sup>6</sup>) ÷ (127 × 127), rounded down.",
+    "why": "(2 147 483 647 − 1 000 000) ÷ 16 129 = 133 082. Even the first layer of the spectrogram network, with 72 inputs per output, is far below this."
+  },
+  {
+    "type": "mc",
+    "prompt": "After quantizing, the device's hidden values are all 0 or 127, whatever the window. The float network on the same device works. Which line is the most likely culprit?",
+    "options": [
+      "<code>int32_t p = acc * m;</code> in the requantization",
+      "<code>int32_t s = b[o];</code> at the start of the sum",
+      "<code>q = roundf(x * inv_scale);</code> for the input",
+      "<code>return (int8_t)q;</code> at the end of the requantization"
+    ],
+    "answer": 0,
+    "feedback": [
+      "Right. acc × m needs up to 62 bits; in int32 it wraps to large values of either sign, which the clamps then turn into 0 or 127.",
+      "Starting the sum from the bias is correct; the bias is stored on the sum's scale.",
+      "A wrong input scale would make the answers poor, but not pin every hidden value to the extremes.",
+      "After the clamps q lies in 0 to 127, so the cast is safe."
+    ],
+    "hint": "Which product can exceed 32 bits?",
+    "why": "The int64 cast before the multiply is the one place where the integer path needs more than 32 bits."
+  },
+  {
+    "type": "mc",
+    "prompt": "In Wokwi, design B in plain C int8 runs about as fast as in float. A colleague concludes int8 is useless on the Pico 2. What is the best reply?",
+    "options": [
+      "Speed needs the DSP dual MAC, and the real chip's cycle counter",
+      "Wokwi is right, so float should be used on every RP2350",
+      "int8 is always 4 times faster, so the simulator is wrong",
+      "Time does not matter, because only accuracy counts"
+    ],
+    "answer": 0,
+    "feedback": [
+      "Right. Plain C int8 issues one multiply per weight; the SMLAD version does two per instruction. Wokwi's times are a model, so the final numbers come from the DWT counter on a board.",
+      "Even in Wokwi the SMLAD version is faster than float, and int8 saves four times the flash.",
+      "No fixed speed-up exists; it depends on the instructions used, and plain C int8 is not 4 times faster.",
+      "A specification sets a time per inference; it counts as much as accuracy."
+    ],
+    "hint": "What does the compiler emit for the plain int8 loop, and what can the M33 do instead?",
+    "why": "Flash and RAM savings are certain with int8; the time saving has to be earned with the right instructions and confirmed on the chip."
+  },
+  {
+    "type": "mc",
+    "prompt": "A requantization multiplier M = 0.0732 must be stored as m × 2<sup>−(31 + n)</sup> with m between 2<sup>30</sup> and 2<sup>31</sup>. What is n?",
+    "options": [
+      "3",
+      "4",
+      "2",
+      "31"
+    ],
+    "answer": 0,
+    "feedback": [
+      "Right. 0.0732 × 2<sup>3</sup> = 0.586, which lies in 0.5 to 1, so m = 0.586 × 2<sup>31</sup>.",
+      "0.0732 × 2<sup>4</sup> = 1.17, above 1, so m would exceed 2<sup>31</sup>.",
+      "0.0732 × 2<sup>2</sup> = 0.293, below 0.5, so m would lose a bit of precision.",
+      "31 is the fixed part of the shift; n is what M needs on top of it."
+    ],
+    "hint": "Double M until it lies between 0.5 and 1, counting the doublings.",
+    "why": "Normalising m to the top of its range keeps 31 bits of precision in the multiplier, whatever the size of M."
+  }
+] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+  {
+    "type": "number",
+    "prompt": "A filter multiplies two Q15 values, 0.5 and −0.25, as in <a href=\"0021-fixed-point-vs-floating-point.html\">lesson 21</a>. What raw int16 does it store after the multiply and the shift right by 15?",
+    "answer": -4096,
+    "tolerance": 0,
+    "unit": "",
+    "wrong": [
+      {
+        "answer": 4096,
+        "feedback": "Check the sign: 0.5 × −0.25 is negative."
+      },
+      {
+        "answer": -134217728,
+        "feedback": "That is the 32-bit product before the shift by 15."
+      }
+    ],
+    "hint": "0.5 is 16 384 and −0.25 is −8 192 in Q15.",
+    "why": "16 384 × −8 192 = −134 217 728, and shifting right by 15 gives −4 096, which is −0.125: the same multiply-and-shift as this lesson's requantization."
+  },
+  {
+    "type": "number",
+    "prompt": "As in <a href=\"0118-machine-learning-on-a-microcontroller.html\">lesson 118</a>, with 10 cycles per multiply-accumulate at 150 MHz, how long does design B's 19 328 multiply-accumulates take, in milliseconds?",
+    "answer": 1.29,
+    "tolerance": 0.01,
+    "unit": "ms",
+    "wrong": [
+      {
+        "answer": 0.129,
+        "feedback": "Check the powers of ten: 193 280 cycles at 150 MHz is about 1.3 ms."
+      },
+      {
+        "answer": 12.9,
+        "feedback": "That divides by 15 MHz instead of 150 MHz."
+      }
+    ],
+    "hint": "t = M × c ÷ f<sub>clk</sub>.",
+    "why": "19 328 × 10 ÷ 150 MHz = 1.29 ms. Wokwi's release build reports 1.42 ms for the float version, close to the planning figure."
+  }
+] }
+    </script>
+  </div>
+
+  <div class="source">
+    Raspberry Pi <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>: section 3.7.2 for the DSP extension, 3.7.4.9.3 for integer multiply-accumulate timing, 3.7.4.9.10 for the FPU's VFMA and VDIV timing, 3.7.4.11 for the DWT cycle counter, and 4.4 for the 16 kB XIP cache. <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">Pico 2 datasheet</a>, section 1, for its 4 MB of flash. The Wokwi behaviour was observed with Wokwi CLI 0.29.1.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Give design B a separate scale for each of the 32 hidden units' weights in quantize.py and nn_s8.c, then tell me what it does to accuracy at 4 bits."
+    Related: <a href="0021-fixed-point-vs-floating-point.html">Lesson 21: Fixed-point vs floating-point</a>, <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118: Machine learning on a microcontroller</a>, and <a href="0122-neural-networks-in-c.html">Lesson 122: Neural networks in C</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
