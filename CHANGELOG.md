@@ -11,6 +11,24 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
+## 0.2.2 (2026-12-15)
+
+- **The glossary box opens from the word's underline as one line.** The underline and the box's stripe
+  were two lines drawn over each other, so at some zoom levels and on phones they sat a pixel apart, and
+  near the right edge the box moved left and lost the underline altogether. Now the underline itself runs
+  on: a little past the start of the word (further when the box has to move left), round a corner and down
+  the box's left side, at one thickness and with round ends. The box opens sideways only once the line is
+  at full height, and the whole opening is about 30 % faster. Near the bottom of the screen the page scrolls
+  up just enough for the box to fit under the word instead of opening it above, and on a phone the box
+  keeps its full width, no longer closes when the address bar shows or hides, and waits for the underline a
+  tap starts.
+- **Names with underscores in glossary definitions.** `uint8_t`, `GPIO_BSRR_BR13`, `K_THREAD_DEFINE`,
+  V_GS and 19 others showed part of the name in italics and lost the underscores; the 23 definitions now
+  show them as written.
+- For maintainers: `design.html` shows only the shared design (colours, text, boxes, controls, motion,
+  glossary words, the widget frame) and no longer lays out the index, the checkpoints or each widget, and the
+  planning notes for 0.2.0 (`COURSE-REVIEW-0.2.0.md`) are removed.
+
 ## 0.2.1 (2026-12-15)
 
 - **Old addresses open the right page.** A link, bookmark or search result from an older version that
