@@ -13,7 +13,10 @@ target_include_directories(unity PUBLIC ${THIRD_PARTY}/Unity/src)
 
 # Code under test: plain C with no hardware access. fft.c is lesson 117's.
 add_library(features STATIC src/features.c src/fft.c)
-target_include_directories(features PUBLIC src)
+# src/features.h shares its name with a C library header: glibc's <math.h> includes <features.h>.
+# On Linux, -I src would put ours in its place and break <math.h>, so src is searched only for
+# #include "..." (-iquote); the library's own <...> includes still find the system headers.
+target_compile_options(features PUBLIC "SHELL:-iquote ${CMAKE_CURRENT_LIST_DIR}/src")
 if(NOT WIN32)
   target_link_libraries(features m)
 endif()
