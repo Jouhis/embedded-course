@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bench lab 18: Gestures from a real IMU · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="bench18">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Bench lab 18: Gestures from a real IMU</h1>
+  <p class="subtitle">A model trained on simulated motion, a real sensor, and the recordings that close the gap</p>
+
+  <div class="goal">
+    By the end of this lab you can <strong>run a gesture classifier live on a real MPU-6050, find out why a model trained on simulated data misses real gestures, and fix it by recording, training and deploying your own data</strong>.
+  </div>
+
+  <h2>A model that has never felt a real hand</h2>
+  <p>
+    Every gesture model in Part 10 was trained on generated sessions: twelve simulated people with their own band angle, strength and speed. On held-out simulated people it scored 99.7 %. This lab puts the same int8 model on a Pico 2 with a real MPU-6050 and measures what happens when your hand makes the gestures. It is optional, needing a Pico 2, a GY-521 breakout with the MPU-6050, a push button and six jumper wires, it does not count towards your progress, and it takes about an hour.
+  </p>
+  <p>
+    Expect the score to drop, and the interesting part is why. A generator only produces the variation its author thought of. A real sensor on a breadboard in your hand differs from the simulated band in at least three ways: how it is oriented while you gesture, how firmly it is mounted, and what the sensor does to the signal before the firmware reads it. Each leaves a recognisable trace in the features, and the firmware can print that trace.
+  </p>
+
+  <h2>Three ways real motion differs from simulated motion</h2>
+  <p>
+    <strong>Orientation.</strong> The accelerometer measures gravity as well as motion, so the mean of each axis tells how the sensor is held (lesson 120). The simulated band was worn at angles around one typical position; a breadboard held flat, upright or upside down can put gravity on an axis where the training data never had it. The model then sees a "none" window that looks like nothing it knows, and its answers become arbitrary. The firmware's diagnosis mode prints the standardised means of the six axes for every window: values within about ±2 are familiar to the model, values far beyond ±3 are not.
+  </p>
+  <p>
+    <strong>Mounting.</strong> A breakout on jumper wires wobbles and rattles. Every flick then ends with a ringing the simulated band never had, and the spread and step features grow for the same gesture. The model may still recognise a gesture but call it "shake", the class with the most high-frequency motion.
+  </p>
+  <p>
+    <strong>Sampling.</strong> The firmware reads the sensor 100 times a second. At power-up the MPU-6050's digital low-pass filter is off, so the accelerometer is filtered at 260 Hz and the gyroscope at 256 Hz <a href="https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf" target="_blank" rel="noopener">(MPU-6000 register map, section 4.3)</a>. Any vibration between 50 and 260 Hz, a tap on the table or a motor nearby, then folds below the 50 Hz Nyquist frequency of lesson 113 and looks like motion. Setting DLPF_CFG to 3 filters at 44 Hz and 42 Hz with about 5 ms of delay, and with the filter on, a sample rate divider of 9 makes the sensor itself sample at 1 kHz ÷ (1 + 9) = 100 Hz <a href="https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf" target="_blank" rel="noopener">(section 4.2)</a>.
+  </p>
+  <p>
+    All three have the same cure in the end: recordings from the real sensor, held the real way, in the training data. That is the step lesson 119 described and that a simulator can only rehearse.
+  </p>
+
+  <h2>The firmware and its two modes</h2>
+  <p>
+    The project <code>projects/bench18-gestures-real-imu</code> contains Lab 7's classifier, <code>src/lab.c</code> with the int8 model from <code>model/model_data.h</code>, and a <code>main.c</code> that reads the MPU-6050 at 100 Hz in one of two modes, chosen at power-up:
+  </p>
+  <ul>
+    <li><strong>Detect</strong>, the default: the newest 100 samples form a window, every 25 samples the firmware classifies it, and a detector turns the window classes into events, printed as <code>EVENT flick (3)</code>. At start-up it replays Lab 7's 24 test windows through the classifier and prints how many agree with numpy, then measures its sample rate and prints <code>BENCH18 OK</code>.</li>
+    <li><strong>Record</strong>, when GP15 is held low while the board starts: one text line per sample, <code>S index ax ay az gx gy gz held</code>, where <code>held</code> is the button. <code>host/record.py</code> saves these lines as a session in lesson 119's format, which Lab 7's <code>host/lab7.py</code> reads directly.</li>
+  </ul>
+  <p>
+    The detector is simpler than lesson 124's, because the classifier returns only a class: an event fires when two of the last three windows name the same gesture and more than four windows have passed since the previous event. That is a majority vote over labels instead of an average over probabilities, and the refractory period does the same job as before. Defining <code>DIAG</code> at the top of <code>main.c</code> adds one line per window with its class and the six standardised means.
+  </p>
+  <p>
+    The starter has two places marked <code>TODO(learner)</code>. In <code>detect()</code>, the vote and the refractory period are missing, so every window that names a gesture becomes an event. In <code>imu_init()</code>, only the wake-up is written; the low-pass filter and the sample rate divider are left for the diagnosis in stage 2.
+  </p>
+
+  <h2>Stage 1: in Wokwi</h2>
+  <ol class="steps">
+    <li>Build and run the starter. It prints <code>model motion: 4 classes, 24 of 24 replayed windows as numpy</code>, then <code>rate 100.0 Hz</code> and <code>BENCH18 OK</code>. The simulated sensor lies still, so every window is "none" and no event appears.</li>
+    <li>Complete <code>detect()</code>: count how many of the last three classes equal the new one, never for class 0, and return it as an event when at least two do and the refractory period has passed. Rebuild and check that the start-up lines are unchanged.</li>
+    <li>Add <code>#define DIAG</code> above the includes and run again. Each window prints <code>z(mean)</code> values near 0, 0.7 and 1.5 for the accelerometer and 0 for the gyroscope: the still simulated sensor sits well inside the training data.</li>
+  </ol>
+
+  <h2>Stage 2: on the board</h2>
+  <p>
+    Wire the GY-521 to the Pico 2: VCC to 3V3(OUT) (pin 36), GND to GND (pin 38), SDA to GP4 (pin 6) and SCL to GP5 (pin 7), and a push button from GP15 (pin 20) to GND <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">(Pico 2 datasheet, section 3.1)</a>. Supply the breakout from 3.3 V only, so its I2C lines can never pull an RP2350 pin above 3.3 V. Build the starter with your <code>detect()</code>, copy <code>build/blink.uf2</code> to the Pico 2 while holding BOOTSEL, and open the USB serial port.
+  </p>
+  <ol class="steps">
+    <li>Check the start-up lines: <code>24 of 24</code>, a rate within 2 % of 100 Hz and <code>BENCH18 OK</code>. If the board reports no MPU-6050, check the four wires before anything else.</li>
+    <li>Hold the breadboard as if it were on your wrist and make ten flicks, ten shakes and ten circles, a few seconds apart. Count the events of the right class for each gesture. Then walk around or type for two minutes and count every event: these are false events.</li>
+    <li>With <code>DIAG</code> defined, hold still the way you gestured and read the six <code>z(mean)</code> values. Note any beyond ±3. Then tap the table next to the sensor and watch the step and spread features' effect: windows that turn into "shake".</li>
+    <li><strong>Task:</strong> complete <code>imu_init()</code> with DLPF_CFG = 3 in <span class="no-gloss">register</span> 0x1A and a divider of 9 in <span class="no-gloss">register</span> 0x19, rebuild, flash and repeat the taps. Write down which of your misses and false events changed.</li>
+    <li>Record your own data. Hold the button while plugging in the board to start record mode, then run <code>python host/record.py --port COM5 --person me --label flick --seconds 45</code> (your port name instead of <code>COM5</code>), holding the button through each flick. Repeat for shake and circle, and record "none" without the button while you move about normally. Make two sessions of each class, eight in all.</li>
+    <li>Train and export with Lab 7's script, writing the header into this project: <code>python ../lab07-your-own-classifier/host/lab7.py export --kind motion --data data --out model/model_data.h</code>. With one person it splits by session and says so. Rebuild, flash in detect mode, and repeat the counts of step 2.</li>
+  </ol>
+  <p>
+    Compare the two sets of counts. Your own model has seen your way of holding the sensor and your speed, so it usually finds more of your gestures, but its held-out score comes from a handful of sessions and will vary widely between splits, as the script's per-split numbers show. Ask someone else to try it: a model trained on one person is still a model for one person, the leak of lesson 119 at the scale of a whole product. A useful product model needs recordings from many people, ideally combined with the generated data, and the false-event count needs the long everyday recordings that lesson 124 asked for.
+  </p>
+
+  <div class="win">You ran a classifier on a real sensor, found where simulated training data and real motion part ways, fixed the sensor's filtering, and replaced the model with one trained on your own recordings.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Every window an event</h3>
+  <p>
+    One flick prints three or four <code>EVENT</code> lines. <code>detect()</code> still returns every gesture window, or the refractory count is never reset. Count the votes and set <code>since</code> to 0 when an event fires, as lesson 124's detector does.
+  </p>
+  <h3>Recording without the button</h3>
+  <p>
+    The script reports 0 marked gestures for a flick session, and training finds no flick windows. Either the button was not held through the gestures, or it is wired to another pin. Each gesture session must show about as many marks as gestures made, since windows are labelled only from marks.
+  </p>
+  <h3>Gestures cut by the window edge</h3>
+  <p>
+    The recorded gestures are long and slow, and the trained model misses them. Windows are 1 s, and lesson 119's labelling leaves out every window that cuts a gesture, so a gesture longer than about 0.75 s produces almost no training windows. Make gestures well under a second, as the generated data has them.
+  </p>
+  <h3>A sample rate that is not what the model assumes</h3>
+  <p>
+    The <code>rate</code> line shows 95 Hz or 105 Hz, and gestures look slower or faster than in training. Something in the loop takes longer than 10 ms, often a long <code>printf</code> with <code>DIAG</code> on a slow port, so samples come late. Keep the diagnosis lines short, or print every fourth window only.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A model trained on generated data knows only the variation its generator produced; a real sensor adds orientation, mounting and filtering it never saw.</li>
+    <li>The standardised means of each axis show at once whether the sensor is held in a way the training data covered.</li>
+    <li>Sampling at 100 Hz needs the sensor's low-pass filter on, or vibration above 50 Hz folds into the window as false motion.</li>
+    <li>Recording your own sessions and retraining with the same pipeline closes most of the gap for you, but a model for other people needs recordings from other people.</li>
+    <li>A majority vote over window classes with a refractory period turns a classifier into an event detector when probabilities are not available.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+      { "type": "number",
+        "prompt": "With the MPU-6050's low-pass filter on, its internal rate is 1 kHz. Which SMPLRT_DIV value gives 50 samples per second?",
+        "answer": 19, "tolerance": 0, "unit": "",
+        "wrong": [ { "answer": 20, "feedback": "The rate is 1 kHz ÷ (1 + SMPLRT_DIV), so the divider is one less than the ratio." },
+                   { "answer": 159, "feedback": "That assumes the 8 kHz rate, which applies only with the filter off." } ],
+        "hint": "Rate = 1 kHz ÷ (1 + SMPLRT_DIV).",
+        "why": "1000 ÷ (1 + 19) = 50 Hz. The 1 kHz base holds with DLPF_CFG from 1 to 6; with the filter off the gyroscope runs at 8 kHz (register map, section 4.2)." },
+      { "type": "mc",
+        "prompt": "In diagnosis mode, a still sensor held the way you gesture shows z(mean) = −6.2 on the accelerometer's X axis. What does that tell you?",
+        "options": [ "The sensor is held unlike any training window", "The sensor's X axis is broken or disconnected", "The window holds a fast gesture right now", "The sample rate is far from 100 Hz" ],
+        "answer": 0,
+        "feedback": [ "Right. The mean of an axis while still is gravity's share on it, and −6.2 standard deviations from the training mean is a way of holding the sensor the model never saw.", "A broken axis usually reads 0 or a fixed extreme on every axis value, not a plausible gravity share.", "The sensor is still; the mean reflects orientation, not motion.", "The rate changes the timing of samples, not the average of a still axis." ],
+        "hint": "What does the mean of a still accelerometer axis measure?",
+        "why": "Standardised features beyond about ±3 mean the input lies outside the training data, where a model's answers are not trustworthy." },
+      { "type": "mc",
+        "prompt": "You retrained on eight of your own sessions, and the script reports per-split scores of 93.5, 50.0 and 100 %. What is the right conclusion?",
+        "options": [ "The test sets are too small for a reliable score", "The model is 81 % accurate for new users", "The 50 % split had broken recordings in it", "Only the 100 % split should be trusted" ],
+        "answer": 0,
+        "feedback": [ "Right. Each split holds out two of eight sessions, sometimes without some classes, so the score swings with the draw. More sessions, and more people, make it stable.", "Every session is yours, so nothing here measures new users.", "A swing like this is expected from two held-out sessions; it does not point to a fault.", "Picking the best split is choosing on the test set, which lesson 119 warned against." ],
+        "hint": "How many windows and classes does one split test?",
+        "why": "A held-out score needs enough held-out data to mean anything; with one person and eight sessions it can only show that the pipeline works." }
+    ] }
+    </script>
+  </div>
+
+  <div class="source">
+    TDK InvenSense MPU-6000/MPU-6050 <a href="https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf" target="_blank" rel="noopener">register map</a>, sections 4.2 (sample rate divider) and 4.3 (configuration and the DLPF table). Raspberry Pi <a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf" target="_blank" rel="noopener">Pico 2 datasheet</a>, section 3.1, for the pinout. The classifier and the training pipeline are Lab 7's.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Change lab7.py so it can train on the generated motion data and my own recordings together, weighting my sessions more, and tell me how to check that it still works for the generated people."
+    Related: <a href="0119-collecting-and-labelling-data.html">Lesson 119: Collecting and labelling data</a>, <a href="0124-the-model-in-the-product.html">Lesson 124: The model in the product</a>, <a href="lab07-your-own-classifier.html">Lab 7: Your own classifier</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>

@@ -2330,7 +2330,7 @@ window.COURSE_MANIFEST = {
    "kind": "bench",
    "number": 18,
    "title": "Bench lab 18: Gestures from a real IMU",
-   "detail": "Record labelled gesture windows from an MPU-6050 on the Pico 2 over UART, train with the Part 10 scripts, deploy, and find out why a model that scored well on the simulated data misses real gestures (orientation, mounting, sample rate).",
+   "detail": "Record labelled gesture sessions from an MPU-6050 on the Pico 2 over USB, train with the Part 10 scripts, deploy, and find out why a model that scored well on the simulated data misses real gestures (orientation, mounting, sample rate).",
    "file": "bench18-gestures-from-a-real-imu.html",
    "after": "lesson 124",
    "afterId": "0124",
@@ -2342,10 +2342,10 @@ window.COURSE_MANIFEST = {
    "board": "Pico 2",
    "needs": {
     "board": "Pico 2 (Raspberry Pi Pico 2 with headers)",
-    "tools": "none",
-    "parts": "MPU-6050 breakout (GY-521), four jumper wires"
+    "tools": "Python with numpy and pyserial",
+    "parts": "MPU-6050 breakout (GY-521), a push button, six jumper wires"
    },
-   "published": false
+   "published": true
   },
   {
    "id": "bench19",

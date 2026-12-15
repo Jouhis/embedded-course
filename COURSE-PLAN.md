@@ -358,10 +358,10 @@ Part 9
   - Parts: 30 cm jumper wire, 1 MΩ resistor
 
 Part 10
-- 🔬 **Bench lab 18: Gestures from a real IMU** (after lesson 124). Record labelled gesture windows from an MPU-6050 on the Pico 2 over UART, train with the Part 10 scripts, deploy, and find out why a model that scored well on the simulated data misses real gestures (orientation, mounting, sample rate).
+- 🔬 **Bench lab 18: Gestures from a real IMU** (after lesson 124). Record labelled gesture sessions from an MPU-6050 on the Pico 2 over USB, train with the Part 10 scripts, deploy, and find out why a model that scored well on the simulated data misses real gestures (orientation, mounting, sample rate).
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
-  - Tools: none
-  - Parts: MPU-6050 breakout (GY-521), four jumper wires
+  - Tools: Python with numpy and pyserial
+  - Parts: MPU-6050 breakout (GY-521), a push button, six jumper wires
 - 🔬⭐ **Bench lab 19: A wake word from a real microphone** (after lesson 124). An electret microphone module on the ADC, sampled at 16 kHz by DMA; record your own word, train, deploy, and measure false wakes per hour against background noise.
   - Board: Pico 2 (Raspberry Pi Pico 2 with headers)
   - Tools: none

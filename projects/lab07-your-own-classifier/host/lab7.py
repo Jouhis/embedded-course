@@ -4,6 +4,7 @@
   python host/lab7.py train  --kind K [--hidden 16] [--epochs 40]  held-out accuracy and cost
   python host/lab7.py export --kind K [--hidden 16] [--epochs 40]  write model/model_data.h
   python host/lab7.py export --kind K --data path/to/recordings     the same with your own sessions
+  python host/lab7.py export ... --out path/to/model_data.h         write the header elsewhere (bench labs)
 
 One pipeline for three kinds of data (Part 10):
   motion     6-axis IMU at 100 Hz, 1 s windows every 0.25 s, lesson 120's 24 time-domain features
@@ -71,7 +72,14 @@ def windows(a):
             starts, labels = [i * k["window"] for i in range(n)], [s["label"]] * n
         xs += [s["samples"][b:b + k["window"]] for b in starts]
         ys += [k["classes"].index(c) for c in labels]
-        groups += [s["person"]] * len(starts)
+        groups += [(s["person"], s["session"])] * len(starts)
+    people = {p for p, _ in groups}
+    if len(people) >= 4:
+        groups = [p for p, _ in groups]
+    else:                                                # your own recordings: one or two people
+        print(f"fewer than 4 {k['group']} in the data: splitting by session, which says less about new {k['group']}")
+        groups = [sess for _, sess in groups]
+        k["group"] = "sessions"
     return np.array(xs, np.int16), np.array(ys), np.array(groups)
 
 
@@ -210,10 +218,10 @@ def export(a):
           ",\n".join("{" + ", ".join("{" + c_ints(r) + "}" for r in x[i]) + "}" for i in idx), "};",
           f"static const uint8_t TEST_LABEL[NTEST] = {{{c_ints(y[idx])}}};",
           f"static const uint8_t TEST_HOST_CLASS[NTEST] = {{{c_ints(host_class)}}};", "", "#endif", ""]
-    out = LAB / "model" / "model_data.h"
-    out.parent.mkdir(exist_ok=True)
+    out = pathlib.Path(a.out) if a.out else LAB / "model" / "model_data.h"
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(L), encoding="utf-8", newline="\n")
-    print(f"wrote {out.relative_to(LAB)}: {a.kind}, {len(idx)} test windows, "
+    print(f"wrote {out}: {a.kind}, {len(idx)} test windows, "
           f"numpy int8 right on {int(np.sum(host_class == y[idx]))} of them")
 
 
@@ -222,6 +230,7 @@ def main():
     ap.add_argument("what", choices=("data", "train", "export"))
     ap.add_argument("--kind", choices=tuple(KINDS), default="motion")
     ap.add_argument("--data", help="a folder of sessions instead of data/<kind>")
+    ap.add_argument("--out", help="export: the header to write (default model/model_data.h here)")
     ap.add_argument("--hidden", type=int, default=16, help="hidden units")
     ap.add_argument("--epochs", type=int, default=40)
     a = ap.parse_args()
