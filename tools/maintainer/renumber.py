@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKIP_PREFIX = ("third_party/", "tools/maintainer/proposals/merged/", "docs-local/")
-SKIP_FILES = {"CHANGELOG.md", "COURSE-REVIEW-0.2.0.md", "assets/course.js", "assets/manifest.js", "assets/search/index.json", "tools/maintainer/renumber.py"}
+SKIP_FILES = {"CHANGELOG.md", "assets/course.js", "assets/manifest.js", "assets/search/index.json", "tools/maintainer/renumber.py"}
 TEXT_EXT = {".html", ".js", ".md", ".py", ".json", ".c", ".h", ".txt", ".toml", ".yaml", ".yml", ".cmake", ".pio", ".css", ".rs", ".conf", ".overlay", ".ld", ".s", ".S"}
 MAXN = 200
 
