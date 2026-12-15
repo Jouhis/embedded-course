@@ -12,7 +12,7 @@ The project `projects/0122-neural-net-host` is a set of host tests with the inne
 2. In `src/nn.c`, complete `dense()` and run the tests. The dense layer test and the dense network now pass; the CNN still fails because it also needs `conv1d()`.
 3. Complete `conv1d()` from equation 3. Run the tests again: `7 Tests 0 Failures 0 Ignored`.
 4. From `projects/0122-neural-net-host`, run `python host/nets.py mlp`. It trains the dense network on three splits in a few seconds and prints its cost per layer: 468 parameters and 448 multiply-accumulates.
-5. Run `python host/nets.py cnn`, which takes under a minute, and compare its table with figure 2. Then run `python host/nets.py raw` for design B.
+5. Run `python host/nets.py cnn`, which takes under a minute, and compare its table with figure 4. Then run `python host/nets.py raw` for design B.
 6. Run `python host/nets.py export` to retrain both networks on one split and rewrite `test/nets_data.h`, then rebuild and rerun the tests: the C still matches the new weights.
 
 ## Files you work on

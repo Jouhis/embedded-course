@@ -13,7 +13,7 @@ The project `projects/0123-model-cost-pico2` runs both designs in float and int8
 3. Break the rounding on purpose: remove the line that adds half before the shift. About a fifth of the hidden codes now come out one lower, and the exact comparison reports dozens of mismatched scores. Put it back.
 4. Rebuild with `--release` and run again. Compare the times with the table above, and work out cycles per multiply-accumulate from the 19 328 of design B.
 5. Run `arm-none-eabi-nm -S --size-sort build/blink.elf` and find `B_W1F` and `B_W1Q`: 0x12c00 and 0x4b00 bytes, 76 800 and 19 200.
-6. From the project folder, run `python host/quantize.py bits` to reproduce figure 1, then `python host/quantize.py export` to retrain, requantize and rewrite the header; rebuild and check that the firmware still prints `COST OK`.
+6. From the project folder, run `python host/quantize.py bits` to reproduce figure 3, then `python host/quantize.py export` to retrain, requantize and rewrite the header; rebuild and check that the firmware still prints `COST OK`.
 
 ## Files you work on
 
