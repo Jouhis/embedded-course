@@ -2,7 +2,7 @@
 
 The canonical vocabulary of this course, from electronics through CPU architecture to firmware. Every lesson uses these terms exactly as defined here.
 
-> Authors: use the terms as defined, and not the aliases listed under _Avoid_ (those lines are not published). Add a term the first time a lesson defines it, in the right group. Keep each definition to one or two sentences and use already-defined terms inside definitions. Revise in place; never leave stale entries.
+> Authors: use the terms as defined, and not the aliases listed under _Avoid_ (those lines are not published). A word that also has another meaning gets `_Parts_:` (the course parts whose pages mark it) and `_Not in_:` (phrases, separated by semicolons, in which it is not this term); check with `tools/maintainer/glossary_audit.py`. Add a term the first time a lesson defines it, in the right group. Keep each definition to one or two sentences and use already-defined terms inside definitions. Revise in place; never leave stale entries.
 
 ## Electronics
 
@@ -455,6 +455,7 @@ _Avoid_: Linux (too vague on its own)
 **Bit**:
 The smallest unit of storage, holding a 0 or a 1. A register or memory word is a fixed group of bits, and its meaning depends on the instruction that reads it.
 _Avoid_: Byte (a group of eight bits), digit (a base-10 idea)
+_Not in_: bit for bit
 
 **Nibble**:
 Four bits, which is one hex digit.
@@ -599,6 +600,8 @@ _Avoid_: Thumb (on its own, which is the 16-bit subset)
 **Pipeline**:
 The split of fetch, decode and execute into stages that run at the same time, so one instruction finishes about every cycle in steady state.
 _Avoid_: Queue (which is a buffer, not a set of stages)
+_Parts_: 2
+_Not in_: build pipeline
 
 **Pipeline flush**:
 Discarding the instructions in the pipeline behind a taken branch, because they were fetched from the wrong address.
@@ -2077,6 +2080,8 @@ _Avoid_: Period (the register holds a count, not a time)
 **Task**:
 An independent thread of execution with its own stack, scheduled by an RTOS. FreeRTOS says "task"; Zephyr says "thread". This course uses each RTOS's own word inside that RTOS's lessons.
 _Avoid_: Process
+_Parts_: 6, 7, 12
+_Not in_: hands-on task; your task; build task; default task; the task has; the task asks; the task is to; first task; second task; optional task
 
 **Scheduler**:
 The part of an RTOS that decides which task runs on the CPU core next.
@@ -2503,6 +2508,8 @@ _Avoid_: Windowed filter (a design method, not the filter class)
 **Kernel**:
 The part of an operating system that runs with full hardware access. It schedules processes, handles interrupts, manages memory and drives devices through drivers.
 _Avoid_: Core (the processor core is a different thing)
+_Parts_: 0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12
+_Not in_: kernel clock; kernels for
 
 **Root filesystem**:
 The file system that the kernel mounts at boot, holding the programs, libraries and configuration that user space runs from.
@@ -2785,3 +2792,41 @@ _Avoid_: Channel, band
 **Spectral leakage**:
 The spreading of a tone's energy into many frequency bins when the block does not hold a whole number of its cycles. A window such as Hann reduces it at the cost of wider peaks.
 _Avoid_: Aliasing (a different effect, from sampling too slowly)
+
+## Machine learning
+
+**Machine learning**:
+Choosing the constants of a function from recorded examples with an algorithm, instead of writing the rule by hand. On a microcontroller the learning runs on a PC, and the device only evaluates the result.
+_Avoid_: AI (too broad), deep learning (only the neural network kind)
+
+**Model (machine learning)**:
+A function of fixed form, such as a weighted sum or a neural network, whose constants were chosen by training. On the device it is code plus a table of constants in flash.
+_Avoid_: Algorithm (the model is the trained function, the algorithm is what trained it)
+
+**Feature vector**:
+The list of numbers computed from one window of samples that a model takes as its input, such as the mean and RMS of each axis. Each number in it is a feature.
+_Avoid_: Raw data (the samples before features are computed)
+
+**Training (machine learning)**:
+Adjusting a model's parameters, its weights and biases, until its answers on labelled examples are as right as possible. It runs once per model version, on a PC.
+_Avoid_: Learning on the device (not done in this course)
+
+**Inference**:
+Evaluating a trained model on new input to get its answer, which is all the firmware does with a model, once per window.
+_Avoid_: Prediction (fine in prose, but inference names the step)
+
+**Classification (machine learning)**:
+A task in which the model picks one class from a fixed set, such as a gesture or a spoken word, usually including a class for "none of these".
+_Avoid_: Detection (a single yes or no is the two-class case)
+
+**Anomaly detection**:
+A task in which the model learns what normal data looks like and reports how far each new window lies from it, for faults too rare or too varied to collect examples of.
+_Avoid_: Fault classification (needs labelled examples of every fault)
+
+**Dense layer**:
+A layer of a model in which every output has its own weight for every input, plus one bias per output, so it has n_in × n_out + n_out parameters.
+_Avoid_: Fully connected layer (the same thing; the course says dense)
+
+**Multiply-accumulate**:
+One multiplication whose product is added to a running sum, the step inside every dot product. A model's arithmetic is counted in multiply-accumulates.
+_Avoid_: MAC (in this course MAC means message authentication code)

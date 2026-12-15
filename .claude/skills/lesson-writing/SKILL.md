@@ -38,8 +38,13 @@ Short version of `tools/maintainer/LESSON-SPEC.md`. This file wins on style, the
 - Paragraphs 3–5 sentences.
 - Boxes: `.analogy` (max 2, says where it breaks), `.example`, `.note`, `.warning`, `.sidenote`.
   Never two in a row or next to a figure.
-- Plain tables, no "Table 1" captions. Figures: inline SVG, `currentColor`, numbered caption,
-  rendered and checked. Code: `language-c`, C11, `stdint.h`, comments say why.
+- Plain tables, no "Table 1" captions. Code: `language-c`, C11, `stdint.h`, comments say why.
+- Figures: inline SVG, `currentColor` (no fixed colours), numbered caption. Draw for a phone
+  first: labels at 13–14 px in a viewBox of about 440–520 wide, so no label is under 9 px on a
+  390 px screen; prefer a tall layout to a wide one. One arrow per `<path>` with `marker-end`
+  (a marker draws only at the end of the whole path). Leave every label clear of lines,
+  points and box edges, and keep it inside the viewBox. Every figure is checked three times,
+  see "Checking figures".
 - Units: always SI units and SI prefixes, with a space between number and unit. No imperial
   or other non-SI units; convert any value a source gives in them.
 - Formulas on their own numbered line, introduced before and explained after with "where…":
@@ -97,6 +102,34 @@ examples or structure from other tutorials, books or blogs.
   built-in examples with a `circuitjs-live` div (spec section 7.1).
 - Steps say what to open, what to change and what output to expect.
 
+## Checking figures
+
+Every figure, new or changed, passes all three before the lesson is reported:
+
+1. `node .claude/skills/lesson-writing/scripts/figcheck.mjs <lesson> --out <scratchpad dir>`
+   reports zero problems: no overlapping labels, no label on a line or point, none clipped,
+   none under 9 px on a phone, no fixed colours, no multi-segment arrow paths.
+2. Open and look at every `fig<N>-light.png` and `fig<N>-dark.png`: is each label readable,
+   next to the thing it names, and is the figure *right*? Check every number, arrow direction,
+   point and line against the text and the caption. The script cannot judge this.
+3. Open every `fig<N>-phone.png`: readable at phone width without zooming, caption included
+   (keep short formulas together with `&nbsp;`).
+
+Fix and rerun all three after any change to a figure.
+
+## Glossary words on the page
+
+`course.js` marks every word that has a `GLOSSARY.md` entry, so a word used in another
+sense opens the wrong definition ("task" as a piece of work opening the RTOS task).
+
+- Run `python -I tools/maintainer/glossary_audit.py --page <lesson>` and read every line.
+- A wrong sense that recurs across a part: add `_Parts_:` (the parts where the entry's sense
+  applies) or `_Not in_:` (phrases such as `your task`, separated by `;`) under the entry in
+  `GLOSSARY.md`, then run `build_reference.py` and audit again.
+- A one-off: rephrase, or wrap that occurrence in `<span class="no-gloss">word</span>`.
+- New entries: an ordinary word with a second meaning gets a qualifier, `Model (machine
+  learning)`, which shows it on the glossary page without marking the bare word in lessons.
+
 ## Rewriting and finishing
 
 1. `python -I .claude/skills/lesson-writing/scripts/assemble.py list <lesson>`: blocks kept
@@ -104,6 +137,6 @@ examples or structure from other tutorials, books or blogs.
 2. Write the prose from `<h1>` to the summary in a scratchpad file with `{{FIGURE1}}`,
    `{{CODE1}}`, …, `{{REST}}` placeholders.
 3. `python -I .claude/skills/lesson-writing/scripts/assemble.py build <lesson> <body.html>`.
-4. `python -I tools/maintainer/check_course.py` with zero errors, check the word count, render
-   the page (headless Edge `--screenshot`) and look at it.
+4. `python -I tools/maintainer/check_course.py` with zero errors, check the word count, run
+   the three figure checks and the glossary audit above, render the page and look at it.
 5. Report changes, unverified facts and fixed references. Leave it uncommitted unless asked.

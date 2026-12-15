@@ -266,7 +266,7 @@
   The primary account of the Mars Pathfinder priority inversion, the mutex with priority inheritance disabled, and Glenn Reeves's reply in the same thread. Use for: lesson 94, the Mars Pathfinder story.
 
 - [RP2350 Datasheet (Raspberry Pi)](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf)
-  The RP2350 datasheet. Use for: section 10.1.1 (secure boot: SHA-256, secp256k1 ECDSA, OTP key fingerprint, anti-rollback, glitch detectors, debug note), section 5.10.1 (enable steps) and section 10.5 (the enable procedure). Lesson 112. Opened and read in this build.
+  The RP2350 datasheet. Use for: section 10.1.1 (secure boot: SHA-256, secp256k1 ECDSA, OTP key fingerprint, anti-rollback, glitch detectors, debug note), section 5.10.1 (enable steps) and section 10.5 (the enable procedure). Lesson 112. Also section 1 (two Cortex-M33 cores at 150 MHz, 520 kB SRAM) and section 3 (the cores have the DSP and FPU extensions) for lesson 118. Opened and read in this build.
 
 - [MCUboot design (docs.mcuboot.com)](https://docs.mcuboot.com/design.html)
   The MCUboot design document, which is the reference bootloader for Zephyr. Use for: the 32-byte image header and its magic value, the primary and secondary slots, and the test, confirm and revert swap types. Lesson 110. Opened and read in this build.
@@ -476,6 +476,15 @@
 
 - [littlefs (GitHub)](https://github.com/littlefs-project/littlefs)
   A small file system for microcontroller flash. Its README: "designed to handle random power failures", with wear leveling over dynamic blocks. Use for: lesson 111 (In real projects).
+
+- [TensorFlow Lite for Microcontrollers (GitHub)](https://github.com/tensorflow/tflite-micro)
+  Google's inference library for microcontrollers. Its README: designed for devices "with limited memory (tens to hundreds of kilobytes)", running models converted via LiteRT and TensorFlow. Use for: lesson 118 (In real projects). Read in this build (README only).
+
+- [CMSIS-NN (GitHub)](https://github.com/ARM-software/CMSIS-NN)
+  Arm's neural network kernels for Cortex-M. Its README: follows the int8 and int16 quantization specification of TensorFlow Lite for Microcontrollers, bit-exact with its reference kernels. Use for: lesson 118 (In real projects) and lesson 123. Read in this build (README only).
+
+- [Raspberry Pi Pico 2 datasheet](https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf)
+  Section 1: the RP2350A with 4 MB of flash and 520 kB of SRAM. Use for: lesson 118 (the flash budget). Read in this build.
 
 ## Wisdom (Communities)
 - [r/embedded](https://www.reddit.com/r/embedded/)

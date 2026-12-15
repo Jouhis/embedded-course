@@ -1181,8 +1181,11 @@
      holds each entry's keys, the term and its abbreviation or expansion, and the text is matched here.
      Links already written to reference/glossary.html#id open the same popover. design.html, with
      data-glossary on its body, marks its sample words itself and gets only the popover. */
+  // A word in another sense than its entry's is left alone three ways: the entry's "parts" (GLOSSARY.md
+  // _Parts_) limit it to the parts where it has that sense, its "not" phrases (_Not in_, such as "your task")
+  // skip it inside them, and <span class="no-gloss"> around one occurrence skips just that one.
   const GLOSS_SKIP = "a, code, pre, kbd, samp, svg, button, input, textarea, select, summary, h1, h2, h3, h4, " +
-    ".lesson-meta, .subtitle, .eq, .widget, .quiz, .gl-pop, .course-nav, .pager, .complete-bar, script, style";
+    ".lesson-meta, .subtitle, .eq, .widget, .quiz, .gl-pop, .course-nav, .pager, .complete-bar, .no-gloss, script, style";
 
   function loadGlossary() {
     const body = document.body.dataset;
@@ -1207,6 +1210,19 @@
     // Longest first, so "stack pointer" wins over "stack"; an optional plural ending; whole words only.
     const re = new RegExp("(?<![\\p{L}\\p{N}_-])(" + keys.map(esc).join("|") + ")(?:e?s)?(?![\\p{L}\\p{N}_-])", "giu");
     const lookup = word => exact.get(word) || folded.get(word.toLowerCase());
+    const here = flatItems().find(i => i.id === document.body.dataset.lesson);
+    const part = here ? here.part.number : null;
+    // The entries a match may open here: in scope for this page's part, and not inside one of their phrases.
+    const senses = (ids, text, at, len) => ids.filter(id => {
+      const e = byId.get(id);
+      if (e.parts && part !== null && !e.parts.includes(part)) return false;
+      const low = text.toLowerCase();
+      return !(e.not || []).some(ph => {
+        for (let i = low.indexOf(ph); i >= 0; i = low.indexOf(ph, i + 1))
+          if (i <= at && at + len <= i + ph.length) return true;
+        return false;
+      });
+    });
 
     const nodes = [];
     if (document.body.dataset.lesson) {
@@ -1221,8 +1237,8 @@
       let m, last = 0, frag = null;
       re.lastIndex = 0;
       while ((m = re.exec(text))) {
-        const ids = lookup(m[1]);
-        if (!ids) continue;                       // a case-insensitive hit on a case-sensitive key
+        const ids = senses(lookup(m[1]) || [], text, m.index, m[0].length);
+        if (!ids.length) continue;                // no key, a case-sensitive key in the wrong case, or another sense
         frag = frag || document.createDocumentFragment();
         frag.appendChild(document.createTextNode(text.slice(last, m.index)));
         frag.appendChild(el("span", { class: "gl-term", "data-gl": ids.join(" "), text: m[0] }));

@@ -173,6 +173,7 @@ Wokwi is a **digital** simulator. It can't simulate currents, voltage dividers, 
 - When your lessons introduce reusable facts (formulas, register fields, API calls), add them to the relevant sheet in `reference/`. File names are in `tools/maintainer/build_reference.py`. Create the sheet from the same HTML shell as `reference/glossary.html` if it doesn't exist yet. Sheets are dense, scannable and printable: tables and short code, no prose paragraphs.
 - **Several authors work in parallel, so do NOT edit `GLOSSARY.md` or `RESOURCES.md` directly.** Instead write your proposed additions to `tools/maintainer/proposals/<your-first-lesson-id>.md`, using the exact formats of those files. The lead merges them. You may link to glossary anchors you propose: anchor = term lowercased, non-alphanumerics → `-` (e.g. `#pull-up-resistor`). The checker won't flag anchors.
 - Link lessons to reference sheets and to earlier lessons by file name. Do not link glossary terms: `course.js` marks every word that has a `GLOSSARY.md` entry and opens its definition on click, and `check_course.py` rejects a link to `glossary.html#…`.
+- A word with an everyday or second technical sense is limited in `GLOSSARY.md` with `_Parts_:` (the parts where the entry's sense applies) and `_Not in_:` (phrases, separated by `;`, where it does not). `tools/maintainer/glossary_audit.py` shows what a page marks.
 
 ## 11. Shared components
 - Interactive widgets in `assets/` (each file's header comment gives the markup):
@@ -214,6 +215,8 @@ Wokwi is a **digital** simulator. It can't simulate currents, voltage dividers, 
 1. `python -I tools/maintainer/build_manifest.py` (marks your lessons as published)
 2. `python -I tools/maintainer/build_reference.py` (if you touched the glossary or sheets)
 3. `python -I tools/maintainer/check_course.py lessons/<your files>`: **zero errors**. Fix warnings unless there's a reason not to.
+3.1. Figures: `node .claude/skills/lesson-writing/scripts/figcheck.mjs lessons/<file> --out <dir>` reports no problems, and every screenshot it writes (light, dark, phone) has been looked at and checked against the text.
+3.2. Glossary: `python -I tools/maintainer/glossary_audit.py --page lessons/<file>` shows no word marked in the wrong sense (fix with `_Parts_`, `_Not in_` or `<span class="no-gloss">`, see the lesson-writing skill).
 4. Every project folder builds (and simulates, if a token is available).
 5. Report back, briefly:
    - files created or changed
