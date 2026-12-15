@@ -1124,6 +1124,9 @@
         row.style.setProperty("--fade-r", right ? "3rem" : "0rem");
         prev.classList.toggle("show", left);
         next.classList.toggle("show", right);
+        // a focused arrow that just hid (its end reached) hands focus to the other one
+        const gone = [prev, next].find(b => b === document.activeElement && !b.classList.contains("show"));
+        if (gone) (gone === prev ? next : prev).focus({ preventScroll: true });
       };
       row.addEventListener("scroll", update, { passive: true });
       window.addEventListener("resize", update);
