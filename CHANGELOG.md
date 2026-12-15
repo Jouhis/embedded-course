@@ -11,7 +11,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-16)
 
 - **Part 10, Machine Learning on a Microcontroller** (lessons 118 to 124, Checkpoint 10 and Lab 7). One
   pipeline for any sensor, from collecting data to a model running in plain C on the Pico 2, with motion,
@@ -20,6 +20,9 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   lesson addresses move to the new numbers.
 - **Two bench labs for Part 10:** gestures from a real IMU (bench lab 18) and a wake word from a real
   microphone (bench lab 19). The capstone on the bench is now bench lab 20; its old address still opens it.
+- **Figures that show the models at work** in lessons 120 to 124: features of two motions, a spectrogram,
+  nearest centroid against nearest neighbours, the trained decision tree, anomaly scores, the network's
+  layers, max pooling, int8 codes on the number line and overlapping windows over a gesture.
 - **Glossary words open only in their own sense.** An entry can name the parts where it applies and the
   phrases where the word means something else, so "your task" no longer opens the RTOS task.
 - **Python code is highlighted,** for the numpy scripts of Part 10.
