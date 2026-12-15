@@ -2940,3 +2940,9 @@ Converting a layer's int32 sums back to int8 codes on the next layer's scale, by
 
 **DSP extension**:
 Optional Armv7E-M and Armv8-M instructions for signal processing, such as saturating arithmetic and SMLAD, which multiplies two pairs of 16-bit values and adds both products in one instruction. The RP2350's Cortex-M33 cores include it.
+
+**Refractory period**:
+The time after an event in which a detector ignores new events, so that one gesture or sound that stays in view for several windows gives a single event.
+
+**Rule of three**:
+After T hours with no event, the true event rate is below about 3 ÷ T per hour with 95 % confidence. Zero observed false alarms bound the rate; they do not prove it is zero.
