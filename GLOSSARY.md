@@ -2858,3 +2858,47 @@ Adding transformed copies of training examples, such as rotated IMU windows or a
 **Balanced accuracy**:
 The mean of the per-class accuracies, so a model that ignores a rare class scores low even when that class is a small share of the data.
 _Avoid_: Accuracy (the plain share of correct answers, which a dominant class inflates)
+
+**Feature (machine learning)**:
+One number computed from a window for a model to use as an input, such as the standard deviation of an axis or the energy in a frequency band. Chosen to change with the classes and as little as possible with everything else.
+
+**Band energy**:
+The sum of the FFT power |X[k]|² over the bins of one frequency band, usually expressed in decibels. A few band energies summarise a spectrum as features.
+
+**Spectrogram**:
+The spectra or band energies of short, overlapping frames of a signal, arranged as a grid of time against frequency. Used for signals such as sound whose spectrum changes within one window.
+
+**Standardisation (machine learning)**:
+Rescaling every feature to z = (f − μ) ÷ σ with the mean and standard deviation of the training set, so each feature counts equally. The constants ship with the model.
+_Avoid_: Normalisation (also used for scaling to the range 0 to 1)
+
+**Parameters (machine learning)**:
+The numbers that training chooses and inference uses, such as weights, biases, centroids or tree thresholds. Stored on the device as constant tables in flash.
+
+**Nearest centroid**:
+A classifier that stores the mean feature vector of each class and answers the class whose mean is closest to the new window.
+
+**k nearest neighbours**:
+A classifier that stores every training example and lets the k closest to a new window vote. Accurate, but its size and work grow with the training set.
+_Avoid_: kNN (only after the full name)
+
+**Logistic regression**:
+A classifier that gives each class a score, a weighted sum of the features plus a bias, and turns the scores into probabilities with the softmax. Despite its name, used for classification.
+
+**Softmax**:
+p_c = e^(s_c) ÷ Σ e^(s_j): turns a list of scores into probabilities between 0 and 1 that add up to 1. Computed after subtracting the largest score, so expf() cannot overflow.
+
+**Loss (machine learning)**:
+A number that measures how wrong a model's outputs are on the training data, which training lowers. For classification usually the cross-entropy, −ln of the probability given to the true class.
+
+**Gradient descent**:
+Training by repeated small steps: each parameter moves against the derivative of the loss with respect to it, by an amount set by the learning rate.
+
+**Learning rate**:
+The size of each gradient-descent step, written η. Too large and the loss jumps up and down; too small and training is slow.
+
+**Decision tree**:
+A classifier that compares one feature with a threshold at each node and follows the branches to a leaf naming the class. Runs as nested if/else statements with no arithmetic.
+
+**Anomaly score**:
+A measure of how far a new window lies from data seen in training, usually from normal operation only. A threshold set from normal units turns it into an alarm.
