@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Features · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0120">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Features</h1>
+  <p class="subtitle">The few numbers computed from a window that a model judges</p>
+
+  <div class="goal">
+    By the end of this lesson you can compute time-domain and frequency-domain features from a window of sensor samples, size a spectrogram, standardise features with constants from the training set, and test the C features on the device against the numpy features used in training.
+  </div>
+
+  <h2>From a window of samples to a few numbers</h2>
+  <p>
+    The gesture window of <a href="0119-collecting-and-labelling-data.html">lesson 119</a> holds 600 numbers, 100 samples of six axes. <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118</a> showed that feeding them straight into a dense layer costs about 40 times as much arithmetic and flash as feeding it 24 numbers computed from the window. Those computed numbers are the <strong>features</strong>, and choosing them is where knowledge about the signal enters the model.
+  </p>
+  <p>
+    Good features also make a model more accurate. Lesson 119's probe compared windows by the mean and spread of each axis and scored 87.3 % on people it had not seen. In this lesson two more numbers per axis raise that to 98.9 % with the same probe, and for the fan vibration of lesson 118, a different kind of feature takes a hard problem to an easy one. The lesson builds both kinds, then writes them in C and checks that the device computes exactly what the training script computed.
+  </p>
+
+  <h2>What a feature should keep and what it should drop</h2>
+  <p>
+    A window carries many things at once: the gesture, but also where in the window the gesture happens to fall, how strongly this person moves, how the band sits on the wrist and how much the sensor drifted today. A useful feature changes with the first and as little as possible with the rest. The mean of an axis, for example, ignores where in the window something happened, which is exactly right, because the windows overlap and the same flick appears at four different positions.
+  </p>
+  <p>
+    No feature drops everything unwanted, and none keeps everything useful. The craft is to pick a handful that between them separate the classes, guided by what physically distinguishes them. A shake is fast and back and forth, a flick is one quick turn, a circle is slow and smooth, and the "none" motions include slow turns and walking. Each of those differences suggests a number.
+  </p>
+
+  <h2>Time-domain features</h2>
+  <p>
+    Time-domain features are computed directly from the samples x<sub>1</sub> to x<sub>n</sub> of one axis, converted to physical units first. The four used here each answer one question about the axis. The <strong>mean</strong> says where the axis sits on average, which for an accelerometer axis is mostly gravity and therefore how the wrist is held:
+  </p>
+  <p class="eq"><span>μ = (x<sub>1</sub> + x<sub>2</sub> + … + x<sub>n</sub>) ÷ n</span><span class="eq-n">(1)</span></p>
+  <p>
+    The <strong>standard deviation</strong> says how much the axis moves around that mean, the RMS of the signal once the mean is removed, so it measures the <span class="no-gloss">energy</span> of the motion:
+  </p>
+  <p class="eq"><span>σ = √( ((x<sub>1</sub> − μ)² + … + (x<sub>n</sub> − μ)²) ÷ n )</span><span class="eq-n">(2)</span></p>
+  <p>
+    where dividing by n, and not by n − 1, gives the population form that numpy's <code>std()</code> uses by default. The <strong>range</strong>, max − min, catches a single strong peak that the standard deviation averages away, such as the one quick turn of a flick. The <strong>mean absolute step</strong> says how fast the signal changes from one sample to the next:
+  </p>
+  <p class="eq"><span>d = (|x<sub>2</sub> − x<sub>1</sub>| + |x<sub>3</sub> − x<sub>2</sub>| + … + |x<sub>n</sub> − x<sub>n−1</sub>|) ÷ (n − 1)</span><span class="eq-n">(3)</span></p>
+  <p>
+    Two signals with the same σ can have very different d: a slow wrist turn and a fast shake may move equally far, but the shake covers that distance many times per second. In that sense d is a cheap stand-in for frequency, computed without any transform.
+  </p>
+
+  <h2>Worked example: four features of one gyroscope axis</h2>
+  <p>
+    Take four samples of the gyroscope's X axis, as raw words: 0, 1 310, 0 and −1 310. Before reading on, predict which of the four features is largest.
+  </p>
+  <ol class="steps">
+    <li>Units. At the default range of ±250 °/s the gyroscope gives 131 LSB per °/s (PS-MPU-6000A, section 6.1), so the samples are 0, 10, 0 and −10 °/s.</li>
+    <li>Mean. (0 + 10 + 0 − 10) ÷ 4 = 0 °/s: on average the wrist did not turn.</li>
+    <li>Standard deviation. The squared deviations are 0, 100, 0 and 100, their mean is 50, and √50 = 7.07 °/s.</li>
+    <li>Range. 10 − (−10) = 20 °/s.</li>
+    <li>Mean absolute step. The steps are 10, 10 and 10, so d = 30 ÷ 3 = 10 °/s.</li>
+  </ol>
+  <p>
+    The range is largest, and the mean, the most obvious feature, is zero: averaging a back-and-forth motion cancels it, which is why the mean alone could never find a shake. These four samples are one of the unit tests in this lesson's project, so the numbers above are exactly what the C code must return.
+  </p>
+  <p>
+    Computing all four features on all six axes gives 24 numbers per window, the design A of lesson 118. With lesson 119's probe and the person split, the score moves as follows:
+  </p>
+  <table>
+    <tr><th>Features per window</th><th>Balanced accuracy, split by person</th></tr>
+    <tr><td>mean and standard deviation per axis (12)</td><td>87.3 %</td></tr>
+    <tr><td>all four per axis (24)</td><td>98.9 %</td></tr>
+  </table>
+  <p>
+    The range and the step add what the first two features miss: how sharp the peak of a motion is and how fast it repeats. Most mistakes of the 12-feature version were shakes and circles taken for each other and everyday motion taken for a shake: motions of similar size at very different speeds, which the step tells apart.
+  </p>
+
+  <h2>Frequency-domain features</h2>
+  <p>
+    Some differences live in frequency, and time-domain features see them only blurred. Lesson 118's worn bearing is the example: each time the damaged spot rolls past, it strikes the housing, which rings at its own resonance for a few milliseconds. The project's <code>make_vibration.py</code> generates such fans, sampled at 1 kHz on one axis, healthy, with an imbalance, or with a worn bearing. The overall RMS of a window, a single time-domain number, separates them poorly:
+  </p>
+  <table>
+    <tr><th>Condition</th><th>Overall RMS (m/s²), mean over fans</th><th>Spread between fans</th></tr>
+    <tr><td>healthy</td><td>0.202</td><td>0.024</td></tr>
+    <tr><td>bearing</td><td>0.300</td><td>0.035</td></tr>
+    <tr><td>imbalance</td><td>0.364</td><td>0.072</td></tr>
+  </table>
+  <p>
+    The spectrum shows where the extra <span class="no-gloss">energy</span> sits. Using the FFT of <a href="0117-the-fpu-cmsis-dsp-and.html">lesson 117</a>, with the mean removed and a Hann window to limit leakage, the <span class="no-gloss">power</span> |X[k]|² of each bin k tells how much of the signal lies near the frequency k × f<sub>s</sub> ÷ N. Figure 1 shows the average for one fan, healthy and worn.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 480 300" role="img" aria-label="Average power spectrum of one fan in decibels from 0 to 500 hertz, healthy and with a worn bearing. Both share a peak at the rotation frequency of 25 hertz. The worn bearing's curve has peaks at 90, 180 and 270 hertz and a broad hump around 230 hertz, lying 2 to 6 decibels above the healthy curve from 150 to 350 hertz, while below 60 hertz the two curves almost coincide. Dashed vertical lines mark the edges of the eight bands at 20, 40, 60, 100, 150, 250 and 350 hertz." style="max-width:520px">
+      <g fill="none" stroke="currentColor">
+        <path d="M60 240 H460 M60 240 V30" stroke-width="1.4"/>
+        <path d="M60 240 v5 M140 240 v5 M220 240 v5 M300 240 v5 M380 240 v5 M460 240 v5 M60 211.4 h-5 M60 140 h-5 M60 68.6 h-5" stroke-width="1.4"/>
+        <path d="M76 236 V40 M92 236 V40 M108 236 V40 M140 236 V40 M180 236 V40 M260 236 V40 M340 236 V40" stroke-width="0.8" stroke-dasharray="3 4" stroke-opacity="0.6"/>
+        <path d="M64.7 165.6 L66.2 156.5 L67.8 155.7 L69.4 154.4 L70.9 155.7 L72.5 157.7 L74.1 157.3 L75.6 133.1 L77.2 100.3 L78.8 89.5 L80.3 88.0 L81.9 88.6 L83.4 111.2 L85.0 143.1 L86.6 152.6 L88.1 154.5 L89.7 159.1 L91.2 160.8 L92.8 162.1 L94.4 165.4 L95.9 159.5 L97.5 147.6 L99.1 146.7 L100.6 147.9 L102.2 148.9 L103.8 156.3 L105.3 164.6 L106.9 162.4 L108.4 159.0 L110.0 155.3 L111.6 156.0 L113.1 154.5 L114.7 152.2 L116.2 154.0 L117.8 160.1 L119.4 162.6 L120.9 165.2 L122.5 167.2 L124.1 164.8 L125.6 158.1 L127.2 153.7 L128.8 151.8 L130.3 154.7 L131.9 156.2 L133.4 158.7 L135.0 162.5 L136.6 164.9 L138.1 162.2 L139.7 160.5 L141.2 155.4 L142.8 148.7 L144.4 148.2 L145.9 151.9 L147.5 155.0 L149.1 159.9 L150.6 167.1 L152.2 168.8 L153.8 166.9 L155.3 167.1 L156.9 163.2 L158.4 157.5 L160.0 151.5 L161.6 149.6 L163.1 148.9 L164.7 151.9 L166.2 152.1 L167.8 155.4 L169.4 160.9 L170.9 162.5 L172.5 158.3 L174.1 156.4 L175.6 157.0 L177.2 154.2 L178.8 152.5 L180.3 154.8 L181.9 156.4 L183.4 155.3 L185.0 154.5 L186.6 154.4 L188.1 154.9 L189.7 158.0 L191.2 159.5 L192.8 161.5 L194.4 163.8 L195.9 165.7 L197.5 163.1 L199.1 162.3 L200.6 160.9 L202.2 159.0 L203.8 159.0 L205.3 161.5 L206.9 161.0 L208.4 158.3 L210.0 160.3 L211.6 163.0 L213.1 162.6 L214.7 167.0 L216.2 165.4 L217.8 158.9 L219.4 156.7 L220.9 157.3 L222.5 155.3 L224.1 161.0 L225.6 168.1 L227.2 166.4 L228.8 166.3 L230.3 166.4 L231.9 163.3 L233.4 161.6 L235.0 165.6 L236.6 165.7 L238.1 162.8 L239.7 159.6 L241.2 155.5 L242.8 153.2 L244.4 153.4 L245.9 152.7 L247.5 153.6 L249.1 156.9 L250.6 155.9 L252.2 155.0 L253.8 157.0 L255.3 157.8 L256.9 158.6 L258.4 159.3 L260.0 157.8 L261.6 155.3 L263.1 153.4 L264.7 150.0 L266.2 147.3 L267.8 148.2 L269.4 152.4 L270.9 155.6 L272.5 158.2 L274.1 161.6 L275.6 162.8 L277.2 159.1 L278.8 156.0 L280.3 153.1 L281.9 150.3 L283.4 150.0 L285.0 150.7 L286.6 152.8 L288.1 154.7 L289.7 159.5 L291.2 159.4 L292.8 161.0 L294.4 163.5 L295.9 162.3 L297.5 159.6 L299.1 159.9 L300.6 159.1 L302.2 155.4 L303.8 154.9 L305.3 154.0 L306.9 152.2 L308.4 152.4 L310.0 156.1 L311.6 157.7 L313.1 158.1 L314.7 157.3 L316.2 155.5 L317.8 154.5 L319.4 156.2 L320.9 159.2 L322.5 163.4 L324.1 166.6 L325.6 164.3 L327.2 162.0 L328.8 159.7 L330.3 159.9 L331.9 160.7 L333.4 159.7 L335.0 159.7 L336.6 160.9 L338.1 161.0 L339.7 159.4 L341.2 164.2 L342.8 166.8 L344.4 164.4 L345.9 160.4 L347.5 159.1 L349.1 156.1 L350.6 156.4 L352.2 159.0 L353.8 164.5 L355.3 170.4 L356.9 172.9 L358.4 173.9 L360.0 172.6 L361.6 165.2 L363.1 156.7 L364.7 152.6 L366.2 148.7 L367.8 150.4 L369.4 155.8 L370.9 158.2 L372.5 163.2 L374.1 168.0 L375.6 166.7 L377.2 164.2 L378.8 168.4 L380.3 167.9 L381.9 161.7 L383.4 155.6 L385.0 156.2 L386.6 151.5 L388.1 146.0 L389.7 149.3 L391.2 157.2 L392.8 158.8 L394.4 159.5 L395.9 163.9 L397.5 165.2 L399.1 164.5 L400.6 162.3 L402.2 161.5 L403.8 160.7 L405.3 164.1 L406.9 160.8 L408.4 160.2 L410.0 162.1 L411.6 164.6 L413.1 159.6 L414.7 159.2 L416.2 161.3 L417.8 161.0 L419.4 156.5 L420.9 157.3 L422.5 156.9 L424.1 154.2 L425.6 154.3 L427.2 157.3 L428.8 157.1 L430.3 158.6 L431.9 159.5 L433.4 160.4 L435.0 162.3 L436.6 160.5 L438.1 159.5 L439.7 157.1 L441.2 150.2 L442.8 148.0 L444.4 150.2 L445.9 151.8 L447.5 155.4 L449.1 160.3 L450.6 159.3 L452.2 156.3 L453.8 156.3 L455.3 160.3 L456.9 162.1" stroke-width="1.4" stroke-opacity="0.55"/>
+        <path d="M64.7 148.6 L66.2 147.1 L67.8 146.7 L69.4 150.5 L70.9 153.5 L72.5 153.5 L74.1 151.4 L75.6 125.2 L77.2 94.8 L78.8 88.6 L80.3 89.8 L81.9 91.3 L83.4 119.4 L85.0 150.7 L86.6 155.7 L88.1 153.7 L89.7 152.8 L91.2 149.0 L92.8 150.7 L94.4 150.7 L95.9 147.3 L97.5 143.7 L99.1 145.0 L100.6 144.9 L102.2 147.0 L103.8 150.4 L105.3 152.8 L106.9 153.7 L108.4 150.3 L110.0 148.9 L111.6 152.0 L113.1 153.6 L114.7 154.4 L116.2 156.7 L117.8 155.2 L119.4 149.8 L120.9 150.1 L122.5 148.8 L124.1 150.6 L125.6 151.0 L127.2 133.2 L128.8 108.9 L130.3 105.4 L131.9 101.5 L133.4 99.1 L135.0 118.3 L136.6 145.7 L138.1 149.0 L139.7 150.0 L141.2 152.5 L142.8 155.5 L144.4 153.8 L145.9 158.4 L147.5 159.5 L149.1 160.8 L150.6 160.1 L152.2 161.4 L153.8 158.3 L155.3 154.1 L156.9 152.1 L158.4 151.7 L160.0 149.0 L161.6 146.8 L163.1 146.7 L164.7 147.1 L166.2 147.9 L167.8 145.1 L169.4 145.2 L170.9 147.8 L172.5 148.8 L174.1 147.9 L175.6 151.1 L177.2 150.7 L178.8 151.0 L180.3 149.3 L181.9 148.3 L183.4 147.3 L185.0 146.4 L186.6 145.5 L188.1 147.0 L189.7 146.9 L191.2 143.2 L192.8 143.0 L194.4 140.3 L195.9 135.5 L197.5 121.0 L199.1 88.4 L200.6 60.2 L202.2 57.0 L203.8 58.4 L205.3 67.3 L206.9 96.8 L208.4 122.5 L210.0 124.4 L211.6 122.3 L213.1 122.2 L214.7 124.7 L216.2 126.8 L217.8 125.3 L219.4 122.8 L220.9 120.1 L222.5 116.5 L224.1 110.7 L225.6 107.3 L227.2 103.3 L228.8 102.4 L230.3 99.9 L231.9 96.4 L233.4 94.9 L235.0 95.2 L236.6 96.5 L238.1 98.1 L239.7 98.9 L241.2 99.5 L242.8 100.1 L244.4 100.3 L245.9 98.6 L247.5 97.1 L249.1 100.0 L250.6 105.5 L252.2 107.0 L253.8 110.0 L255.3 115.8 L256.9 118.3 L258.4 117.6 L260.0 118.2 L261.6 116.9 L263.1 113.2 L264.7 110.8 L266.2 110.9 L267.8 114.7 L269.4 100.6 L270.9 76.7 L272.5 66.7 L274.1 64.7 L275.6 59.4 L277.2 76.6 L278.8 108.2 L280.3 122.7 L281.9 126.2 L283.4 129.2 L285.0 130.2 L286.6 126.9 L288.1 123.6 L289.7 122.8 L291.2 122.9 L292.8 121.5 L294.4 122.2 L295.9 125.7 L297.5 128.2 L299.1 129.6 L300.6 133.1 L302.2 134.4 L303.8 132.5 L305.3 134.2 L306.9 136.8 L308.4 137.2 L310.0 137.8 L311.6 143.1 L313.1 144.7 L314.7 141.5 L316.2 140.2 L317.8 140.0 L319.4 135.1 L320.9 131.8 L322.5 135.6 L324.1 135.9 L325.6 133.7 L327.2 135.3 L328.8 137.3 L330.3 135.7 L331.9 141.4 L333.4 146.7 L335.0 147.6 L336.6 147.5 L338.1 146.6 L339.7 140.6 L341.2 132.6 L342.8 125.7 L344.4 124.6 L345.9 126.2 L347.5 126.3 L349.1 133.7 L350.6 143.8 L352.2 142.4 L353.8 137.6 L355.3 137.6 L356.9 137.0 L358.4 135.0 L360.0 138.6 L361.6 143.2 L363.1 144.8 L364.7 145.8 L366.2 142.8 L367.8 145.0 L369.4 146.3 L370.9 148.6 L372.5 147.4 L374.1 149.4 L375.6 146.4 L377.2 142.6 L378.8 138.6 L380.3 138.4 L381.9 138.6 L383.4 141.0 L385.0 144.3 L386.6 147.0 L388.1 148.1 L389.7 148.2 L391.2 147.7 L392.8 148.7 L394.4 152.2 L395.9 153.7 L397.5 151.6 L399.1 147.7 L400.6 147.1 L402.2 144.1 L403.8 141.8 L405.3 144.4 L406.9 148.2 L408.4 148.2 L410.0 146.8 L411.6 146.0 L413.1 141.9 L414.7 143.0 L416.2 145.2 L417.8 144.9 L419.4 145.3 L420.9 148.9 L422.5 147.2 L424.1 146.0 L425.6 149.9 L427.2 150.2 L428.8 147.4 L430.3 144.7 L431.9 144.4 L433.4 142.1 L435.0 144.5 L436.6 150.5 L438.1 155.3 L439.7 154.9 L441.2 157.2 L442.8 158.5 L444.4 156.5 L445.9 155.0 L447.5 158.9 L449.1 163.2 L450.6 162.9 L452.2 163.2 L453.8 162.4 L455.3 157.6 L456.9 152.2" stroke-width="1.8"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="14">
+        <text x="60" y="262" text-anchor="middle">0</text>
+        <text x="140" y="262" text-anchor="middle">100</text>
+        <text x="220" y="262" text-anchor="middle">200</text>
+        <text x="300" y="262" text-anchor="middle">300</text>
+        <text x="380" y="262" text-anchor="middle">400</text>
+        <text x="460" y="262" text-anchor="middle">500</text>
+        <text x="260" y="290" text-anchor="middle">frequency (Hz)</text>
+        <text x="48" y="216" text-anchor="end">5</text>
+        <text x="48" y="145" text-anchor="end">10</text>
+        <text x="48" y="74" text-anchor="end">15</text>
+        <text x="66" y="20">power (dB)</text>
+        <text x="358" y="52">worn bearing</text>
+        <text x="358" y="198">healthy</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. The average spectrum of one generated fan, healthy (thin) and with a worn bearing (thick), each averaged over 39 windows of 512 samples at 1&nbsp;kHz. Both share the peak at the rotation frequency, 25&nbsp;Hz. The bearing's impacts, 90 per second, add peaks at 90, 180 and 270&nbsp;Hz and a hump near 230&nbsp;Hz, where they ring the housing. Dashed lines mark the edges of the eight bands.</figcaption>
+  </figure>
+
+  <p>
+    A spectrum of 512 samples has 256 bins, far too many features for a small model, and neighbouring bins carry almost the same information. Summing the <span class="no-gloss">power</span> over a few <strong>frequency bands</strong> keeps the shape and drops the detail. The <span class="no-gloss">energy</span> of band b, in decibels, is
+  </p>
+  <p class="eq"><span>E<sub>b</sub> = 10 × log<sub>10</sub>( Σ |X[k]|² )</span><span class="eq-n">(4)</span></p>
+  <p>
+    where the sum runs over the bins whose frequency lies in the band, from its lower edge up to, but not including, its upper edge. The logarithm makes the feature follow ratios: doubling the <span class="no-gloss">energy</span> adds 3 dB whether the band was quiet or loud, so a quiet band and a loud band carry equal weight. The project uses eight bands with edges at 0, 20, 40, 60, 100, 150, 250, 350 and 500 Hz, narrow at the bottom, where the rotation frequency and its multiples sit, and wider above.
+  </p>
+  <p>
+    Which bins belong to a band follows from the bin spacing. At f<sub>s</sub> = 1 000 Hz and N = 512 the bins lie 1 000 ÷ 512 = 1.953 Hz apart. The band from 150 to 250 Hz starts at bin 77, at 150.39 Hz, because bin 76 lies at 148.4 Hz, and it ends at bin 127, at 248.05 Hz, because bin 128 lies exactly on 250 Hz and the upper edge is excluded. That is 51 bins summed into one number.
+  </p>
+  <table>
+    <tr><th>Features per window (fans split by fan)</th><th>Balanced accuracy</th></tr>
+    <tr><td>overall RMS (1)</td><td>71.8 %</td></tr>
+    <tr><td>band energies (8)</td><td>98.3 %</td></tr>
+  </table>
+  <p>
+    Eight numbers instead of one take the score from barely useful to reliable. Averaged over all fans, the worn bearing lifts the bands from 150 to 350 Hz by about 5 dB and the band holding its impact rate by 3 dB, while the imbalance lifts only the 20 to 40 Hz band, which holds the rotation frequency, by 13 dB. Each fault has its own place in the spectrum, and the bands give each place its own feature.
+  </p>
+
+  <h2>Spectrograms for sound</h2>
+  <p>
+    A spoken word changes its spectrum several times within a second, so a single spectrum of the whole second would blur its syllables together. A <strong>spectrogram</strong> keeps the changes: the signal is cut into short overlapping frames, each frame gets its own band energies, and the result is a grid of time against frequency. Lesson 122 treats such a grid like an image.
+  </p>
+  <p>
+    Its size follows from the same arithmetic as the windows of lesson 119. One second of sound at 16 kHz, in frames of 512 samples (32 ms) starting every 256 samples, gives (16 000 − 512) ÷ 256 + 1 = 61 frames, rounding the division down. Each frame's FFT has 256 bins, grouped into 32 bands, so the second becomes 61 × 32 = 1 952 numbers. For sound the bands are usually spaced so that they widen with frequency, roughly as the ear resolves pitch, a spacing known as the mel scale.
+  </p>
+  <table>
+    <tr><th>Signal</th><th>Window</th><th>Features</th><th>Numbers per window</th></tr>
+    <tr><td>gestures, 6 axes at 100 Hz</td><td>1 s</td><td>4 time-domain features per axis</td><td>24</td></tr>
+    <tr><td>vibration, 1 axis at 1 kHz</td><td>0.512 s</td><td>8 band energies</td><td>8</td></tr>
+    <tr><td>sound at 16 kHz</td><td>1 s</td><td>61 frames × 32 bands</td><td>1 952</td></tr>
+  </table>
+
+  <h2>Standardising features</h2>
+  <p>
+    Features come in different units and sizes. A gyroscope's mean absolute step might be 10 °/s while an accelerometer's mean is 0.5 g, so any method that compares feature vectors by distance, like the probe, sees mostly the gyroscope and almost ignores the accelerometer. <strong>Standardisation</strong> rescales every feature to a common size:
+  </p>
+  <p class="eq"><span>z = (f − μ<sub>train</sub>) ÷ σ<sub>train</sub></span><span class="eq-n">(5)</span></p>
+  <p>
+    where μ<sub>train</sub> and σ<sub>train</sub> are that feature's mean and standard deviation over the training set. After it, every feature has mean 0 and spread 1 on the training data, and a distance counts each feature equally. Without it, the same 24 features score 92.7 % instead of 98.9 % in this lesson's gesture experiment.
+  </p>
+  <p>
+    The constants are computed once, on the training set alone, for the reason lesson 119 gave: statistics over all windows would carry the test set into training. They then become part of the model. The training script writes the 24 means and 24 spreads into the same C header as the weights, and the firmware applies equation 5 to every new feature vector before the model sees it. A device that skips this step, or uses constants from an older training run, feeds the model numbers on a scale it never saw.
+  </p>
+
+  <h2>The features in C</h2>
+  <p>
+    The project's <code>src/features.c</code> computes the same numbers as <code>host/features.py</code>. Here is the time-domain part, one axis at a time:
+  </p>
+  <pre><code class="language-c">void gesture_features(const int16_t (*w)[IMU_AXES], int n, float out[GESTURE_FEATURES]) {
+    for (int a = 0; a &lt; IMU_AXES; a++) {
+        const float k = 1.0f / lsb_per_unit[a];   /* the units the training script used */
+        float sum = 0.0f, lo = (float)w[0][a] * k, hi = lo, steps = 0.0f;
+        for (int i = 0; i &lt; n; i++) {
+            float x = (float)w[i][a] * k;
+            sum += x;
+            lo = fminf(lo, x);
+            hi = fmaxf(hi, x);
+            if (i &gt; 0) {
+                steps += fabsf(x - (float)w[i - 1][a] * k);
+            }
+        }
+        float mean = sum / (float)n;
+
+        float sq = 0.0f;
+        for (int i = 0; i &lt; n; i++) {
+            float d = (float)w[i][a] * k - mean;
+            sq += d * d;
+        }
+        float *o = &amp;out[a * FEATS_PER_AXIS];
+        o[0] = mean;
+        o[1] = sqrtf(sq / (float)n);              /* population form, as numpy's std() */
+        o[2] = hi - lo;
+        o[3] = steps / (float)(n - 1);
+    }
+}</code></pre>
+  <p>
+    The function takes the raw sensor words, exactly as the recorder stored them, and converts each one with the factor for its axis: 16 384 LSB per g for the accelerometer and 131 LSB per °/s for the gyroscope. Doing the conversion inside the feature code, from one table, keeps the device and the PC from drifting apart in their units, the trap lesson 118 warned about.
+  </p>
+  <p>
+    The first loop gathers the sum, the extremes and the steps in one pass. The standard deviation takes a second pass over the samples, subtracting the mean before squaring. The one-pass shortcut, the mean of the squares minus the square of the mean, gives the same result on paper but loses precision in float when the mean is large compared with the spread, as gravity's 1 g is compared with a gentle motion. The output is stored axis by axis, mean, spread, range and step, which is the order numpy's reshape produces, and the order the model's weights will expect.
+  </p>
+  <p>
+    The band energies reuse lesson 117's <code>remove_mean()</code>, <code>hann()</code> and <code>fft()</code> on a copy of the window, then add each bin's |X[k]|² to the band that holds its frequency and convert each sum to decibels. The project's tests feed both functions windows generated by the Part 10 scripts and compare the results with the numbers numpy computed for the same windows, written into <code>test/vectors.h</code> by <code>host/make_vectors.py</code>. They must agree to 0.01 %, the difference expected between float on the device and float64 in numpy.
+  </p>
+
+  <h2>Try it: the feature tests</h2>
+  <p>
+    The project <code>projects/0120-features-host</code> is a set of host tests like those of lesson 117, with <code>gesture_features()</code> and the band summation still to write. Its <code>host/</code> folder holds the numpy features, the fan generator and the experiments, which use the gesture sessions of lesson 119.
+  </p>
+  <ol class="steps">
+    <li>Run <code>python -I tools/build.py projects/0120-features-host/starter --test</code> from the workspace root. Five of the seven tests fail; the normalisation test and the test that the input stays unchanged already pass.</li>
+    <li>In <code>src/features.c</code>, store the four features in <code>gesture_features()</code>, then write the loop that adds each bin's <span class="no-gloss">energy</span> to its band in <code>band_energies_db()</code>. Run the tests again: Unity reports <code>7 Tests 0 Failures 0 Ignored</code>.</li>
+    <li>Make the classic mistake on purpose: change <code>sqrtf(sq / (float)n)</code> to divide by <code>n - 1</code> and run the tests. Two tests fail: the match with numpy stops at <code>window 0, feature 1</code>, the first standard deviation, which is 0.5 % too large, the factor √(100 ÷ 99), and the four-sample test gets 8.16 instead of 7.07, the factor √(4 ÷ 3). Change it back.</li>
+    <li>From <code>projects/0119-imu-recorder</code>, run <code>python host/make_gestures.py</code> if you have not yet. Then, from <code>projects/0120-features-host</code>, run <code>python host/features.py gestures</code>. It prints 87.3 %, 98.9 % and 92.7 % for the 12 features, the 24 standardised features and the 24 raw ones.</li>
+    <li>Run <code>python host/make_vibration.py</code>, then <code>python host/features.py vibration</code>. It prints the RMS per condition and 71.8 % for the RMS alone against 98.3 % for the eight band energies.</li>
+  </ol>
+
+  <div class="win">You built features in both domains, sized a spectrogram, standardised features with training constants, and proved with tests that the C features on the device equal the numpy features the model will be trained on.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>Different units on the device and the PC</h3>
+  <p>
+    The model scores well on the PC and answers the same class for almost everything on the device. The training script converted the words to g and °/s while the firmware fed raw words, so every feature arrived thousands of times too large. Do the conversion inside the shared feature code, and test the C features against numpy on the same raw windows.
+  </p>
+  <h3>The n − 1 standard deviation on one side</h3>
+  <p>
+    Every standard deviation differs by the same small factor between the two implementations, about 0.5 % for 100 samples. One side divided by n − 1, the sample form that some libraries use by default, and the other by n. Pick one form, write it into both, and let the tests compare them.
+  </p>
+  <h3>Standardisation constants that do not match the model</h3>
+  <p>
+    A retrained model performs worse on the device than its test score promised, until the firmware is rebuilt from scratch. The weights were updated but the means and spreads in the firmware came from an earlier training run. Write the constants into the same generated header as the weights, so that one cannot change without the other.
+  </p>
+  <h3>A band edge that falls on a bin</h3>
+  <p>
+    One band's <span class="no-gloss">energy</span> differs between C and numpy by several decibels, while the others agree. A bin sat exactly on an edge, and one implementation counted it in the lower band and the other in the upper one. Define the bands as half-open, from the lower edge up to but not including the upper one, on both sides, and include such a window in the tests.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: more features, and features that are learned</h2></summary>
+  <p>
+    Many more time-domain features are in common use: the zero-crossing rate, the correlation between two axes, the skewness of the distribution of values, and the peak of the autocorrelation, which finds the period of a repeating motion. For sound, the band energies of a spectrogram are often passed through one more transform, a discrete cosine transform per frame, which gives a compact set of coefficients known as MFCCs. Each adds cost on the device, so teams try candidates on the PC and keep only those that improve the validation score.
+  </p>
+  <p>
+    The other direction is to let the model find its own features. The convolutional networks of lesson 122 take raw windows or spectrograms and learn their first layers from data, at a higher cost in arithmetic and with a need for more data. On a microcontroller, hand-made features followed by a small model are often the better trade, and a spectrogram followed by a small network is the usual compromise for sound.
+  </p>
+  <p>
+    The feature code in this lesson uses plain loops. CMSIS-DSP, from lesson 117, offers the same building blocks as optimised functions for the Cortex-M33, such as mean, standard deviation, RMS and FFTs, and a production firmware would often use them. The tests against numpy apply unchanged, which is the main reason to have them.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>Features are a few numbers computed from a window; they make a model smaller and often more accurate than raw samples.</li>
+    <li>Time-domain features per axis: the mean (orientation), the standard deviation (<span class="no-gloss">energy</span>), the range (peaks) and the mean absolute step (how fast the signal changes).</li>
+    <li>Frequency-domain features sum the FFT <span class="no-gloss">power</span> over bands and express it in dB: E<sub>b</sub> = 10 log<sub>10</sub>(Σ |X[k]|²), with half-open band edges.</li>
+    <li>A spectrogram is band energies per short frame, for signals like sound whose spectrum changes within the window.</li>
+    <li>Standardise every feature with the training set's mean and spread, and ship those constants with the weights.</li>
+    <li>The device's features must equal the training features exactly: same units, same formulas, same order, checked by tests against numpy.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    { "questions": [
+  {
+    "type": "number",
+    "prompt": "A vibration window has N = 256 samples at f<sub>s</sub> = 1 000 Hz. With half-open band edges, how many FFT bins does the band from 100 to 200 Hz sum?",
+    "answer": 26,
+    "tolerance": 0,
+    "unit": "bins",
+    "wrong": [
+      {
+        "answer": 25,
+        "feedback": "The bins lie 3.906 Hz apart. The first in the band is bin 26 at 101.6 Hz and the last bin 51 at 199.2 Hz: count both ends."
+      },
+      {
+        "answer": 27,
+        "feedback": "Bin 52 lies at 203.1 Hz, outside the band, and bin 25 at 97.7 Hz is below it."
+      }
+    ],
+    "hint": "Find the first bin at or above 100 Hz and the last bin below 200 Hz, with bins f<sub>s</sub> ÷ N apart.",
+    "why": "Bins 26 to 51 lie in [100, 200) Hz, 26 bins. With fewer samples per window the bins are wider, so a band of the same width sums fewer of them."
+  },
+  {
+    "type": "number",
+    "prompt": "A window's gyroscope step feature is 120 °/s. The training set's mean for that feature is 45 °/s and its standard deviation 30 °/s. What value does the model receive after standardisation?",
+    "answer": 2.5,
+    "tolerance": 0.01,
+    "unit": "",
+    "wrong": [
+      {
+        "answer": 4,
+        "feedback": "That divides by the spread without subtracting the training mean first."
+      },
+      {
+        "answer": 75,
+        "feedback": "That subtracts the mean but forgets to divide by the spread, so the value keeps its units."
+      }
+    ],
+    "hint": "Equation 5: subtract the training mean, then divide by the training spread.",
+    "why": "(120 − 45) ÷ 30 = 2.5: the window lies two and a half spreads above the typical training window, a size the model can compare with every other feature."
+  },
+  {
+    "type": "mc",
+    "prompt": "A gesture model scores 98 % on the PC. On the device it answers \"shake\" for nearly every window, including a board lying still. The C features have no tests. What do you check first?",
+    "options": [
+      "Whether the C code converts words to g and °/s as the PC did",
+      "Whether the model needs more training data for shakes",
+      "Whether the UART drops frames while the model runs",
+      "Whether the window length should be shorter on the device"
+    ],
+    "answer": 0,
+    "feedback": [
+      "Right. Raw words are thousands of times larger than g or °/s, so every feature lands far outside the training range, at the extreme the model maps to one class.",
+      "More data would not explain a still board read as a shake; the model behaves correctly on the PC.",
+      "The model on the device does not use the UART, and lost frames would not turn stillness into shaking.",
+      "A different window length changes the features somewhat, but not enough to make stillness look like the most violent class."
+    ],
+    "hint": "What is the simplest way for every feature on the device to differ from training by the same large factor?",
+    "why": "A test that runs the C features and the numpy features on the same raw window, as this lesson's project does, catches the mismatch before a model is ever trained."
+  },
+  {
+    "type": "mc",
+    "prompt": "A slow wrist turn and a fast shake give the same standard deviation on the gyroscope axis. Which feature tells them apart best?",
+    "options": [
+      "The mean of the axis over the window",
+      "The mean absolute step between samples",
+      "The number of samples in the window",
+      "The standard deviation of another axis"
+    ],
+    "answer": 1,
+    "feedback": [
+      "The mean of a back-and-forth motion is near zero for both; it measures orientation, not speed.",
+      "Right. The shake covers the same distance many times per second, so its sample-to-sample steps are much larger.",
+      "The window length is the same for every window, so it carries no information.",
+      "Another axis may help by chance, but the difference between the two motions is speed, which the step measures directly."
+    ],
+    "hint": "What differs between the two motions is how fast they change.",
+    "why": "The step is a cheap stand-in for frequency: no FFT is needed to tell a fast repeating motion from a slow one."
+  },
+  {
+    "type": "number",
+    "prompt": "Speech at 8 kHz is turned into a spectrogram of 1 s with frames of 256 samples starting every 128 samples, and 20 bands per frame. How many numbers does one second give?",
+    "answer": 1220,
+    "tolerance": 0,
+    "unit": "numbers",
+    "wrong": [
+      {
+        "answer": 1240,
+        "feedback": "That counts 8 000 ÷ 128 = 62 frames, but the last frames would run past the end of the second. Use (8 000 − 256) ÷ 128 + 1, rounded down."
+      },
+      {
+        "answer": 2560,
+        "feedback": "That uses all 128 bins of each frame; the bins are grouped into 20 bands first."
+      }
+    ],
+    "hint": "Frames = (samples − frame length) ÷ hop + 1, rounding the division down.",
+    "why": "(8 000 − 256) ÷ 128 = 60.5, rounded down 60, plus 1 is 61 frames, and 61 × 20 = 1 220 numbers: a small image for the models of lesson 122."
+  },
+  {
+    "type": "mc",
+    "prompt": "The test comparing C and numpy fails on every standard deviation by the same factor, about 1.005, and on nothing else. The windows hold 100 samples. What is the cause?",
+    "options": [
+      "One side divides by n − 1 and the other by n",
+      "float on the device is less precise than float64",
+      "The two sides use different Hann windows",
+      "The accelerometer scale differs by 0.5 %"
+    ],
+    "answer": 0,
+    "feedback": [
+      "Right. √(100 ÷ 99) = 1.005: the sample and population forms differ by exactly this factor.",
+      "float rounding gives tiny, varying differences far below 0.5 %, not one constant factor.",
+      "The Hann window affects only the band energies, which pass.",
+      "A scale error would change the mean and the range too, which pass."
+    ],
+    "hint": "Which formula detail changes only the spread, by a factor that depends on n?",
+    "why": "Writing the same divisor on both sides, and testing them against each other, removes a mismatch that would otherwise shift every spread feature the model sees."
+  }
+] }
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    { "questions": [
+  {
+    "type": "number",
+    "prompt": "In <a href=\"0117-the-fpu-cmsis-dsp-and.html\">lesson 117</a>'s FFT, at what frequency does bin 40 lie for N = 512 samples at f<sub>s</sub> = 1 000 Hz, in Hz?",
+    "answer": 78.125,
+    "tolerance": 0.001,
+    "unit": "Hz",
+    "wrong": [
+      {
+        "answer": 40,
+        "feedback": "Bins are numbered, not measured in hertz: bin k lies at k × f<sub>s</sub> ÷ N."
+      },
+      {
+        "answer": 156.25,
+        "feedback": "That uses N = 256. With 512 samples the bins are 1.953 Hz apart."
+      }
+    ],
+    "hint": "Bin k lies at k × f<sub>s</sub> ÷ N.",
+    "why": "40 × 1 000 ÷ 512 = 78.125 Hz, inside this lesson's band from 60 to 100 Hz."
+  },
+  {
+    "type": "number",
+    "prompt": "A window's mean features are 0.5 g on the accelerometer's Y axis and 0.866 g on Z, with X near zero. As in <a href=\"0114-imu-and-sensor-fusion.html\">lesson 114</a>, what tilt about X do they give, in degrees?",
+    "answer": 30,
+    "tolerance": 0.01,
+    "unit": "°",
+    "wrong": [
+      {
+        "answer": 60,
+        "feedback": "That swaps the arguments: the tilt is atan2(a<sub>y</sub>, a<sub>z</sub>), not atan2(a<sub>z</sub>, a<sub>y</sub>)."
+      },
+      {
+        "answer": 0.52,
+        "feedback": "That is the angle in radians; convert to degrees."
+      }
+    ],
+    "hint": "θ = atan2(a<sub>y</sub>, a<sub>z</sub>).",
+    "why": "atan2(0.5, 0.866) = 30°. The mean features carry the wrist's orientation, which is why they differ so much from person to person."
+  }
+] }
+    </script>
+  </div>
+
+  <div class="source">
+    InvenSense <a href="https://cdn.sparkfun.com/datasheets/Components/General%20IC/PS-MPU-6000A.pdf" target="_blank" rel="noopener">MPU-6000/MPU-6050 Product Specification (PS-MPU-6000A, revision 3.1)</a>, sections 6.1 and 6.2, for the sensitivities of 131 LSB per °/s and 16 384 LSB per g at the default ranges. The <a href="https://numpy.org/doc/stable/reference/generated/numpy.std.html" target="_blank" rel="noopener">numpy documentation of std()</a> for its default divisor n.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Add the zero-crossing rate of each axis to my gesture features in C and numpy, extend the tests, and tell me whether it improves the person split."
+    Related: <a href="0117-the-fpu-cmsis-dsp-and.html">Lesson 117: The FPU, CMSIS-DSP and an FFT</a>, <a href="0119-collecting-and-labelling-data.html">Lesson 119: Collecting and labelling data</a>, and <a href="0113-digital-filtering.html">Lesson 113: Digital filtering</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
