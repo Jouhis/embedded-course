@@ -1838,6 +1838,7 @@ _Avoid_: Byte boundary (informal, and it misses the size rule)
 **Padding**:
 Unused bytes that the compiler inserts between struct members so that each member meets its alignment. A packed struct removes it.
 _Avoid_: Gap (informal)
+_Parts_: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12
 
 **Union**:
 A type whose members all start at the same address, so its size is that of its largest member. Reading a member other than the one last written is subtle in C.
@@ -2902,3 +2903,25 @@ A classifier that compares one feature with a threshold at each node and follows
 
 **Anomaly score**:
 A measure of how far a new window lies from data seen in training, usually from normal operation only. A threshold set from normal units turns it into an alarm.
+
+**ReLU**:
+The rectified linear unit, max(v, 0): keeps positive values and sets negative ones to zero. The usual nonlinearity between the layers of a neural network.
+
+**Hidden layer**:
+A layer of a neural network between the input and the output, whose values are neither features nor class scores.
+
+**Backpropagation**:
+Finding the gradient of the loss for every weight of a network by applying the chain rule layer by layer, from the output back to the input.
+
+**Mini-batch**:
+A small random group of training examples, often 32 to 256, used for one gradient-descent step instead of the whole training set.
+
+**Convolution layer**:
+A layer that slides a few small filters of learned weights along a signal (1D) or over a grid (2D), giving each filter's response at every position. Its parameters do not grow with the input's length.
+_Avoid_: Convolution (alone, for the layer)
+
+**Max pooling**:
+Keeping the largest of every few neighbouring values, which shortens a signal or grid and tolerates small shifts.
+
+**CNN (convolutional neural network)**:
+A neural network built mainly from convolution layers, usually with pooling and a final dense layer.

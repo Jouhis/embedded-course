@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neural networks in C · Embedded Systems Course</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/theme.js"></script>
+</head>
+<!-- data-lesson must match the lesson id in assets/manifest.js -->
+<body data-lesson="0122">
+<main>
+  <p class="lesson-meta"></p>
+  <h1>Neural networks in C</h1>
+  <p class="subtitle">Dense and convolutional layers, trained in numpy and run as plain loops</p>
+
+  <div class="goal">
+    By the end of this lesson you can train a small dense network and a 1D convolutional network in numpy, write their layers in C, compute the parameters and multiply-accumulates of any dense, 1D or 2D convolutional layer, and prove with tests that the C network gives the scores numpy gave.
+  </div>
+
+  <h2>From one weighted sum to layers of them</h2>
+  <p>
+    The logistic regression of <a href="0121-small-models-first.html">lesson 121</a> gives each class one weighted sum of the features. That scored 98.5 % on held-out people, but a weighted sum can only draw straight boundaries between classes, and a class like "none", spread over several clouds, needs more. <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118</a> sketched the next step, a small network of two layers, and costed it before any training.
+  </p>
+  <p>
+    This lesson builds that network and a second kind that reads the raw window directly, trains both in numpy, and runs both in C. Every layer is a loop or two over arrays, so the C stays short. The part that needs care is the agreement between C and numpy: the same weights in the same order, the same data layout and the same arithmetic.
+  </p>
+
+  <h2>Hidden layers and the ReLU</h2>
+  <p>
+    A dense layer computes one weighted sum per output, exactly like lesson 121's scores. Stacking two of them alone gains nothing, because a weighted sum of weighted sums is again a single weighted sum, so two linear layers are still one straight boundary. What makes depth useful is a nonlinear function between the layers. The common choice is the <strong>ReLU</strong>, which keeps positive values and sets negative ones to zero:
+  </p>
+  <p class="eq"><span>ReLU(v) = max(v, 0)</span><span class="eq-n">(1)</span></p>
+  <p>
+    With it, the network of lesson 118's design A reads
+  </p>
+  <p class="eq"><span>h = ReLU(W<sub>1</sub>x + b<sub>1</sub>),&nbsp;&nbsp;s = W<sub>2</sub>h + b<sub>2</sub></span><span class="eq-n">(2)</span></p>
+  <p>
+    where x is the 24 standardised features, W<sub>1</sub> a table of 16 × 24 weights, h the 16 values of the <strong>hidden layer</strong> and s the four class scores, which go through the softmax as before. Each hidden unit switches on only in part of the feature space, so the second layer can combine several straight pieces into a bent boundary. The cost is the one lesson 118 computed: 468 parameters and 448 multiply-accumulates.
+  </p>
+
+  <h2>Training a network by backpropagation</h2>
+  <p>
+    Training uses the same loss and the same gradient descent as lesson 121, so the only new question is how to find the gradient of the loss for weights that sit behind another layer. The chain rule answers it, one layer at a time from the output back, which is why the method is called <strong>backpropagation</strong>. The output layer starts as before: the gradient of the loss with respect to each score is g<sub>s</sub> = p − t, the probability minus 1 for the true class and 0 for the others.
+  </p>
+  <p>
+    A dense layer then passes the gradient back to its inputs through its own weights, g<sub>h</sub> = W<sub>2</sub><sup>T</sup>g<sub>s</sub>, and the ReLU lets it through only where its input was positive, since a unit at zero did not affect the scores. Each layer's weight gradient is the product of the gradient arriving at its output and the input it saw, the same g × x as equation 5 of lesson 121. The project's <code>host/nets.py</code> writes these steps out by hand for every layer, so each line can be read next to the C.
+  </p>
+  <p>
+    Two details differ from logistic regression. The weights cannot start at zero, because then every hidden unit would compute the same value, receive the same gradient and stay identical forever. They start as random numbers with a spread of √(2 ÷ inputs), which keeps the values neither dying out nor growing from layer to layer. And each step uses a random <strong>mini-batch</strong> of 64 windows instead of all of them, which gives many cheap, slightly noisy steps per pass over the data, with a momentum term that averages the noise out.
+  </p>
+  <table>
+    <tr><th>Model, split by person</th><th>Balanced accuracy</th><th>Parameters</th><th>Multiply-accumulates</th></tr>
+    <tr><td>logistic regression on 24 features (lesson 121)</td><td>98.5 %</td><td>100</td><td>96</td></tr>
+    <tr><td>dense 24 → 16 → 4 on 24 features</td><td>99.7 % (99.2 to 100)</td><td>468</td><td>448</td></tr>
+    <tr><td>dense 600 → 32 → 4 on the raw window</td><td>99.6 % (99.0 to 100)</td><td>19 364</td><td>19 328</td></tr>
+  </table>
+  <p>
+    The networks are measured over three splits instead of ten, since each trains for longer. The hidden layer adds about one point over logistic regression at 4.7 times the arithmetic, which is still only 30 µs per window at lesson 118's planning rate. The network on the raw window, lesson 118's design B, reaches the same accuracy with 41 times the parameters: on this data the features of <a href="0120-features.html">lesson 120</a> already hold what the classes need, and the raw network has to learn the equivalent of them from scratch.
+  </p>
+
+  <h2>Convolution in one dimension</h2>
+  <p>
+    A dense layer on a raw window gives every sample its own weight, so a gesture that starts 20 samples later meets entirely different weights. A <strong>convolution</strong> uses one small set of weights, a <strong>filter</strong>, and slides it along the window, so the same pattern gives the same response wherever it appears. For an input with c<sub>in</sub> channels and a filter of k taps per channel, output channel o at time t is
+  </p>
+  <p class="eq"><span>y<sub>o</sub>[t] = b<sub>o</sub> + Σ<sub>c</sub> Σ<sub>j</sub> w<sub>o,c,j</sub> × x<sub>c</sub>[t + j]</span><span class="eq-n">(3)</span></p>
+  <p>
+    where c runs over the input channels and j over the k taps. Each output channel has its own filter, and a layer typically has several, each free to learn a different pattern: a sharp rise on one axis, a back-and-forth on another. The signal processing filters of <a href="0113-digital-filtering.html">lesson 113</a> compute the same kind of sum, with coefficients that were designed by hand instead of learned.
+  </p>
+
+  <h2>Worked example: one convolution output by hand</h2>
+  <p>
+    Figure 1 takes two channels of five samples and one filter of three taps per channel, the same numbers as one of the project's tests. Before reading the caption, predict the output at t = 1.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 460 366" role="img" aria-label="A 1D convolution worked by hand. Input channel 0 holds 1, 2, 4, 7, 11 and channel 1 holds 0, 1, 0, 1, 0. A dashed frame marks samples 1 to 3 of both channels. Below it, the filter's taps are −1, 0, 1 for channel 0 and 1, 1, 1 for channel 1, with bias 0.5. An arrow leads from the filter to the output row, 4.5, 7.5 and 8.5 at t = 0, 1 and 2, where 7.5, the output at t = 1, is drawn thicker." style="max-width:500px">
+      <defs><marker id="ah122a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor">
+        <rect x="110" y="20" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="170" y="20" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="230" y="20" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="290" y="20" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="350" y="20" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="110" y="62" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="170" y="62" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="230" y="62" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="290" y="62" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="350" y="62" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="170" y="150" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="230" y="150" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="290" y="150" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="170" y="192" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="230" y="192" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="290" y="192" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="110" y="294" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="170" y="294" width="50" height="34" rx="3" stroke-width="2.4"/>
+        <rect x="230" y="294" width="50" height="34" rx="3" stroke-width="1.2"/>
+        <rect x="165" y="12" width="180" height="92" rx="5" stroke-width="1.2" stroke-dasharray="5 4"/>
+        <path d="M255 234 L202 286" stroke-width="1.4" marker-end="url(#ah122a)"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="14">
+        <text x="135" y="43" text-anchor="middle">1</text>
+        <text x="195" y="43" text-anchor="middle">2</text>
+        <text x="255" y="43" text-anchor="middle">4</text>
+        <text x="315" y="43" text-anchor="middle">7</text>
+        <text x="375" y="43" text-anchor="middle">11</text>
+        <text x="135" y="85" text-anchor="middle">0</text>
+        <text x="195" y="85" text-anchor="middle">1</text>
+        <text x="255" y="85" text-anchor="middle">0</text>
+        <text x="315" y="85" text-anchor="middle">1</text>
+        <text x="375" y="85" text-anchor="middle">0</text>
+        <text x="195" y="173" text-anchor="middle">−1</text>
+        <text x="255" y="173" text-anchor="middle">0</text>
+        <text x="315" y="173" text-anchor="middle">1</text>
+        <text x="195" y="215" text-anchor="middle">1</text>
+        <text x="255" y="215" text-anchor="middle">1</text>
+        <text x="315" y="215" text-anchor="middle">1</text>
+        <text x="135" y="317" text-anchor="middle">4.5</text>
+        <text x="195" y="317" text-anchor="middle">7.5</text>
+        <text x="255" y="317" text-anchor="middle">8.5</text>
+        <text x="135" y="350" text-anchor="middle">t = 0</text>
+        <text x="195" y="350" text-anchor="middle">t = 1</text>
+        <text x="255" y="350" text-anchor="middle">t = 2</text>
+        <text x="10" y="43">ch 0</text>
+        <text x="10" y="85">ch 1</text>
+        <text x="10" y="173">w, ch 0</text>
+        <text x="10" y="215">w, ch 1</text>
+        <text x="10" y="317">out</text>
+        <text x="356" y="173">b = 0.5</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. A 1D convolution with one filter of 3 taps over two channels. At t&nbsp;=&nbsp;1 the filter covers samples 1 to 3 of both channels (dashed): 0.5&nbsp;+&nbsp;(−2&nbsp;+&nbsp;0&nbsp;+&nbsp;7)&nbsp;+&nbsp;(1&nbsp;+&nbsp;0&nbsp;+&nbsp;1)&nbsp;=&nbsp;7.5. The same six weights slide along to give the other two outputs.</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li>Choose the inputs. At t = 1, equation 3 uses samples t + j for j = 0, 1, 2, so samples 1 to 3: 2, 4, 7 on channel 0 and 1, 0, 1 on channel 1.</li>
+    <li>Channel 0. −1 × 2 + 0 × 4 + 1 × 7 = 5: this filter row measures how much the signal rose across the three samples.</li>
+    <li>Channel 1. 1 × 1 + 1 × 0 + 1 × 1 = 2: this row adds up the activity.</li>
+    <li>Add the bias. 0.5 + 5 + 2 = 7.5.</li>
+    <li>Count. Five samples and three taps leave 5 − 3 + 1 = 3 outputs, at t = 0, 1 and 2, each costing 2 × 3 = 6 multiply-accumulates with the same six weights.</li>
+  </ol>
+  <p>
+    The count generalises to any 1D convolution layer without padding. Its output has n − k + 1 samples per channel, it stores P = c<sub>out</sub> × (c<sub>in</sub> × k + 1) parameters, and it needs
+  </p>
+  <p class="eq"><span>M = c<sub>out</sub> × c<sub>in</sub> × k × (n − k + 1)</span><span class="eq-n">(4)</span></p>
+  <p>
+    multiply-accumulates, where n is the input length. The parameters do not depend on n at all, which is the point of sharing them, but the arithmetic grows with every sample.
+  </p>
+
+  <h2>Pooling and the gesture CNN</h2>
+  <p>
+    Two cheap layers usually follow the convolutions. <strong>Max pooling</strong> keeps the largest of every p neighbouring outputs, which shortens the signal by a factor of p and keeps a pattern's response even if it moved by a sample or two. A <strong>global average</strong> at the end takes the mean of each channel over the whole remaining length, so the network's last dense layer sees one number per filter, however long the window and wherever in it the gesture happened. A network built from these layers is a convolutional neural network, a <strong>CNN</strong>.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 480 382" role="img" aria-label="The gesture CNN as a column of blocks whose width shows the number of samples and height the number of channels. Input 6 by 100. A convolution of 5 taps gives 8 by 96 for 23 040 multiply-accumulates. Max of 4 gives 8 by 24. A second convolution of 5 taps gives 8 by 20 for 6 400 multiply-accumulates. The average over time gives 8 numbers, and a dense layer gives the 4 scores for 32 multiply-accumulates." style="max-width:520px">
+      <defs><marker id="ah122b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor">
+        <rect x="20" y="20" width="280" height="24" rx="2" stroke-width="1.3"/>
+        <rect x="20" y="78" width="269" height="32" rx="2" stroke-width="1.3"/>
+        <rect x="20" y="144" width="67" height="32" rx="2" stroke-width="1.3"/>
+        <rect x="20" y="210" width="56" height="32" rx="2" stroke-width="1.3"/>
+        <rect x="20" y="276" width="8" height="32" rx="2" stroke-width="1.3"/>
+        <rect x="20" y="342" width="8" height="16" rx="2" stroke-width="1.3"/>
+        <path d="M30 48 V74" stroke-width="1.3" marker-end="url(#ah122b)"/>
+        <path d="M30 114 V140" stroke-width="1.3" marker-end="url(#ah122b)"/>
+        <path d="M30 180 V206" stroke-width="1.3" marker-end="url(#ah122b)"/>
+        <path d="M30 246 V272" stroke-width="1.3" marker-end="url(#ah122b)"/>
+        <path d="M30 312 V338" stroke-width="1.3" marker-end="url(#ah122b)"/>
+      </g>
+      <g fill="currentColor" font-family="JetBrains Mono, monospace">
+        <text x="318" y="32" font-size="14">input</text>
+        <text x="318" y="50" font-size="13">6 × 100</text>
+        <text x="318" y="90" font-size="14">conv, 5 taps</text>
+        <text x="318" y="108" font-size="13">8 × 96, 23 040 MAC</text>
+        <text x="318" y="156" font-size="14">max of 4</text>
+        <text x="318" y="174" font-size="13">8 × 24</text>
+        <text x="318" y="222" font-size="14">conv, 5 taps</text>
+        <text x="318" y="240" font-size="13">8 × 20, 6 400 MAC</text>
+        <text x="318" y="288" font-size="14">average</text>
+        <text x="318" y="306" font-size="13">8</text>
+        <text x="318" y="354" font-size="14">dense</text>
+        <text x="318" y="372" font-size="13">4, 32 MAC</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. The gesture CNN, one block per layer output: width shows the samples in time, height the channels. The first convolution does 78&nbsp;% of the arithmetic, because it runs on the longest signal. The average over time leaves 8 numbers whatever the window's length.</figcaption>
+  </figure>
+
+  <p>
+    The project's CNN reads the six axes of the raw window, each scaled by the training set's spread, as a 6 × 100 input. With equation 4, the first convolution of 8 filters of 5 taps costs 8 × 6 × 5 × 96 = 23 040 multiply-accumulates, and the second, after pooling, 8 × 8 × 5 × 20 = 6 400. Trained with the rotation augmentation of <a href="0119-collecting-and-labelling-data.html">lesson 119</a>, it scores 98.7 % (97.1 to 99.7) on held-out people.
+  </p>
+  <table>
+    <tr><th>Network on the raw window</th><th>Balanced accuracy</th><th>Parameters</th><th>Multiply-accumulates</th></tr>
+    <tr><td>dense 600 → 32 → 4</td><td>99.6 %</td><td>19 364</td><td>19 328</td></tr>
+    <tr><td>CNN of figure 2</td><td>98.7 %</td><td>612</td><td>29 472</td></tr>
+  </table>
+  <p>
+    The CNN needs 32 times fewer parameters than the dense network on the same input, but 1.5 times the arithmetic, because each of its few weights is used at every position. Here the gestures fill a fixed one-second window, which suits the dense network, and the features suit both. Convolutions pay off where good features are hard to write by hand and patterns can appear anywhere, which is the situation with sound.
+  </p>
+
+  <h2>Two-dimensional convolutions for spectrograms</h2>
+  <p>
+    A spectrogram from lesson 120 is a grid of time against frequency, and a spoken word shows up as a shape in it: a band that rises, a burst of high frequencies, a gap. A 2D convolution slides a small filter, typically 3 × 3, over both axes of such a grid. Equation 3 gains a second index for the filter's rows, and the output is again a grid, smaller by k − 1 in each direction. The same counting rules apply, now with the filter's area in place of k.
+  </p>
+  <p>
+    Take the 61 × 32 spectrogram of one second of sound from lesson 120. A first layer of 8 filters of 3 × 3 gives 8 grids of 59 × 30, from 80 parameters and 8 × 9 × 59 × 30 = 127 440 multiply-accumulates. After a 2 × 2 max pooling to 8 × 29 × 15, a second layer of 16 filters of 3 × 3 × 8 gives 16 × 27 × 13 outputs, from 1 168 parameters and 404 352 multiply-accumulates. A global average and a dense layer to four classes add 68 parameters and 64 multiply-accumulates.
+  </p>
+  <p>
+    The whole network stores 1 316 parameters, about 5 kB, and needs 531 856 multiply-accumulates, about 35 ms at lesson 118's planning rate. With a new one-second window every 250 ms, that is 14 % of one core, affordable but no longer negligible, and the first layer's output alone is 14 160 floats, 57 kB of RAM. Lesson 123 measures and shrinks exactly these numbers, and bench lab 19 trains such a network on recorded words. This lesson's project includes <code>conv2d()</code> and tests it against numpy.
+  </p>
+
+  <h2>The layers in C</h2>
+  <p>
+    The project's <code>src/nn.c</code> has one function per layer. Each reads one array and writes another that the caller provides, so the code allocates nothing and its memory use is visible in the declarations. Here is the 1D convolution, equation 3 as four nested loops:
+  </p>
+  <pre><code class="language-c">void conv1d(const float *in, int c_in, int len, const float *w, const float *b, int c_out, int k,
+            float *out) {
+    const int n_out = len - k + 1;
+    for (int o = 0; o &lt; c_out; o++) {
+        for (int t = 0; t &lt; n_out; t++) {
+            float s = b[o];
+            for (int c = 0; c &lt; c_in; c++) {
+                const float *x = &amp;in[c * len + t];        /* k samples of channel c from time t */
+                const float *f = &amp;w[(o * c_in + c) * k];  /* the filter's k taps for channel c */
+                for (int j = 0; j &lt; k; j++) {
+                    s += f[j] * x[j];
+                }
+            }
+            out[o * n_out + t] = s;
+        }
+    }
+}</code></pre>
+  <p>
+    The data is channel-major: all 100 samples of the first axis, then all of the second, so <code>in[c * len + t]</code> is channel c at time t. The weights are stored filter by filter, then channel by channel, then tap by tap, which is the order numpy's array <code>w[out][in][k]</code> has in memory, so the export script can write it out flat. The innermost loop runs over k neighbouring floats in both arrays, which keeps memory access sequential.
+  </p>
+  <p>
+    A network is then a fixed sequence of calls. The test builds the CNN of figure 2 like this:
+  </p>
+  <pre><code class="language-c">static void cnn_forward(const float x[6 * 100], float scores[4]) {
+    static float a[8 * 96], p[8 * 24], c[8 * 20];   /* static: 4.5 kB that stays off the stack */
+    float g[8];
+    conv1d(x, 6, 100, CNN_C1_W, CNN_C1_B, 8, 5, a);   /* 6 x 100 -&gt; 8 x 96 */
+    relu(a, 8 * 96);
+    maxpool1d(a, 8, 96, 4, p);                       /* 8 x 96 -&gt; 8 x 24 */
+    conv1d(p, 8, 24, CNN_C2_W, CNN_C2_B, 8, 5, c);    /* 8 x 24 -&gt; 8 x 20 */
+    relu(c, 8 * 20);
+    global_average(c, 8, 20, g);                     /* 8 x 20 -&gt; 8 */
+    dense(g, 8, CNN_D_W, CNN_D_B, 4, scores);         /* 8 -&gt; 4 */
+}</code></pre>
+  <p>
+    The intermediate arrays are <code>static</code> because 4.5 kB of them would be a large share of a task's stack, whose size <a href="0095-stack-sizing.html">lesson 95</a> taught you to budget. Their sizes follow from the shapes in figure 2, so the compiler checks at build time what a network library would allocate at run time. The tests run this function and the dense network on windows numpy also scored, and require every score to agree to 0.01 %.
+  </p>
+
+  <h2>Try it: the network tests</h2>
+  <p>
+    The project <code>projects/0122-neural-net-host</code> is a set of host tests with the inner loops of <code>dense()</code> and <code>conv1d()</code> still to write. Its <code>host/nets.py</code> trains the networks on the gesture data of lesson 119.
+  </p>
+  <ol class="steps">
+    <li>Run <code>python -I tools/build.py projects/0122-neural-net-host/starter --test</code> from the workspace root. Four of the seven tests fail: the two layers by hand and both whole networks.</li>
+    <li>In <code>src/nn.c</code>, complete <code>dense()</code> and run the tests. The dense layer test and the dense network now pass; the CNN still fails because it also needs <code>conv1d()</code>.</li>
+    <li>Complete <code>conv1d()</code> from equation 3. Run the tests again: <code>7 Tests 0 Failures 0 Ignored</code>.</li>
+    <li>From <code>projects/0122-neural-net-host</code>, run <code>python host/nets.py mlp</code>. It trains the dense network on three splits in a few seconds and prints its cost per layer: 468 parameters and 448 multiply-accumulates.</li>
+    <li>Run <code>python host/nets.py cnn</code>, which takes under a minute, and compare its table with figure 2. Then run <code>python host/nets.py raw</code> for design B.</li>
+    <li>Run <code>python host/nets.py export</code> to retrain both networks on one split and rewrite <code>test/nets_data.h</code>, then rebuild and rerun the tests: the C still matches the new weights.</li>
+  </ol>
+
+  <div class="win">You trained a dense network and a convolutional network in numpy, wrote their layers as plain C loops, costed dense, 1D and 2D convolutional layers from their shapes, and proved that the C networks give numpy's scores.</div>
+
+  <details class="fold mistakes"><summary><h2>Common mistakes and how to spot them</h2></summary>
+  <h3>The window in the wrong layout</h3>
+  <p>
+    The C network passes its tests but gives poor answers on the device. The recorder stores a window time-major, six axes per sample, while the CNN reads it channel-major, all samples of one axis together, so every filter slid across a mixture of axes. Transpose the window when copying it into the network's input, and add a test that starts from a window in the recorder's layout.
+  </p>
+  <h3>Weights exported in a different order</h3>
+  <p>
+    One layer's output disagrees with numpy completely while the layer before agrees. The export wrote a weight array in an order the C loop does not expect, such as a library's [k][in][out] for a loop that reads [out][in][k]. Write the expected order next to every weight array in the header, and test each layer's output separately as well as the whole network.
+  </p>
+  <h3>A missing ReLU</h3>
+  <p>
+    The C scores are close to numpy's for some windows and far off for others. One <code>relu()</code> call is missing, so negative values pass through where numpy cut them to zero; windows whose values happen to be positive still agree. Compare the network call by call with the layer list that <code>nets.py</code> prints.
+  </p>
+  <h3>Padding that differs between training and C</h3>
+  <p>
+    The output arrays are a few samples longer than the C code expects, or every score differs slightly near the start and end. The training framework padded the input with zeros to keep the length, while the C convolution uses no padding. Match the padding mode on both sides; this lesson uses none, so a layer of k taps shortens the signal by k − 1.
+  </p>
+  </details>
+
+  <details class="fold depth"><summary><h2>In real projects: frameworks, inference libraries and cheaper layers</h2></summary>
+  <p>
+    Few teams write backpropagation by hand. Python frameworks such as PyTorch and Keras compute the gradients automatically from the forward code, train on graphics cards and offer every layer type in this lesson and many more. The numpy version here is for understanding: the export step and the C tests stay the same whichever framework trains the network.
+  </p>
+  <p>
+    On the device, inference libraries take over from hand-written loops when networks grow. TensorFlow Lite for Microcontrollers, which converts models through LiteRT, interprets a model file at run time, and CMSIS-NN supplies optimised kernels for Cortex-M cores; other tools compile a trained network into plain C much like this lesson's header. All of them run the same arithmetic, and the habit of testing their output against the training framework's carries over unchanged.
+  </p>
+  <p>
+    Networks for microcontrollers also use cheaper layer types. A depthwise separable convolution filters each channel alone and then mixes channels with a 1 × 1 convolution, which cuts the arithmetic of a 3 × 3 layer with many channels by up to about a factor of 9. Batch normalisation layers, common in training, fold into the preceding layer's weights and bias before export, so the device never runs them.
+  </p>
+  </details>
+
+  <h2>Summary</h2>
+  <ul>
+    <li>A dense layer is a weighted sum per output; a nonlinearity such as the ReLU between layers is what makes depth useful.</li>
+    <li>Backpropagation finds every weight's gradient with the chain rule, from the output back, layer by layer; weights start random, not at zero.</li>
+    <li>A 1D convolution slides shared filters along the window: P = c<sub>out</sub>(c<sub>in</sub>k + 1) and M = c<sub>out</sub>c<sub>in</sub>k(n − k + 1).</li>
+    <li>Max pooling shortens a signal, and a global average makes the output independent of the window's length and of where the pattern sits.</li>
+    <li>Sharing weights cuts parameters but not arithmetic; on good features, a small dense network is often the better trade.</li>
+    <li>2D convolutions over spectrograms are the usual model for sound, and their first layer usually dominates the cost.</li>
+    <li>In C, each layer is a loop over caller-owned arrays, and the data layout and weight order must match the training code exactly.</li>
+  </ul>
+
+  <div class="widget quiz" data-title="Check your understanding">
+    <script type="application/json">
+    {
+  "questions": [
+    {
+      "type": "number",
+      "prompt": "A 1D convolution layer reads 3 channels of 50 samples with 4 filters of 7 taps and no padding. How many multiply-accumulates does it need per window?",
+      "answer": 3696,
+      "tolerance": 0,
+      "unit": "MAC",
+      "wrong": [
+        {
+          "answer": 4200,
+          "feedback": "That uses all 50 positions; without padding a filter of 7 taps fits only 50 − 7 + 1 = 44 times."
+        },
+        {
+          "answer": 84,
+          "feedback": "That is the number of weights, 4 × 3 × 7. Each is used at every one of the 44 positions."
+        }
+      ],
+      "hint": "Equation 4: c<sub>out</sub> × c<sub>in</sub> × k × (n − k + 1).",
+      "why": "4 × 3 × 7 × 44 = 3 696 multiply-accumulates from only 88 parameters: the shared weights are reused at every position."
+    },
+    {
+      "type": "number",
+      "prompt": "How many parameters does that layer, 3 channels in, 4 filters of 7 taps, store, weights and biases together?",
+      "answer": 88,
+      "tolerance": 0,
+      "unit": "parameters",
+      "wrong": [
+        {
+          "answer": 84,
+          "feedback": "Each of the 4 filters also has a bias."
+        },
+        {
+          "answer": 3696,
+          "feedback": "That is the arithmetic, not the storage: the same weights are used at every position."
+        }
+      ],
+      "hint": "P = c<sub>out</sub> × (c<sub>in</sub> × k + 1).",
+      "why": "4 × (3 × 7 + 1) = 88. The count does not depend on the window's length, which is what makes convolutions small."
+    },
+    {
+      "type": "mc",
+      "prompt": "A dense network 24 → 16 → 4 is trained with every weight starting at 0. After training, all 16 hidden units have exactly the same weights. Why?",
+      "options": [
+        "Identical units get identical gradients, so they never differ",
+        "The learning rate was too small to separate the units",
+        "The ReLU zeroes every hidden value, so no unit can learn",
+        "The data has too few classes to use 16 hidden units"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Right. With equal starting weights every unit computes the same value and gets the same update, step after step. Random starting weights break the symmetry.",
+        "A larger rate would move the identical units faster, but still identically.",
+        "At zero weights the hidden values are zero, but the output biases still learn; the units' sameness comes from the symmetry, not from the ReLU.",
+        "Four classes can use 16 units; the problem is that the units cannot become different."
+      ],
+      "hint": "Compare what two hidden units compute, and the gradient each receives, when their weights are equal.",
+      "why": "That is why training starts from small random weights, with a spread of about √(2 ÷ inputs) for ReLU layers."
+    },
+    {
+      "type": "mc",
+      "prompt": "The C CNN passes every host test with vectors from numpy. On the device it answers \"none\" for almost every gesture. The window comes straight from the recorder's buffer <code>int16_t w[100][6]</code>, scaled per axis. What is the most likely cause?",
+      "options": [
+        "The window is time-major; the network reads channel-major",
+        "Float on the device is less precise than numpy's float64",
+        "The convolution needs zero padding when run on the device",
+        "The network is too small to handle real sensor data"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Right. <code>w[100][6]</code> stores six axes per sample, while <code>conv1d()</code> expects all 100 samples of one axis together. Transpose while copying into the input.",
+        "Float rounding gives differences far below what changes a class.",
+        "Padding would have to match training; adding it on the device only would make things worse.",
+        "The tests prove the C network equals the trained one, so the difference lies in what it is fed."
+      ],
+      "hint": "The tests fed vectors that numpy had already arranged. What does the device feed?",
+      "why": "Tests that start from the recorder's own buffer layout would have caught this on the PC."
+    },
+    {
+      "type": "number",
+      "prompt": "A first 2D convolution layer has 16 filters of 3 × 3 over one 40 × 40 grid, without padding. How many output values does it produce?",
+      "answer": 23104,
+      "tolerance": 0,
+      "unit": "values",
+      "wrong": [
+        {
+          "answer": 25600,
+          "feedback": "Without padding a 3 × 3 filter fits 38 times in each direction, not 40."
+        },
+        {
+          "answer": 1444,
+          "feedback": "That is one filter's output, 38 × 38. There are 16 filters."
+        }
+      ],
+      "hint": "Each filter gives a grid of (40 − 2) × (40 − 2).",
+      "why": "16 × 38 × 38 = 23 104 floats, 92 kB: the first layer's output is often the largest buffer of a sound or image network."
+    },
+    {
+      "type": "mc",
+      "prompt": "Two models score the same on held-out people: a dense network on 600 raw samples with 19 364 parameters and 19 328 multiply-accumulates, and a CNN with 612 parameters and 29 472. The product has plenty of RAM but little flash, and a slow core. Which costs matter most, and which model wins?",
+      "options": [
+        "Flash favours the CNN, time the dense one: measure first",
+        "The CNN wins on every cost because it has fewer weights",
+        "The dense network wins on every cost: it has fewer layers",
+        "Neither cost matters, because the accuracy is the same"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Right. Parameters set the flash, multiply-accumulates set the time. The two models trade one against the other, so the binding constraint decides.",
+        "Fewer parameters mean less flash, but the CNN does 1.5 times the arithmetic.",
+        "Layer count says nothing about cost; the dense network's 19 364 parameters need 77 kB of flash.",
+        "With equal accuracy, the costs are exactly what should decide."
+      ],
+      "hint": "Which cost does each number measure?",
+      "why": "Lesson 123 turns both into measured bytes and cycles, which makes this choice a calculation."
+    }
+  ]
+}
+    </script>
+  </div>
+
+  <div class="widget quiz" data-title="Spaced review (earlier lessons)">
+    <script type="application/json">
+    {
+  "questions": [
+    {
+      "type": "number",
+      "prompt": "An FIR filter from <a href=\"0113-digital-filtering.html\">lesson 113</a> has 31 taps and runs at 1 kHz. How many multiply-accumulates does it do per second?",
+      "answer": 31000,
+      "tolerance": 0,
+      "unit": "MAC/s",
+      "wrong": [
+        {
+          "answer": 31,
+          "feedback": "That is one output. The filter produces 1 000 outputs per second."
+        },
+        {
+          "answer": 30000,
+          "feedback": "Every output uses all 31 taps, not 30."
+        }
+      ],
+      "hint": "One multiply-accumulate per tap per output.",
+      "why": "31 × 1 000 = 31 000: a 1D convolution with one channel and one filter, run continuously."
+    },
+    {
+      "type": "number",
+      "prompt": "As in <a href=\"0095-stack-sizing.html\">lesson 95</a>, a task's stack peaks at 1 400 bytes in its busiest test, and the project keeps a margin of 64 bytes. If the network's 4 480 bytes of buffers were local arrays in that task, how large would its stack have to be, in bytes?",
+      "answer": 5944,
+      "tolerance": 0,
+      "unit": "bytes",
+      "wrong": [
+        {
+          "answer": 1464,
+          "feedback": "That sizes the stack without the network's buffers, which would live on it as local arrays."
+        },
+        {
+          "answer": 5880,
+          "feedback": "That adds the buffers but leaves no margin."
+        }
+      ],
+      "hint": "Peak, plus buffers, plus margin.",
+      "why": "1 400 + 4 480 + 64 = 5 944 bytes, four times the task's own need, which is why the buffers are better static, where the linker counts them once."
+    }
+  ]
+}
+    </script>
+  </div>
+
+  <div class="source">
+    The ten cycles per multiply-accumulate and the 150 MHz clock are lesson 118's planning figures, from the <a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf" target="_blank" rel="noopener">RP2350 datasheet</a>, section 1; lesson 123 replaces them with measurements.
+  </div>
+
+  <div class="ask">
+    If you use an AI assistant in the course folder, ask it about anything unclear. Try: "Add a second hidden layer of 8 units to my dense network in nets.py and nn tests, then tell me what it costs and whether it changes the person-split accuracy."
+    Related: <a href="0118-machine-learning-on-a-microcontroller.html">Lesson 118: Machine learning on a microcontroller</a>, <a href="0121-small-models-first.html">Lesson 121: Small models first</a>, and <a href="0113-digital-filtering.html">Lesson 113: Digital filtering</a>.
+  </div>
+</main>
+<script src="../assets/manifest.js"></script>
+<script src="../assets/course.js"></script>
+</body>
+</html>
