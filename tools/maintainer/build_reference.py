@@ -46,11 +46,16 @@ PAGE = """<!DOCTYPE html>
 
 
 def inline_md(s: str) -> str:
-    s = html.escape(s, quote=False)
-    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-    s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
-    s = re.sub(r"_([^_]+)_", r"<em>\1</em>", s)
-    return s
+    # Code spans are kept as written. Outside them, as in Markdown, an underscore inside a word never starts
+    # italics, so names such as uint8_t, GPIO_BSRR_BR13 or V_GS stay as they are.
+    parts = re.split(r"(`[^`]+`)", html.escape(s, quote=False))
+    for i, part in enumerate(parts):
+        if i % 2:
+            parts[i] = "<code>" + part[1:-1] + "</code>"
+            continue
+        part = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", part)
+        parts[i] = re.sub(r"(?<![\w])_([^_]+)_(?![\w])", r"<em>\1</em>", part)
+    return "".join(parts)
 
 
 def build_glossary() -> None:

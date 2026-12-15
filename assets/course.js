@@ -1166,12 +1166,14 @@
      has a tiny dot after it that becomes an accent underline on hover, and a click opens its definition in a popover instead of leaving the
      page. Nothing in the lessons is marked up for this: assets/glossary.js (built by build_reference.py)
      holds each entry's keys, the term and its abbreviation or expansion, and the text is matched here.
-     Links already written to reference/glossary.html#id open the same popover. */
+     Links already written to reference/glossary.html#id open the same popover. design.html, with
+     data-glossary on its body, marks its sample words itself and gets only the popover. */
   const GLOSS_SKIP = "a, code, pre, kbd, samp, svg, button, input, textarea, select, summary, h1, h2, h3, h4, " +
     ".lesson-meta, .subtitle, .eq, .widget, .quiz, .gl-pop, .course-nav, .pager, .complete-bar, script, style";
 
   function loadGlossary() {
-    if (!SELF || !document.body.dataset.lesson || !document.querySelector("main")) return;
+    const body = document.body.dataset;
+    if (!SELF || !(body.lesson || "glossary" in body) || !document.querySelector("main")) return;
     const s = el("script", { src: SELF.src.replace(/course\.js(\?.*)?$/, "glossary.js") });
     s.addEventListener("load", initGlossary);
     document.body.appendChild(s);
@@ -1193,13 +1195,14 @@
     const re = new RegExp("(?<![\\p{L}\\p{N}_-])(" + keys.map(esc).join("|") + ")(?:e?s)?(?![\\p{L}\\p{N}_-])", "giu");
     const lookup = word => exact.get(word) || folded.get(word.toLowerCase());
 
-    const main = document.querySelector("main");
-    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
-      acceptNode: n => n.nodeValue.trim() && !n.parentElement.closest(GLOSS_SKIP)
-        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
-    });
     const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
+    if (document.body.dataset.lesson) {
+      const walker = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT, {
+        acceptNode: n => n.nodeValue.trim() && !n.parentElement.closest(GLOSS_SKIP)
+          ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+      });
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+    }
     nodes.forEach(node => {
       const text = node.nodeValue;
       let m, last = 0, frag = null;
@@ -1217,19 +1220,22 @@
       node.parentNode.replaceChild(frag, node);
     });
 
-    /* The box opens out of the word's underline: the underline turns down into the box's accent stripe, the
-       box wipes open to the right while the stripe is still growing, and the text comes into focus from a slight
-       blur as the wipe passes it. The two clip edges are registered custom properties (course.css), so the
-       stripe and the wipe have their own timing and overlap. Every part ends at the same moment, so closing
-       plays the opening backwards, a little quicker; only then does the word let go of its underline, which
-       shrinks back into the dot. */
+    /* The box opens out of the word's underline, and the line is one object all the way. Below the word the
+       pop draws a single line (.gl-line, an SVG path with round ends) that starts exactly on the word's
+       underline and takes it over, the word hiding its own: the line runs a little past the word's start (further
+       when the box had to move left), turns down through a rounded corner and runs down the box's left side.
+       Only then does the box open sideways from it, with its text coming into focus from a slight blur. The box's
+       clip edges and the text's focus are registered custom properties (course.css), animated here; closing
+       plays it all backwards, a little quicker, and hands the underline back to the word, which shrinks it back
+       into the dot. A tap starts the hover underline and clicks at once, so the box waits for the underline to
+       finish stretching. Links into the glossary keep their own underline and get a box with its own stripe. */
     let pop = null, anchor = null, anims = [];
     const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const close = now => {
-      if (!pop) return;
+      if (!anchor) return;
       const p = pop, a = anchor, list = anims;
       pop = anchor = null; anims = [];
-      const done = () => { p.remove(); if (a && a !== anchor) a.classList.remove("gl-open", "gl-joined"); };
+      const done = () => { if (p) p.remove(); if (a !== anchor) a.classList.remove("gl-open", "gl-joined"); };
       if (now === true || still() || !list.length) { list.forEach(x => x.cancel()); done(); return; }
       list.forEach(x => { x.reverse(); x.updatePlaybackRate(-1.25); });
       Promise.all(list.map(x => x.finished)).then(done, done);
@@ -1243,15 +1249,17 @@
       if (!m) return norm(e.term) === w ? "" : e.term;
       return norm(m[1]) === w ? m[2] : norm(m[2]) === w ? m[1] : e.term;
     };
+    // the word's own underline transitions (getAnimations also brings in the style the click just changed)
+    const underlineDone = t => Promise.all(t.getAnimations({ subtree: true })
+      .filter(x => x.effect && x.effect.pseudoElement === "::after").map(x => x.finished.catch(() => {})));
     const FLOW = "cubic-bezier(.33,1,.68,1)";
-    const open = (target, ids) => {
-      close();
-      const found = ids.map(id => byId.get(id)).filter(Boolean);
-      if (!found.length) return false;
+    const PACE = 0.7;               // every time in show() is scaled by this: lower opens faster
+    const SVG = "http://www.w3.org/2000/svg";
+
+    const show = (target, found) => {
       pop = el("div", { class: "gl-pop", role: "dialog", "aria-label": "Glossary" });
-      const box = el("div", { class: "gl-box" }), stripe = el("span", { class: "gl-stripe" });
+      const box = el("div", { class: "gl-box" });
       pop.append(el("div", { class: "gl-sh" }), box);
-      box.appendChild(stripe);
       found.forEach(e => {
         const body = el("div", { class: "gl-def" });
         body.innerHTML = e.html;                  // generated from GLOSSARY.md by build_reference.py
@@ -1263,36 +1271,87 @@
       });
       box.appendChild(el("a", { class: "gl-more", href: glossaryHref(found[0].id), text: "Open in the glossary →" }));
       document.body.appendChild(pop);
-      anchor = target;
-      anchor.classList.add("gl-open");
       const r = target.getBoundingClientRect(), vw = document.documentElement.clientWidth;
-      // near the right edge the box first gets narrower, so it can stay lined up with the word
-      if (box.offsetWidth > vw - 8 - r.left) box.style.maxWidth = Math.max(vw - 8 - r.left, 240) + "px";
-      const W = box.offsetWidth, H = box.offsetHeight;
-      const left = Math.max(8, Math.min(r.left, vw - W - 8)) + window.scrollX;
-      const below = r.bottom + H + 12 < window.innerHeight || r.top < H + 12;
-      const joined = below && Math.abs(left - (r.left + window.scrollX)) < 1;
-      pop.style.left = left + "px";
-      pop.style.top = (joined ? r.bottom + window.scrollY + 1
+      // Below the word the box starts one corner radius (8 px) left of it, so the underline under the word stays
+      // straight and the corner forms past the word's start. Near the right edge the box gets narrower, down to
+      // 240 px, to keep that place; with less room it keeps its width and moves further left, and the line runs
+      // along its top all the way.
+      const room = vw - r.left;
+      if (box.offsetWidth > room && room >= 240) box.style.maxWidth = room + "px";
+      const { width: W, height: H } = box.getBoundingClientRect();   // not offsetWidth: that rounds to whole px
+      // With no room below the word, the page scrolls up just enough for the box to fit under it (the box is in
+      // the page, so it moves with the word and the animation carries on). Only a box too tall for that opens
+      // above the word, with its own stripe, or below it when there is no room above either.
+      const short = r.bottom + H + 12 - window.innerHeight;
+      const lift = short > 0 && r.top - short >= 8 ? short : 0;
+      const below = short <= 0 || lift > 0 || r.top < H + 12;
+      const joined = below && target.classList.contains("gl-term");
+      // The word's underline is 2 px thick from 1 px above the word's bottom, drawn where it falls (its ends are
+      // round, so it is not snapped to device pixels); the line is drawn the same way in the same place.
+      const t = 2;
+      const left = Math.min(joined ? Math.max(0, r.left - 8) : r.left, vw - W - 8);
+      pop.style.left = left + window.scrollX + "px";
+      pop.style.top = (joined ? r.bottom + 1 + window.scrollY
         : below ? r.bottom + window.scrollY + 6 : r.top + window.scrollY - H - 6) + "px";
-      if (joined) { pop.classList.add("gl-joined"); target.classList.add("gl-joined"); }
+      let path = null, from = 0, turned = 0;
+      if (joined) {
+        // In the pop's coordinates: the underline runs from x0 to x1 just above the box, the corner's centre line
+        // has radius R (its inside matches the box's 6 px corner), and the stripe ends at the box's bottom. The
+        // path starts at the word's end, so the dash grows from there; a round end reaches t/2 past its point.
+        const x0 = r.left - left, x1 = r.right - left, c = t / 2;
+        const R = Math.max(2, Math.min(7, x0 - c));
+        const svg = document.createElementNS(SVG, "svg");
+        svg.setAttribute("class", "gl-line");
+        svg.setAttribute("width", x1); svg.setAttribute("height", H + t);
+        svg.style.top = -t + "px";
+        path = document.createElementNS(SVG, "path");
+        path.setAttribute("d", `M${x1 - c} ${c}H${c + R}A${R} ${R} 0 0 0 ${c} ${c + R}V${H + c}`);
+        path.setAttribute("stroke-width", t);
+        svg.appendChild(path);
+        pop.appendChild(svg);
+        from = x1 - x0 - t;                                   // the word's underline: what is drawn at first
+        turned = x1 - c - (c + R) + Math.PI * R / 2;          // up to the end of the corner
+        pop.classList.add("gl-joined"); target.classList.add("gl-joined");
+      } else {
+        box.prepend(el("span", { class: "gl-stripe" }));
+      }
       if (!below) pop.style.setProperty("--sb", "4px");    // above the word the shadow must not fall on it
-      if (still()) return true;
+      if (lift) window.scrollBy({ top: lift, behavior: still() ? "auto" : "smooth" });
+      if (still()) return;
 
-      // The stripe grows from the word's side (down when the box is below it, up when above), and the wipe
-      // starts while it is still growing. Times in ms; the shadow's clip edge ends 16 px and --sb past the box's.
-      const col = joined ? 13 : 5, grow = below ? "--gl-cb" : "--gl-ct";
+      // Times in ms, before PACE. The line runs on to the end of the corner, speeding up into the drop, which
+      // then eases out; nothing of the box shows until the line is at full length, and then the box opens
+      // sideways from it. A box with its own stripe keeps a column as wide as the stripe while it grows from
+      // the word's side (down below it, up above it). The shadow's clip edge ends 16 px and --sb past the box's.
+      const col = joined ? 0 : 3, grow = below ? "--gl-cb" : "--gl-ct";
       pop.style.setProperty("--kx", 1 + 16 / (W - col));
       if (below) pop.style.setProperty("--ky", 1 + 36 / H);
+      const run = path ? Math.min(240, 60 + (turned - from) * 0.45) : 0;
       const parts = [
-        [pop, [{ [grow]: H + "px" }, { [grow]: "0px" }], 0, 200, FLOW],
-        [pop, [{ "--gl-cr": W - col + "px" }, { "--gl-cr": "0px" }], 85, 290, FLOW],
+        [pop, [{ [grow]: H + "px" }, { [grow]: "0px" }], run, 200, FLOW],
+        [pop, [{ "--gl-cr": W - col + "px" }, { "--gl-cr": "0px" }], run + 200, 290, FLOW],
       ];
-      [...box.children].filter(c => c !== stripe).forEach((c, i) => parts.push(
-        [c, [{ opacity: 0, filter: "blur(3px)" }, { opacity: 1, filter: "blur(0)" }], 130 + i * 45, 220, "ease-out"]));
+      if (path) {
+        const all = path.getTotalLength(), gap = " " + (all + 20) + "px";
+        parts.push([path, [
+          { strokeDasharray: from + "px" + gap, easing: "cubic-bezier(.5,0,.85,.5)" },
+          { strokeDasharray: turned + "px" + gap, offset: run / (run + 200), easing: FLOW },
+          { strokeDasharray: all + "px" + gap }], 0, run + 200, "linear"]);
+      }
+      [...box.children].filter(c => !c.classList.contains("gl-stripe")).forEach((c, i) => parts.push(
+        [c, [{ "--gl-f": 0 }, { "--gl-f": 1 }], run + 260 + i * 45, 220, "ease-out"]));
       const end = Math.max(...parts.map(([, , start, dur]) => start + dur));
       anims = parts.map(([node, frames, start, dur, easing]) => node.animate(frames,
-        { delay: start, duration: dur, endDelay: end - start - dur, easing, fill: "both" }));
+        { delay: start * PACE, duration: dur * PACE, endDelay: (end - start - dur) * PACE, easing, fill: "both" }));
+    };
+    const open = (target, ids) => {
+      close();
+      const found = ids.map(id => byId.get(id)).filter(Boolean);
+      if (!found.length) return false;
+      anchor = target;
+      target.classList.add("gl-open");
+      const go = () => { if (anchor === target && !pop) show(target, found); };
+      if (still()) go(); else underlineDone(target).then(go);
       return true;
     };
 
@@ -1308,7 +1367,12 @@
       close();
     });
     document.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
-    window.addEventListener("resize", () => close(true));
+    // Only a change of width moves the words: on phones scrolling shows and hides the address bar, which
+    // changes only the height, and must not close the box.
+    let width = document.documentElement.clientWidth;
+    window.addEventListener("resize", () => {
+      if (document.documentElement.clientWidth !== width) { width = document.documentElement.clientWidth; close(true); }
+    });
   }
 
   /* The search box (assets/search.js) is loaded after the page is built. */
