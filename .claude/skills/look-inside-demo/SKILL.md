@@ -63,6 +63,12 @@ One widget card built with the kit, in this layout. The viewBox is 1200 wide; he
   separate things a learner can follow one by one. A continuous process (a 100 Hz control loop, water
   heating, wheel slip under CAN traffic every few ms) gets `I.frame(box, { step: false, ... })`: Pause only,
   no Back, no Step; do not invent marks to force one (drone, kettle, brakes).
+- **Motion the kit gives for free**: the lit code lines are one bar that slides between lines; a RAM line
+  whose value changes after holding still 0.5 s glows (so pass the same markup when nothing changed); the
+  newest UART line slides in; a state machine pulses the new state and flows the edge it took; while
+  paused, the analyzer ticks each step point in its window. A label drawn over a line gets class `halo`
+  (outlined in the background colour). Do not name scene classes after the kit's HTML classes (`run`,
+  `bar`, `said`, `seg`, `pane`, `sec`, `tx`, `dot`): a demo's CSS would reach the toolbar.
 - **Keys** come with the run controls: with focus in the demo, → Step, ← Back, Space or P Play/Pause
   (the kit makes the box focusable). A demo needs no key code of its own for these.
 - **Line numbers**: `I.code` draws them in a quiet gutter and starts the code 15 px further right, so keep
