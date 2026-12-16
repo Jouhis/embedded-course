@@ -92,6 +92,10 @@ run on a clock that moves only while the model does.
 The drone's code highlight reached 4 px from its card's edge (the other demos keep 10 to 34 px). It now
 ends where the card's text column ends.
 
+### 11. The code bar never trails
+When the lit line changes again within 0.3 s (a fast speed, the reset demo at 4×), the bar jumps instead
+of sliding, so it is always on the line that is drawn bright. Single changes, as in a Step, still slide.
+
 ## Ideas left out, for you to decide
 
 - **Thumbnails in the gallery.** Each card on `inside/index.html` could show a still of its scene instead

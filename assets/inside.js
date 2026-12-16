@@ -120,7 +120,7 @@
   .ins .code text{font-family:var(--mono);font-size:10.5px;fill:var(--muted)}
   .ins .code text,.ins .var text,.ins .log text{white-space:pre}
   .ins .code rect{fill:transparent}
-  .ins .code text{transition:fill .2s}
+  .ins .code text{transition:fill .12s}
   .ins .code .on text{fill:var(--fg)}
   .ins .code .hl g{transition:transform .28s cubic-bezier(.3,.7,.3,1),opacity .2s}
   .ins .code .hl rect{transition:height .28s cubic-bezier(.3,.7,.3,1)}
@@ -450,9 +450,9 @@
                                              hm: S("rect", { class: "hm", x: o.x - 6, y: 0, width: 2, height: lh, rx: 1 }), shown: false };
       b.append(h.hb, h.hm); hl.append(b); bars.push(h); return h;
     };
-    const place = (h, top, n) => {
+    const place = (h, top, n, snap) => {
       const ty = `translate(0px, ${top}px)`, ht = n * lh;
-      if (!h.shown) {          // a bar that comes back appears where it is needed, then fades in; it does not fly in
+      if (!h.shown || snap) {  // a bar that comes back appears where it is needed, then fades in; it does not fly in
         h.b.style.transition = "none"; h.hb.style.transition = h.hm.style.transition = "none";
         h.b.style.transform = ty; h.hb.style.height = h.hm.style.height = ht + "px";
         h.b.getBoundingClientRect();
@@ -461,7 +461,7 @@
       h.hb.setAttribute("height", ht); h.hm.setAttribute("height", ht);
       h.b.setAttribute("opacity", 1); h.shown = true;
     };
-    let lit = "";
+    let lit = "", litT = -1e9;
     o.lines.forEach((l, i) => {
       const r = S("g"), y = o.y + i * lh;
       r.append(S("rect", { x: o.x - 6, y: y - lh + 4, width: o.w, height: lh, rx: 3 }));
@@ -474,13 +474,16 @@
       const key = on.join();
       if (key === lit) return;
       lit = key;
+      // lines that change faster than the slide (a fast speed) jump, so the bar never trails the lit text
+      const now = performance.now(), snap = now - litT < 300;
+      litT = now;
       rows.forEach((r, i) => cls(r, on.includes(i) ? "on" : ""));
       const runs = [];
       [...on].filter(i => i >= 0 && i < rows.length).sort((a, b) => a - b).forEach(i => {
         const r = runs[runs.length - 1];
         if (r && i === r[0] + r[1]) r[1]++; else if (!r || i >= r[0] + r[1]) runs.push([i, 1]);
       });
-      runs.forEach(([i, n], k) => place(bars[k] || bar(), o.y + i * lh - lh + 4, n));
+      runs.forEach(([i, n], k) => place(bars[k] || bar(), o.y + i * lh - lh + 4, n, snap));
       bars.slice(runs.length).forEach(h => { h.b.setAttribute("opacity", 0); h.shown = false; });
     } };
   }
