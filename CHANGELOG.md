@@ -20,7 +20,8 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Pressed again while it plays, Step jumps there; where nothing will happen until you press something, it says
   so. **Back** returns at once to the step point before, with the scene, the code, the analyzer trace and the
   UART log together, up to 200 points back, also from where you paused while it played. The drone, the kettle
-  and the brakes have Pause only: they are continuous processes with no next event worth a Step.
+  and the brakes have Pause only: they are continuous processes with no next event worth a Step. With
+  the demo in focus (click anywhere in it), → is Step, ← is Back, and Space or P is Play/Pause.
 - **Line numbers on code.** Every code block of three lines or more in the lessons has quiet line numbers in a
   gutter that stays put when the code scrolls sideways, and the copy button and a selection leave them out.
   Logs, tool output and shell commands have none. The code panels of the Look inside demos are numbered too.

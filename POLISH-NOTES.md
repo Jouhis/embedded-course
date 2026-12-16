@@ -54,3 +54,8 @@ A script measured every visible label in all 19 scenes after the main action (La
 any two that overlap and any that runs past its card's edge. Two were found and fixed: the drone's
 battery label and voltage sat 10 px apart and touched; the brakes controller's subtitle touched its
 ACCEL pin label (the chip's name moved up). Nothing runs past a card edge.
+
+### 6. Keyboard: → Step, ← Back, Space Play/Pause
+Click anywhere in a demo, then → steps, ← goes back, and Space (or P) plays and pauses, the same keys
+as the course's step-through figures. Space on a focused button still presses that button. The button
+tooltips name the keys. The paused readout is shorter, so it fits in two lines on a phone.

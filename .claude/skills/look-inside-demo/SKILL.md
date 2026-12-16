@@ -63,6 +63,8 @@ One widget card built with the kit, in this layout. The viewBox is 1200 wide; he
   separate things a learner can follow one by one. A continuous process (a 100 Hz control loop, water
   heating, wheel slip under CAN traffic every few ms) gets `I.frame(box, { step: false, ... })`: Pause only,
   no Back, no Step; do not invent marks to force one (drone, kettle, brakes).
+- **Keys** come with the run controls: with focus in the demo, → Step, ← Back, Space or P Play/Pause
+  (the kit makes the box focusable). A demo needs no key code of its own for these.
 - **Line numbers**: `I.code` draws them in a quiet gutter and starts the code 15 px further right, so keep
   every line within the card (about 44 characters at the usual width). `nums: false` for a listing that
   has addresses of its own or whose `<text>` elements the demo rewrites by index.

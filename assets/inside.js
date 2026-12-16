@@ -24,6 +24,7 @@
   const NS = "http://www.w3.org/2000/svg";
   const CSS = `
   .ins{padding:0;overflow:hidden}
+  .ins:focus{outline:none}
   .ins svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
   .ins .bar{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;padding:.65rem .9rem;border-bottom:1px solid var(--rule);background:var(--code-bg)}
   .ins .bar:not(.tr){align-items:flex-start;gap:.7rem 2rem}
@@ -271,10 +272,10 @@
     // While a Step plays, this button keeps saying Play (pressing it plays on freely), so nothing in the row
     // changes width or text for the length of a Step: only the dot beside the readout pulses.
     const pause = E("button", { type: "button", class: "pp", "aria-pressed": "false", onclick: () => r.set(r.going ? false : !r.paused) });
-    const step = E("button", { type: "button", title: "Play to the next step point, then pause (press again to jump there)",
+    const step = E("button", { type: "button", title: "Play to the next step point, then pause (→)",
                                onclick: () => { if (r.going) r.rush++; else { r.going = true; r.paused = false; r.goT = 0; } show(); } },
                    [icon(ICON.step), "Step"]);
-    const back = E("button", { type: "button", title: "Back to the step point before this one",
+    const back = E("button", { type: "button", title: "Back to the step point before this one (←)",
                                onclick: () => { r.going = false; r.paused = true; r.back++; show(); } }, [icon(ICON.back), "Back"]);
     const tx = E("span", { class: "tx" });
     r.saidEl = E("span", { class: "said", "aria-live": "polite" }, [E("i", { class: "dot", "aria-hidden": "true" }), tx]);
@@ -289,7 +290,8 @@
       }
       cls(pause, r.paused && !r.going ? "on" : "");
       cls(step, r.going ? "on" : "");
-      step.title = r.going ? "Jump to the next step point now" : "Play to the next step point, then pause";
+      step.title = r.going ? "Jump to the next step point now (→)" : "Play to the next step point, then pause (→)";
+      pause.title = (p ? "Play" : "Pause") + " (Space)";
       // while a Step plays, the readout keeps the last point's text (dimmed) instead of swapping in a status line
       const t = r.going ? null : r.paused ? r.said || "Paused. Step plays to the next step point; Back goes to the one before."
                                           : "Playing. Pause, then Step or go Back one step point at a time.";
@@ -305,6 +307,17 @@
     r.set = p => { r.paused = p; r.going = false; if (!p) r.said = ""; show(); };
     r.stop = said => { r.paused = true; r.going = false; r.said = said; show(); };
     box.__run = lastRun = r;
+    /* Keys, as in the course's step-through figures, while focus is in the demo (click anywhere in it):
+       → Step, ← Back, Space or P Play/Pause. Space on a focused button presses that button instead. */
+    if (!box.hasAttribute("tabindex")) box.tabIndex = -1;
+    box.addEventListener("keydown", e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+      const onBtn = e.target.closest && e.target.closest("button");
+      const press = b => { e.preventDefault(); if (!b.disabled) b.click(); };
+      if (e.key === "ArrowRight" && stepping) press(step);
+      else if (e.key === "ArrowLeft" && stepping) press(back);
+      else if ((e.key === " " && !onBtn) || e.key === "p" || e.key === "P") press(pause);
+    });
     return E("span", { class: "run" }, stepping ? [pause, back, step] : [pause]);
   }
   /* Keep a caption on the same line as the control after it when the toolbar wraps. */
