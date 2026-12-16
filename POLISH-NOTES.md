@@ -65,3 +65,15 @@ While a demo is paused, every step point inside the analyzer's window has a smal
 faint dashed line down through the lanes; the newest is in the accent colour. You see where each Step
 stopped against the signals (in Interrupts: the TIM2 entry, the ISR and the return sit inside the
 HANDLER pulse). The ticks are hidden while the demo plays, and they come back with Back.
+
+### 8. Kettle bubbles stop when paused
+The bubbles near boiling ran on the wall clock, so they kept rising while the demo was paused. They now
+run on a clock that moves only while the model does.
+
+### 9. Checked by script, nothing to fix
+- Every label against every line and outline in all 19 scenes (rendered twice, text only and drawing only,
+  counting pixels inked in both, as the lesson figure check does): no label sits on a wire or outline. The
+  only hits were lit code lines on their own highlight bar.
+- Back gives exactly the model the matching Step started from, in all 16 stepping demos, after all of the
+  changes above.
+- No demo's CSS uses a fixed colour; every colour follows the light and dark themes.

@@ -229,7 +229,10 @@
     function sample() { la.push(m.t, { temp: Math.max(0, Math.min(110, m.temp)), duty: m.lifted ? 0 : m.duty, btn: m.t - m.btnT < 0.3 ? 0 : 1, onBase: m.lifted ? 0 : 1, fault: m.state === "FAULT" ? 1 : 0 }); }
 
     // ---------------------------------------------------------------- drawing
+    let bubT = 0, bubNow = null, bubMt = null;   // the bubbles' clock: wall time that runs only while the model does
     function render(now) {
+      if (bubNow !== null && m.t !== bubMt) bubT += now - bubNow;
+      bubNow = now; bubMt = m.t;
       const lift = kTop();
       dyn.kettle.setAttribute("transform", `translate(0 ${lift})`);
       const top = WY.bot - (WY.bot - WY.full) * m.mass;
@@ -238,9 +241,9 @@
       const hot = m.mass > 0 && m.T > 85;
       dyn.bubs.forEach((b, i) => {
         if (!hot) { b.style.display = "none"; return; }
-        const ph = ((now / 1000) * (0.6 + (m.T - 85) / 15) + i / 7) % 1;
+        const ph = ((bubT / 1000) * (0.6 + (m.T - 85) / 15) + i / 7) % 1;
         b.style.display = "";
-        b.setAttribute("cx", 225 + ((i * 53) % 180) + 4 * Math.sin(now / 200 + i));
+        b.setAttribute("cx", 225 + ((i * 53) % 180) + 4 * Math.sin(bubT / 200 + i));
         b.setAttribute("cy", 480 - ph * (480 - top - 6));
       });
       dyn.steam.style.display = m.mass > 0 && m.T >= 99.5 ? "" : "none";
