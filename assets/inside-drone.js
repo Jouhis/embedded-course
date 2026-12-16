@@ -128,7 +128,7 @@
       labels: [["vbat < 10 V", (SX + SW + SX2) / 2, 79, "mid"], ["throttle 0", SX2 + 66, 124, ""]] });
     s.append(S("text", { class: "t s", x: SX, y: 196 }, "LAND ramps the throttle to 0 over 4 s"));
     I.section(s, { x: SX, x2: RX, y: 226, title: "CONTROL LOOP · PID and fusion", lessons: [115, 114], sep: true });
-    const code = I.code(s, { x: SX, y: 248, w: 330, lines: [
+    const code = I.code(s, { x: SX, y: 248, w: RX - SX + 8, lines: [
       "void imu_irq(void) {          // DRDY",
       "  gyro = spi_read(GYRO_X);",
       "  acc  = spi_read(ACC_X);",

@@ -77,3 +77,7 @@ run on a clock that moves only while the model does.
 - Back gives exactly the model the matching Step started from, in all 16 stepping demos, after all of the
   changes above.
 - No demo's CSS uses a fixed colour; every colour follows the light and dark themes.
+
+### 10. Drone code bar
+The drone's code highlight reached 4 px from its card's edge (the other demos keep 10 to 34 px). It now
+ends where the card's text column ends.
