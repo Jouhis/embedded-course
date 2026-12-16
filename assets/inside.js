@@ -80,6 +80,9 @@
   .ins .t.h{font-size:10px;fill:var(--muted);letter-spacing:.06em}
   .ins .t.big{font-weight:700;font-size:18px;fill:var(--muted)}
   .ins .t.mid{text-anchor:middle} .ins .t.end{text-anchor:end}
+  .ins .pins .pin-l{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 3;opacity:.45}
+  .ins .pins .pin-t{fill:var(--muted);opacity:.7}
+  .ins .pins .now{stroke:var(--accent);fill:var(--accent);opacity:.9}
   .ins .halo{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
   .ins .t.acc{fill:var(--accent)} .ins .t.bad{fill:var(--bad)} .ins .t.good{fill:var(--good)} .ins .t.warn{fill:var(--warn)}
   .ins .w{fill:none;stroke:var(--muted);stroke-opacity:.55;stroke-width:1.4;stroke-linejoin:round;transition:stroke .2s}
@@ -604,6 +607,11 @@
     });
     const hist = [];
     let tNow = null, tSteps = -1, rate = 0, rawNow = -Infinity, shown = -Infinity;   // this trace's clock
+    /* Step points on the timeline: a sample taken after a step point carries a flag, and while the demo is
+       paused each flagged time in the window gets a faint tick (the newest in accent), so the trace shows
+       where each Step stopped. Hidden while it plays. */
+    const pinG = S("g", { class: "pins" }); svg.append(pinG);
+    let pinMarks = marks, pinKey = "";
     made.push({ save: () => hist.slice(), load: h => {                       // for Back: the trace as it was
       hist.length = 0; hist.push(...h); tNow = null; rawNow = shown = -Infinity; } });
     const head = E("div", { class: "la-head" }, [E("span", { text: o.title || "Logic analyzer" }), E("span", { text: o.note || "" })]);
@@ -611,7 +619,8 @@
       els: [head, E("div", { class: "pane" }, [svg])],
       /* Keeps one sample older than the window, so the trace starts at the left edge with the right level. */
       push(t, sig) {
-        hist.push([t, sig]); while (hist.length > 1 && hist[1][0] < t - secs) hist.shift(); },
+        const pt = marks !== pinMarks; pinMarks = marks;
+        hist.push(pt ? [t, sig, 1] : [t, sig]); while (hist.length > 1 && hist[1][0] < t - secs) hist.shift(); },
       clear() { hist.length = 0; },
       /* A new window length (a demo whose speed spans decades keeps the window a few wall seconds long). */
       setSecs(sx) { if (sx === secs) return; secs = sx; if (W < 900) grid(4, 2); else grid(steps0); },
@@ -638,6 +647,17 @@
         if (f) now = Math.max(now + f.lead * rate, shown);  // never step back when a clock pauses
         shown = now;
         const t0 = now - secs, X = t => Math.max(x0, x1 - (now - t) / secs * (x1 - x0));
+        const xs = f && f.pins ? hist.filter(h => h[2] && h[0] >= t0).slice(-40).map(h => X(h[0]).toFixed(1)) : [];
+        const key = xs.join();
+        if (key !== pinKey) {
+          pinKey = key;
+          pinG.textContent = "";
+          xs.forEach((x, i) => {
+            const last = i === xs.length - 1;
+            pinG.append(S("line", { class: "pin-l" + (last ? " now" : ""), x1: x, x2: x, y1: 6, y2: n * lh + 6 }),
+                        S("path", { class: "pin-t" + (last ? " now" : ""), d: `M${x - 3.5} 0 H${+x + 3.5} L${x} 5 Z` }));
+          });
+        }
         let k = 0;
         while (k < hist.length && hist[k][0] < t0) k++;
         const vis = hist.slice(Math.max(0, k - 1));
@@ -817,7 +837,7 @@
           }
         }
       }
-      frameCtx = { lead: acc, steps: n, tick: o.tick };
+      frameCtx = { lead: acc, steps: n, tick: o.tick, pins: stepping && run.paused && !run.going };
       try { o.render(now); } finally { frameCtx = null; }
       if (stepping) run.showBack();
       last = now;

@@ -59,3 +59,9 @@ ACCEL pin label (the chip's name moved up). Nothing runs past a card edge.
 Click anywhere in a demo, then → steps, ← goes back, and Space (or P) plays and pauses, the same keys
 as the course's step-through figures. Space on a focused button still presses that button. The button
 tooltips name the keys. The paused readout is shorter, so it fits in two lines on a phone.
+
+### 7. Step points marked on the logic analyzer
+While a demo is paused, every step point inside the analyzer's window has a small tick at the top and a
+faint dashed line down through the lanes; the newest is in the accent colour. You see where each Step
+stopped against the signals (in Interrupts: the TIM2 entry, the ISR and the return sit inside the
+HANDLER pulse). The ticks are hidden while the demo plays, and they come back with Back.
