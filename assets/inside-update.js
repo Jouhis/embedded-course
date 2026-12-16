@@ -25,11 +25,11 @@
   .update .cell.bad{fill:var(--bad-soft);stroke:var(--bad)}
   .update .cell.boot{fill:var(--good-soft);stroke:var(--good)}
   .update .fill{fill:var(--warn)}
-  .update .run{fill:none;stroke:var(--good);stroke-width:2.5}
+  .update .slotrun{fill:none;stroke:var(--good);stroke-width:2.5}
   .update .fbox{fill:none;stroke:var(--rule);stroke-width:1.2;stroke-dasharray:5 4}
   .update .led{fill:var(--bg);stroke:var(--muted);stroke-width:1.2} .update .led.on{fill:var(--good);stroke:var(--good)}
   .update .psu{fill:var(--code-bg);stroke:var(--muted);stroke-width:1.2} .update .psu.off{stroke:var(--bad);fill:var(--bad-soft)}
-  .update .bar{fill:var(--accent)}`;
+  .update .dlbar{fill:var(--accent)}`;
 
   const W = 1200, H = 640, NS = 12, CW = 34, MX = 150;
   const CHIP = { x: 640, y: 200, w: 160, h: 250 };
@@ -57,7 +57,7 @@
     s.append(S("rect", { class: "tool", x: 40, y: 20, width: 260, height: 90, rx: 8 }), S("text", { class: "t h", x: 54, y: 40 }, "UPDATE TOOL · LAPTOP"));
     dyn.toolTxt = S("text", { class: "t", x: 54, y: 62 }); dyn.toolTxt2 = S("text", { class: "t s", x: 54, y: 80 });
     s.append(dyn.toolTxt, dyn.toolTxt2, S("rect", { class: "fbox", x: 54, y: 90, width: 230, height: 8 }));
-    dyn.bar = S("rect", { class: "bar", x: 54, y: 90, height: 8, width: 0 }); s.append(dyn.bar);
+    dyn.bar = S("rect", { class: "dlbar", x: 54, y: 90, height: 8, width: 0 }); s.append(dyn.bar);
     dyn.psu = S("rect", { class: "psu", x: 470, y: 130, width: 120, height: 50, rx: 6 }); s.append(dyn.psu, S("text", { class: "t s mid", x: 530, y: 152 }, "power supply"));
     dyn.psuTxt = S("text", { class: "t s mid", x: 530, y: 168 }); s.append(dyn.psuTxt);
     dyn.led = S("circle", { class: "led", cx: 760, cy: 126, r: 9 }); s.append(dyn.led, S("text", { class: "t s", x: 774, y: 130 }, "status LED"));
@@ -74,7 +74,7 @@
         dyn.cells[sl].push(r); dyn.fills[sl].push(f); s.append(r, f);
       }
       s.append(S("text", { class: "t s mid", x: MX + CW / 2, y: ROWS[sl] + 18 }, "hdr"));
-      dyn["run" + sl] = S("rect", { class: "run", x: MX - 4, y: ROWS[sl] - 4, width: NS * (CW + 2) + 6, height: 36, rx: 5 }); s.append(dyn["run" + sl]);
+      dyn["run" + sl] = S("rect", { class: "slotrun", x: MX - 4, y: ROWS[sl] - 4, width: NS * (CW + 2) + 6, height: 36, rx: 5 }); s.append(dyn["run" + sl]);
     });
     s.append(S("text", { class: "t s", x: 54, y: ROWS.meta + 18 }, "METADATA ×2"));
     for (let i = 0; i < 2; i++) { const r = S("rect", { class: "cell", x: MX + i * 220, y: ROWS.meta, width: 214, height: 28, rx: 3 }); const tx = S("text", { class: "t s", x: MX + i * 220 + 8, y: ROWS.meta + 18 }); dyn.meta.push([r, tx]); s.append(r, tx); }

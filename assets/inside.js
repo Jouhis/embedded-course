@@ -60,7 +60,7 @@
   .ins .run button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
   .ins .run .pp{min-width:4.4rem;justify-content:center}
   .ins .run button:disabled{opacity:.4;cursor:default;border-color:var(--rule);color:var(--fg)}
-  .ins .run svg{width:.7rem;height:.7rem;fill:currentColor;flex:none}
+  .ins .run svg{width:.7rem;height:.7rem;fill:currentColor;stroke:none;flex:none}
   .ins .pane{padding:.4rem .6rem}
   .ins .capg{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.4rem}
   .ins .pane.fw,.ins .swipe{display:none}
@@ -115,14 +115,28 @@
   .ins .code text{font-family:var(--mono);font-size:10.5px;fill:var(--muted)}
   .ins .code text,.ins .var text,.ins .log text{white-space:pre}
   .ins .code rect{fill:transparent}
-  .ins .code .on rect{fill:var(--accent-soft)}
+  .ins .code text{transition:fill .2s}
   .ins .code .on text{fill:var(--fg)}
+  .ins .code .hl g{transition:transform .28s cubic-bezier(.3,.7,.3,1),opacity .2s}
+  .ins .code .hl rect{transition:height .28s cubic-bezier(.3,.7,.3,1)}
+  .ins .code .hl .hb{fill:var(--accent-soft)}
+  .ins .code .hl .hm{fill:var(--accent)}
+  @media (prefers-reduced-motion:reduce){.ins .code .hl g,.ins .code .hl rect{transition:none}}
   .ins .code text.ln,.ins .code .on text.ln{font-size:8.5px;fill:var(--muted);opacity:.55;text-anchor:end;user-select:none}
   .ins .var{font-family:var(--mono);font-size:11px;fill:var(--fg)}
   .ins .var .k{fill:var(--muted)} .ins .var .v{fill:var(--accent);font-weight:700}
   .ins .var .b1{fill:var(--accent);font-weight:700} .ins .var .b0{fill:var(--muted)} .ins .var .bad{fill:var(--bad);font-weight:700}
   .ins .log{font-family:var(--mono);font-size:10px;fill:var(--muted)}
-  .ins .log .new{fill:var(--fg)}
+  .ins .log .new{fill:var(--fg);animation:ins-new .35s ease-out}
+  @keyframes ins-new{from{opacity:0;transform:translateX(-6px)}}
+  .ins .var .chg-bg{fill:var(--accent);fill-opacity:0}
+  .ins .var .chg{animation:ins-chg 1.1s ease-out}
+  @keyframes ins-chg{from{fill-opacity:.28}to{fill-opacity:0}}
+  .ins .st.in rect{animation:ins-in .7s ease-out}
+  @keyframes ins-in{from{stroke-width:5}}
+  .ins .arr.on.fresh{stroke-dasharray:5 4;animation:ins-flow .7s linear infinite}
+  .ins .p1{fill:var(--muted);opacity:.6}
+  @media (prefers-reduced-motion:reduce){.ins .log .new,.ins .var .chg,.ins .st.in rect,.ins .arr.on.fresh{animation:none}}
   .ins .lan{stroke:var(--accent);stroke-width:1.5;fill:var(--accent-soft)}
   .ins .lan.pwm{stroke:var(--warn);fill:var(--warn-soft)} .ins .lan.bad{stroke:var(--bad);fill:var(--bad-soft)} .ins .lan.good{stroke:var(--good);fill:var(--good-soft)}
   .ins .lan.ana{fill:none}
@@ -357,6 +371,7 @@
   function chip(svg, o) {
     const { x, y, w, h } = o, g = S("g");
     g.append(S("rect", { class: "chip", x, y, width: w, height: h, rx: 8 }));
+    if (o.dot !== false) g.append(S("circle", { class: "p1", cx: x + 9, cy: y + 9, r: 2.2 }));   // pin 1, as on a real package
     (o.left || []).forEach(([py, n]) => g.append(S("line", { class: "pin", x1: x - 10, x2: x, y1: py, y2: py }), S("text", { class: "t s", x: x + 8, y: py + 3 }, n)));
     (o.right || []).forEach(([py, n]) => g.append(S("line", { class: "pin", x1: x + w, x2: x + w + 10, y1: py, y2: py }), S("text", { class: "t s end", x: x + w - 8, y: py + 3 }, n)));
     (o.top || []).forEach(([px, n]) => g.append(S("line", { class: "pin", x1: px, x2: px, y1: y - 10, y2: y }), S("text", { class: "t s mid", x: px, y: y + 16 }, n)));
@@ -395,10 +410,15 @@
       g.append(S("rect", { x, y, width: w, height: h, rx: 6 }), S("text", { x: x + w / 2, y: y + h / 2 + 4 }, (o.names && o.names[n]) || n));
       boxes[n] = g; svg.append(g);
     }
+    let cur = null, curEdge = null, inT = -1e9, edgeT = -1e9;
     return {
       set(state, edge) {
-        for (const n in boxes) cls(boxes[n], "st" + (stop.includes(n) ? " stop" : "") + (n === state ? " on" : ""));
-        for (const k in arrows) cls(arrows[k], "arr" + (k === edge ? " on" : ""));
+        const now = performance.now();
+        if (state !== cur) { if (cur !== null) inT = now; cur = state; }
+        if (edge !== curEdge) { if (edge) edgeT = now; curEdge = edge; }
+        const fresh = now - inT < 700, flowing = now - edgeT < 1600;
+        for (const n in boxes) cls(boxes[n], "st" + (stop.includes(n) ? " stop" : "") + (n === state ? " on" + (fresh ? " in" : "") : ""));
+        for (const k in arrows) cls(arrows[k], "arr" + (k === edge ? " on" + (flowing ? " fresh" : "") : ""));
       } };
   }
   /* A few lines of code; set([i, j]) lights the lines that run now. Line numbers sit in a narrow gutter at x,
@@ -406,6 +426,25 @@
      <text> elements a demo rewrites by index. */
   function code(svg, o) {
     const g = S("g", { class: "code" }), lh = o.lh || 16, rows = [], nums = o.nums !== false;
+    const hl = S("g", { class: "hl" }), bars = [];
+    g.append(hl);
+    const bar = () => {
+      const b = S("g", { opacity: 0 }), h = { b, hb: S("rect", { class: "hb", x: o.x - 6, y: 0, width: o.w, height: lh, rx: 3 }),
+                                             hm: S("rect", { class: "hm", x: o.x - 6, y: 0, width: 2, height: lh, rx: 1 }), shown: false };
+      b.append(h.hb, h.hm); hl.append(b); bars.push(h); return h;
+    };
+    const place = (h, top, n) => {
+      const ty = `translate(0px, ${top}px)`, ht = n * lh;
+      if (!h.shown) {          // a bar that comes back appears where it is needed, then fades in; it does not fly in
+        h.b.style.transition = "none"; h.hb.style.transition = h.hm.style.transition = "none";
+        h.b.style.transform = ty; h.hb.style.height = h.hm.style.height = ht + "px";
+        h.b.getBoundingClientRect();
+        h.b.style.transition = h.hb.style.transition = h.hm.style.transition = "";
+      } else { h.b.style.transform = ty; h.hb.style.height = h.hm.style.height = ht + "px"; }
+      h.hb.setAttribute("height", ht); h.hm.setAttribute("height", ht);
+      h.b.setAttribute("opacity", 1); h.shown = true;
+    };
+    let lit = "";
     o.lines.forEach((l, i) => {
       const r = S("g"), y = o.y + i * lh;
       r.append(S("rect", { x: o.x - 6, y: y - lh + 4, width: o.w, height: lh, rx: 3 }));
@@ -414,16 +453,50 @@
       rows.push(r); g.append(r);
     });
     svg.append(g);
-    return { g, set(on) { rows.forEach((r, i) => cls(r, on.includes(i) ? "on" : "")); } };
+    return { g, set(on) {
+      const key = on.join();
+      if (key === lit) return;
+      lit = key;
+      rows.forEach((r, i) => cls(r, on.includes(i) ? "on" : ""));
+      const runs = [];
+      [...on].filter(i => i >= 0 && i < rows.length).sort((a, b) => a - b).forEach(i => {
+        const r = runs[runs.length - 1];
+        if (r && i === r[0] + r[1]) r[1]++; else if (!r || i >= r[0] + r[1]) runs.push([i, 1]);
+      });
+      runs.forEach(([i, n], k) => place(bars[k] || bar(), o.y + i * lh - lh + 4, n));
+      bars.slice(runs.length).forEach(h => { h.b.setAttribute("opacity", 0); h.shown = false; });
+    } };
   }
   /* Variables in RAM, one <text> per line, written as markup (use k, v, bits). */
   const k = x => `<tspan class="k">${esc(x)}</tspan>`;
   const v = (x, c) => `<tspan class="${c || "v"}">${esc(x)}</tspan>`;
   const bits = (val, n, lit) => { let s = ""; for (let b = n - 1; b >= 0; b--) { const on = val >> b & 1; s += `<tspan class="b${lit === 0 ? 1 - on : on}">${on}</tspan>`; } return "0b" + s; };
+  /* A line whose value changes after it held still for STILL ms gets a short glow behind it, so a flag that
+     flips or a counter that steps is seen; a value that changes all the time (a running count) does not. */
+  const STILL = 500;
   function ram(svg, x, y, lh) {
     const g = S("g", { class: "var", "data-x": x }); svg.append(g);
-    let last = "";
-    return { set(lines) { const html = lines.map((l, i) => `<text x="${x}" y="${y + i * (lh || 19)}" xml:space="preserve">${l}</text>`).join(""); if (html !== last) { g.innerHTML = html; last = html; } } };
+    const step = lh || 19, rows = [];
+    return { set(lines) {
+      const now = performance.now();
+      lines.forEach((l, i) => {
+        let r = rows[i];
+        if (!r) {
+          r = rows[i] = { glow: S("rect", { class: "chg-bg", x: x - 4, y: y + i * step - 13, height: 17, rx: 3, width: 0 }),
+                          t: S("text", { x, y: y + i * step, "xml:space": "preserve" }), html: null, at: -1e9 };
+          g.append(r.glow, r.t);
+        }
+        if (l === r.html) return;
+        const first = r.html === null;
+        r.t.innerHTML = l; r.html = l;
+        if (!first && now - r.at > STILL) {
+          r.glow.setAttribute("width", Math.ceil(r.t.getComputedTextLength ? r.t.getComputedTextLength() + 8 : 200));
+          r.glow.classList.remove("chg"); r.glow.getBoundingClientRect(); r.glow.classList.add("chg");
+        }
+        r.at = now;
+      });
+      rows.slice(lines.length).forEach(r => { if (r.html !== "") { r.t.innerHTML = ""; r.html = ""; } });
+    } };
   }
   /* The UART log: the newest n lines, each with a timestamp. fmt(t) formats the time. */
   function uart(svg, o) {
