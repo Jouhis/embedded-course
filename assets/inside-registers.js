@@ -118,7 +118,7 @@
     // the button with the pad's pull-up
     const bx = colX(14) + 7;
     s.append(S("path", { class: "res", d: `M${bx} 404 H${bx - 40} V394 l-6 -3 l12 -6 l-12 -6 l12 -6 l-6 -3 V356` }));
-    T(bx - 48, 346, "t s end", "3V3"); T(bx - 52, 388, "t s end", "pull-up");
+    T(bx - 48, 362, "t s end", "3V3"); T(bx - 52, 390, "t s end", "pull-up");   // 3V3 below the register box edge
     const btn = S("rect", { class: "btn", x: bx - 24, y: 430, width: 48, height: 30, rx: 6 });
     s.append(S("path", { class: "w", d: `M${bx} 418 V430 M${bx} 460 V480 h-10 h20` }), btn);
     T(bx, 449, "t s mid", "press"); T(bx - 30, 452, "t s end", "GP14 button"); T(bx - 30, 466, "t s end", "to ground");

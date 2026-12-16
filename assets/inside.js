@@ -79,6 +79,7 @@
   .ins .t.h{font-size:10px;fill:var(--muted);letter-spacing:.06em}
   .ins .t.big{font-weight:700;font-size:18px;fill:var(--muted)}
   .ins .t.mid{text-anchor:middle} .ins .t.end{text-anchor:end}
+  .ins .halo{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
   .ins .t.acc{fill:var(--accent)} .ins .t.bad{fill:var(--bad)} .ins .t.good{fill:var(--good)} .ins .t.warn{fill:var(--warn)}
   .ins .w{fill:none;stroke:var(--muted);stroke-opacity:.55;stroke-width:1.4;stroke-linejoin:round;transition:stroke .2s}
   .ins .w.bus{stroke-width:2.6}

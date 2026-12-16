@@ -91,10 +91,10 @@
       states: { BOOT: [SX, 64], RUN: [SX2, 64], VERIFY: [SX, 136], DOWNLOAD: [SX2, 136], TRIAL: [MID, 196] },
       paths: { "BOOT>RUN": `M${SX + SW} 74 H${SX2 - 2}`, "RUN>DOWNLOAD": `M${SX2 + 60} 92 V134`, "DOWNLOAD>VERIFY": `M${SX2} 150 H${SX + SW + 2}`,
                "VERIFY>BOOT": `M${SX + 30} 136 V94`, "VERIFY>RUN": `M${SX + SW - 6} 136 L${SX2 + 6} 94`,
-               "BOOT>TRIAL": `M${SX} 84 H${SX - 10} V210 H${MID - 2}`, "TRIAL>BOOT": `M${MID} 216 H${SX - 16} V78 H${SX - 2}`,
+               "BOOT>TRIAL": `M${SX} 84 H${SX - 8} V204 H${MID - 2}`, "TRIAL>BOOT": `M${MID} 216 H${SX - 14} V76 H${SX - 2}`,
                "TRIAL>RUN": `M${MID + SW} 210 H${SX2 + SW + 10} V78 H${SX2 + SW + 2}` },
       labels: [["image ok", (SX + SW + SX2) / 2, 69, "mid"], ["update", SX2 + 66, 116, ""], ["last chunk", (SX + SW + SX2) / 2, 166, "mid"],
-               ["CRC ok", SX + 36, 116, ""], ["bad", SX + SW + 4, 128, ""], ["confirmed", SX2 + SW + 8, 194, "end"], ["no confirm", SX - 6, 236, ""]] });
+               ["CRC ok", SX + 36, 116, ""], ["bad", SX + SW + 4, 128, ""], ["confirmed", SX2 + SW + 8, 194, "end"], ["no confirm", SX + 2, 229, ""]] });
     I.section(s, { x: SX, x2: RX, y: 262, title: "RAM", lessons: [20, 107], sep: true });
     const ram = I.ram(s, SX, 286);
     I.section(s, { x: SX, x2: RX, y: 444, title: "UART LOG", lessons: [53], sep: true });

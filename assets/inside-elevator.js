@@ -275,7 +275,10 @@
       const cb = fy(m.p), ct = cb - CAR.h;
       dyn.car.setAttribute("transform", `translate(0 ${ct})`);
       dyn.rope.setAttribute("y2", ct);
-      dyn.cable.setAttribute("d", `M330 ${cb} C330 ${cb + 30} 365 ${(cb + 590) / 2} 365 570 V590 H570 V380 H${CHIP.x - 10}`);
+      // the travelling cable hangs in a U from the car to a fixed point halfway up the shaft wall; its length is
+      // fixed, so the loop's bottom moves half as far as the car; from the wall it runs down to the controller
+      const yb = (270 + cb + 360) / 2;
+      dyn.cable.setAttribute("d", `M322 ${cb} V${yb - 10} Q322 ${yb} 332 ${yb} Q342 ${yb} 342 ${yb - 10} V360 H350 V590 H570 V380 H${CHIP.x - 10}`);
       const half = (CAR.w - 14) / 2, open = m.door * (half - 3);
       dyn.dl.setAttribute("width", half - open); dyn.dr.setAttribute("x", CAR.x + 7 + half + open); dyn.dr.setAttribute("width", half - open);
       dyn.person.style.display = m.person > 0 && m.door > 0.05 ? "" : "none";

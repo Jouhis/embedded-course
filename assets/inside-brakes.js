@@ -56,7 +56,8 @@
     const dyn = { tyres: [], treads: [], nodes: [], hyd: [] };
 
     // ---- hydraulic lines (around the body) and the CAN bus
-    const HY = ["M485 380 V170 H440", "M470 430 H440", "M500 440 V560 H165 V170 H180", "M530 440 V580 H150 V430 H180"];
+    // FL runs outside RL, so the two lines down the left side nest without crossing
+    const HY = ["M485 380 V170 H440", "M470 430 H440", "M530 440 V580 H150 V170 H180", "M500 440 V560 H165 V430 H180"];
     const order = [0, 1, 2, 3];   // FL, FR, RL, RR use the paths below
     const hydPath = { 0: HY[2], 1: HY[0], 2: HY[3], 3: HY[1] };
     order.forEach(i => { const p = S("path", { class: "hyd", d: hydPath[i] }); dyn.hyd[i] = p; s.append(p); });
@@ -65,7 +66,8 @@
     dyn.bus = S("path", { class: "w bus", d: `M310 128 V462 M310 128 V60 H700 V${CHIP.y - 10}` });
     s.append(dyn.valveW);
     // ---- the car
-    s.append(S("rect", { class: "body", x: 200, y: 110, width: 220, height: 370, rx: 36 }), S("rect", { class: "glassw", x: 220, y: 196, width: 180, height: 22, rx: 6 }));
+    s.append(S("rect", { class: "body", x: 200, y: 110, width: 220, height: 370, rx: 36 }), S("path", { class: "glassw", d: "M226 221 L240 193 H380 L394 221 Z" }),     // windscreen
+             S("path", { class: "glassw", d: "M230 368 H390 L380 390 H240 Z" }));      // rear window
     s.append(S("text", { class: "t s mid", x: 262, y: 104 }, "front"));
     WH.forEach((w, i) => {
       const t = S("rect", { class: "tyre", x: w.x, y: w.y, width: 26, height: 60, rx: 6 });

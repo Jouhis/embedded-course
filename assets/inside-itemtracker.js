@@ -60,7 +60,7 @@
     phoneG.append(scr, S("text", { class: "t s mid", x: 240, y: 42 }, "phone"));
     s.append(phoneG);
     const rangeLine = S("line", { class: "rng", x1: TAG_TOP_X, y1: TAG.y, x2: px(), y2: PHONE_BOTTOM });
-    const dl = S("text", { class: "t b", x: 0, y: 0 });
+    const dl = S("text", { class: "t b halo", x: 0, y: 0 });
     s.append(rangeLine, dl);
 
     // ---- the tag
@@ -102,14 +102,14 @@
     I.card(s, { ...CARD, from: CHIP });
     I.section(s, { x: SX, x2: RX, y: 46, title: "STATE MACHINE · switch (state)", lessons: [56] });
     const sm = I.stateMachine(s, {
-      w: SW, states: { SLEEP: [SX, 74], ADVERTISE: [SX2, 74], RANGING: [SX, 140], RINGING: [SX2, 140] },
+      w: SW, states: { SLEEP: [SX, 82], ADVERTISE: [SX2, 82], RANGING: [SX, 146], RINGING: [SX2, 146] },
       paths: {
-        "SLEEP>ADVERTISE": `M${SX + SW} 88 H${SX2 - 2}`,
-        "ADVERTISE>SLEEP": `M${SX2 + 30} 74 V62 H${SX + 30} V72`,
-        "SLEEP>RANGING": `M${SX + 24} 102 V136`,
-        "RANGING>SLEEP": `M${SX + 72} 136 V102`,
-        "SLEEP>RINGING": `M${SX + 100} 102 L${SX2 + 20} 136` },
-      labels: [["timer", (SX + SW + SX2) / 2, 82, "mid"], ["done", (SX + SX2) / 2, 56, "mid"], ["find on", SX + 80, 124, ""]] });
+        "SLEEP>ADVERTISE": `M${SX + SW} 96 H${SX2 - 2}`,
+        "ADVERTISE>SLEEP": `M${SX2 + 30} 82 V70 H${SX + 30} V80`,
+        "SLEEP>RANGING": `M${SX + 24} 110 V144`,
+        "RANGING>SLEEP": `M${SX + 72} 144 V112`,
+        "SLEEP>RINGING": `M${SX + 100} 110 L${SX2 + 20} 144` },
+      labels: [["timer", (SX + SW + SX2) / 2, 90, "mid"], ["done", (SX + SX2) / 2, 65, "mid"], ["find on", SX + 80, 131, ""]] });
     s.append(S("text", { class: "t s", x: SX, y: 192 }, "ring: the tag's button. Ends after 2 s."));
     I.section(s, { x: SX, x2: RX, y: 226, title: "RAM", lessons: [20], sep: true });
     const ram = I.ram(s, SX, 248);

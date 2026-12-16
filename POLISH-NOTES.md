@@ -28,3 +28,16 @@ icons now set `stroke:none` themselves, so a demo's CSS cannot reach them again.
   1.6 s, then stays lit.
 - **Chips have a pin-1 dot** in the top-left corner, as on a real package.
 - All of these respect "reduce motion" in the OS settings.
+
+### 3. Clutter fixed in five scenes
+- **Item tracker:** the state diagram moved down 8 px, so its "done" label no longer touches the card
+  heading; the distance label ("3.0 m") has a halo, so the dashed range line no longer runs through it.
+  The halo is a kit class (`halo`) that any label over a line can use.
+- **Registers:** "3V3" over the pull-up moved below the dashed register box; it was drawn on its edge.
+- **Update:** the two loop arrows on the left of the state diagram are further apart, and "no confirm" no
+  longer touches the RAM section's rule.
+- **Brakes:** the front-left and rear-left brake lines crossed at the rear wheel; FL now runs outside RL,
+  so they nest. The grey bar in the car is now a windscreen, with a rear window to match.
+- **Elevator:** the travelling cable was a diagonal across the shaft. It now hangs in a U from the car to
+  a fixed point halfway up the wall, and the bottom of the loop moves half as far as the car, as a real
+  one does.
