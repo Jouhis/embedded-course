@@ -9,6 +9,16 @@ names the page to open to see it. Delete this file before merging.
 Open the pages from the repo folder in a browser (file:// is fine). Every Look inside page is under `inside/`.
 Try light and dark (the theme button) and a phone width (browser dev tools, 390 px).
 
+## A five-minute tour
+
+1. `inside/interrupts.html`: press the button, then Pause and press → a few times. Watch the highlight
+   slide in the code card, `flag` glow in RAM, the new UART line slide in, and the ticks on the analyzer.
+   Press ← to go back. Click Play and the ticks disappear.
+2. `inside/buses.html`: I2C, then Send the byte at ½×: each bit on SDA carries its 1 or 0; the ACK is green.
+3. `inside/elevator.html`: call floor 3 and watch the travelling cable's loop follow the car at half speed.
+4. `inside/brakes.html`: the car outline and the brake lines.
+5. Any page at 390 px wide: the toolbar row no longer jumps while a Step plays.
+
 ## Changes
 
 ### 1. Bug: the update demo coloured the toolbar icons (inside/update.html)
@@ -81,3 +91,20 @@ run on a clock that moves only while the model does.
 ### 10. Drone code bar
 The drone's code highlight reached 4 px from its card's edge (the other demos keep 10 to 34 px). It now
 ends where the card's text column ends.
+
+## Ideas left out, for you to decide
+
+- **Thumbnails in the gallery.** Each card on `inside/index.html` could show a still of its scene instead
+  of the icon. That means 19 images in two themes, regenerated whenever a scene changes, so I did not add
+  binary files without asking.
+- **Busier chips.** Several MCU boxes are mostly empty inside. Filling them (peripheral blocks, a die
+  outline) would look richer, but each demo's pin labels sit close to the edge, so it needs per-demo
+  layout work.
+- **A glow on active wires.** It needs an SVG filter, and a blur filter is what caused the iPhone
+  glossary flash, so active wires stay as flowing dashes.
+
+## Branches
+
+- `0.3.1`: one local commit on top of main (0e9414e), the Step/Back/line-number work plus the toolbar
+  twitch fix. Not pushed. Undo with `git reset --soft HEAD~1` on that branch if you want it uncommitted.
+- `polish`: this branch, on top of `0.3.1`. Not pushed. Delete this file before merging.
