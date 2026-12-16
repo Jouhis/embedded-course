@@ -91,8 +91,8 @@
     dyn.dot = S("circle", { class: "stkd", cx: 95, cy: 347, r: 5 });
     s.append(dyn.stk, dyn.dot);
     dyn.bat = S("rect", { class: "box", x: 40, y: 376, width: 130, height: 38, rx: 5 });
-    dyn.batT = S("text", { class: "t s", x: 50, y: 400 }, "");
-    s.append(dyn.bat, dyn.batT, S("text", { class: "t s", x: 50, y: 390 }, "battery (3 cells)"));
+    dyn.batT = S("text", { class: "t s", x: 50, y: 405 }, "");
+    s.append(dyn.bat, dyn.batT, S("text", { class: "t s", x: 50, y: 391 }, "battery (3 cells)"));
 
     // ---- the MCU
     I.chip(s, { ...CH, name: "MCU", sub: "control loop · 10 ms", labelAt: [CH.x + CH.w / 2 + 14, 358],

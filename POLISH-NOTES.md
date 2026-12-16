@@ -48,3 +48,9 @@ icons now set `stroke:none` themselves, so a demo's CSS cannot reach them again.
 - **Earbuds:** the empty UART log said "waiting for the first packet…" while packets were visibly
   arriving (arrivals are step points, not log lines). It now says "nothing logged yet: no drops or
   underruns".
+
+### 5. Every label checked by script
+A script measured every visible label in all 19 scenes after the main action (Labels off), looking for
+any two that overlap and any that runs past its card's edge. Two were found and fixed: the drone's
+battery label and voltage sat 10 px apart and touched; the brakes controller's subtitle touched its
+ACCEL pin label (the chip's name moved up). Nothing runs past a card edge.

@@ -83,7 +83,7 @@
     s.append(S("rect", { class: "blk", x: 470, y: 380, width: 90, height: 60, rx: 5 }), S("text", { class: "t s mid", x: 515, y: 406 }, "valve"), S("text", { class: "t s mid", x: 515, y: 420 }, "block"));
     dyn.read = S("text", { class: "rd", x: 20, y: 28, "xml:space": "preserve" }); dyn.read2 = S("text", { class: "rd", x: 20, y: 46, "xml:space": "preserve" });
     s.append(dyn.read, dyn.read2);
-    I.chip(s, { ...CHIP, name: "MCU", sub: "brake controller", labelAt: [720, 330], left: [[333, "ACCEL"], [410, "VALVE[3:0]"]], top: [[700, "CAN"]] });
+    I.chip(s, { ...CHIP, name: "MCU", sub: "brake controller", labelAt: [720, 290], left: [[333, "ACCEL"], [410, "VALVE[3:0]"]], top: [[700, "CAN"]] });
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
