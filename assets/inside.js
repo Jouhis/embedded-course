@@ -291,7 +291,7 @@
       cls(step, r.going ? "on" : "");
       step.title = r.going ? "Jump to the next step point now" : "Play to the next step point, then pause";
       // while a Step plays, the readout keeps the last point's text (dimmed) instead of swapping in a status line
-      const t = r.going ? null : r.paused ? r.said || "Paused. Step plays to the next step point, Back returns to the one before."
+      const t = r.going ? null : r.paused ? r.said || "Paused. Step plays to the next step point; Back goes to the one before."
                                           : "Playing. Pause, then Step or go Back one step point at a time.";
       if (t !== null && t !== shownT) { shownT = t; tx.textContent = t; tx.title = t; }
       r.saidEl.classList.toggle("on", r.paused || r.going);
