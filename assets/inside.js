@@ -14,6 +14,9 @@
  *   const la = I.analyzer({...});           la.push(t, sig); la.draw(t)
  *   I.loop({ tick, speed, step, sample, render });                     a fixed-step simulation loop
  *
+ * The Speed and Labels controls go into a second toolbar with Pause and Step (runCtl), and the loop of the same
+ * widget obeys them: Step runs the model to the next thing the firmware does (mark).
+ *
  * Lesson links come from window.COURSE_MANIFEST, so a renumbered lesson keeps its link.
  */
 (function () {
@@ -22,7 +25,21 @@
   const CSS = `
   .ins{padding:0;overflow:hidden}
   .ins svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
-  .ins .bar{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;justify-content:space-between;padding:.65rem .9rem;border-bottom:1px solid var(--rule);background:var(--code-bg)}
+  .ins .bar{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;padding:.65rem .9rem;border-bottom:1px solid var(--rule);background:var(--code-bg)}
+  .ins .bar:not(.tr){align-items:flex-start;gap:.7rem 2rem}
+  .ins .sec{display:flex;flex-direction:column;gap:.35rem;min-width:0}
+  .ins .sec-t{font-family:var(--mono);font-size:.64rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--fg);opacity:.7}
+  .ins .bar.tr{padding:.45rem .9rem;background:var(--bg);gap:.5rem 1.1rem}
+  .ins .said{flex:1 1 14rem;min-width:0;display:flex;align-items:center;gap:.4rem;font-family:var(--mono);font-size:.72rem;line-height:1.35;color:var(--muted)}
+  .ins .said{min-height:calc(2 * 1.35em)}
+  .ins .said .tx{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;transition:opacity .15s}
+  .ins .said.on{color:var(--accent)}
+  .ins .said .dot{flex:none;width:.45rem;height:.45rem;border-radius:50%;background:currentColor;opacity:0;transition:opacity .15s}
+  .ins .said.go .dot{opacity:1;animation:ins-go .7s ease-in-out infinite alternate}
+  .ins .said.go .tx{opacity:.55}
+  @keyframes ins-go{from{transform:scale(.6);opacity:.35}to{transform:scale(1);opacity:1}}
+  @media (prefers-reduced-motion:reduce){.ins .said.go .dot{animation:none}}
+  .ins .lbl{margin-left:auto}
   .ins .grp{display:inline-flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-family:var(--sans);font-size:.78rem;color:var(--muted)}
   .ins .cap{font-family:var(--mono);font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 .15rem 0 .3rem}
   .ins .fb{font-family:var(--mono);font-weight:700;font-size:.85rem;min-width:2.1rem;height:2.1rem;padding:0 .4rem;border-radius:1.05rem;border:1px solid var(--rule);background:var(--bg);color:var(--fg);cursor:pointer;transition:all .15s}
@@ -34,11 +51,18 @@
   .ins .act.stop:hover{background:var(--bad);color:var(--bg)}
   .ins .act:disabled{opacity:.4;cursor:default;border-color:var(--rule);color:var(--muted);background:var(--bg)}
   .ins .seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bg)}
-  .ins .seg button{font-family:var(--mono);font-size:.72rem;padding:.3rem .55rem;border:0;border-right:1px solid var(--rule);background:none;color:var(--muted);cursor:pointer}
+  .ins .seg button{white-space:nowrap;font-family:var(--mono);font-size:.72rem;padding:.3rem .55rem;border:0;border-right:1px solid var(--rule);background:none;color:var(--muted);cursor:pointer}
   .ins .seg button:last-child{border-right:0}
   .ins .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
+  .ins .run{display:inline-flex;gap:.3rem}
+  .ins .run button{display:inline-flex;align-items:center;gap:.3rem;font-family:var(--sans);font-size:.75rem;font-weight:600;height:1.75rem;padding:0 .55rem;border-radius:6px;border:1px solid var(--rule);background:var(--bg);color:var(--fg);cursor:pointer;touch-action:manipulation}
+  .ins .run button:hover{border-color:var(--accent);color:var(--accent)}
+  .ins .run button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+  .ins .run .pp{min-width:4.4rem;justify-content:center}
+  .ins .run button:disabled{opacity:.4;cursor:default;border-color:var(--rule);color:var(--fg)}
+  .ins .run svg{width:.7rem;height:.7rem;fill:currentColor;flex:none}
   .ins .pane{padding:.4rem .6rem}
-  .ins .capg{display:inline-flex;align-items:center;gap:.4rem}
+  .ins .capg{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.4rem}
   .ins .pane.fw,.ins .swipe{display:none}
   .ins.narrow .pane.scene{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .ins.narrow .pane.scene svg{min-width:40rem}
@@ -46,7 +70,7 @@
   .ins.narrow .pane.fw svg{max-width:26rem;margin:0 auto}
   .ins.narrow .swipe.need{display:block;margin:0;padding:.1rem .9rem .5rem;font-family:var(--sans);font-size:.75rem;color:var(--muted)}
   .ins.narrow .zoom{display:none}
-  @media (max-width:40rem){.ins .bar{padding:.55rem .6rem;gap:.5rem .8rem}}
+  @media (max-width:40rem){.ins .bar{padding:.55rem .6rem;gap:.5rem .8rem}.ins .bar:not(.tr){gap:.6rem 1.2rem}.ins .said{flex-basis:100%;order:5}.ins .lbl{margin-left:0}}
   .ins .la-head{display:flex;flex-wrap:wrap;gap:.2rem 1rem;justify-content:space-between;align-items:baseline;padding:.55rem .9rem 0;border-top:1px solid var(--rule);font-family:var(--mono);font-size:.7rem;color:var(--muted)}
   .ins .la-head span:first-child{text-transform:uppercase;letter-spacing:.05em}
   .ins .t{fill:var(--fg);font-family:var(--mono);font-size:11px}
@@ -93,6 +117,7 @@
   .ins .code rect{fill:transparent}
   .ins .code .on rect{fill:var(--accent-soft)}
   .ins .code .on text{fill:var(--fg)}
+  .ins .code text.ln,.ins .code .on text.ln{font-size:8.5px;fill:var(--muted);opacity:.55;text-anchor:end;user-select:none}
   .ins .var{font-family:var(--mono);font-size:11px;fill:var(--fg)}
   .ins .var .k{fill:var(--muted)} .ins .var .v{fill:var(--accent);font-weight:700}
   .ins .var .b1{fill:var(--accent);font-weight:700} .ins .var .b0{fill:var(--muted)} .ins .var .bad{fill:var(--bad);font-weight:700}
@@ -120,6 +145,10 @@
     (kids || []).forEach(c => el.append(c));
     return el;
   }
+  /* Step points: a UART line (unless logged quiet) or a demo's I.mark("text"). Step plays the model until this
+     count moves and shows `why`, the text, beside the speed. */
+  let marks = 0, why = "";
+  const mark = w => { marks++; why = w; };
   const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   /* Set a class only when it changes, so CSS animations are not restarted every frame. */
   const cls = (el, c) => { if (el.getAttribute("class") !== c) el.setAttribute("class", c); };
@@ -158,24 +187,110 @@
   const cap = text => E("span", { class: "cap", text });
   const btn = (text, onclick, c) => E("button", { class: "act" + (c ? " " + c : ""), type: "button", text, onclick });
   const pill = (text, onclick, label) => E("button", { class: "fb", type: "button", text, onclick, "aria-label": label || text });
+  /* A segmented control. A click on one that is a setting of the demo (not Speed or Labels, which frame() marks
+     __view) bumps settingsVer, and the loop forgets its Back history: an older state under the new setting
+     would show a model the controls no longer describe. */
+  let settingsVer = 0;
+  const setting = () => { settingsVer++; };          // the same, for a setting a demo keeps outside its model
   function seg(opts, init, on) {
     const el = E("div", { class: "seg", role: "group" });
+    el.__vals = opts.map(o => o[0]);
     opts.forEach(([v, t]) => {
       const b = E("button", { type: "button", text: t, "aria-pressed": String(v === init), onclick: () => {
-        [...el.children].forEach(c => { c.classList.toggle("on", c === b); c.setAttribute("aria-pressed", String(c === b)); }); on(v); } });
+        [...el.children].forEach(c => { c.classList.toggle("on", c === b); c.setAttribute("aria-pressed", String(c === b)); });
+        if (!el.__view) settingsVer++;
+        on(v); } });
       if (v === init) b.classList.add("on");
       el.append(b);
     });
     return el;
   }
-  /* The widget's frame: a toolbar (groups of elements), the scene, and an optional analyzer. */
+  /* The widget's frame: two toolbars, the scene, and an optional analyzer.
+     o.bar is a list of sections, each a list of controls; a section that starts with a string gets that title
+     ("Driver", "Break it"). The Speed and Labels pairs (I.cap + I.seg) are taken out of whatever section holds
+     them and go into the second toolbar, the same on every page: Pause or Play, Step, Speed, what the last Step
+     stopped at, Labels. */
   function frame(box, o) {
     box.classList.add("ins");
-    if (o.bar) box.append(E("div", { class: "bar" }, o.bar.map(g => E("div", { class: "grp" }, pairCaps(g)))));
+    if (o.bar) {
+      const take = name => {
+        for (const g of o.bar) {
+          const i = g.findIndex(el => el && el.classList && el.classList.contains("cap") && el.textContent === name);
+          if (i >= 0) return g.splice(i, 2);
+        }
+        return null;
+      };
+      const speed = take("Speed"), labels = take("Labels");
+      if (speed) speed[1].__view = true;
+      if (labels) labels[1].__view = true;
+      const secs = o.bar.filter(g => g.some(el => typeof el !== "string")).map(g => {
+        const title = typeof g[0] === "string" ? g[0] : "", items = title ? g.slice(1) : g;
+        return E("div", { class: "sec" }, [...(title ? [E("span", { class: "sec-t", text: title })] : []),
+                                          E("div", { class: "grp" }, pairCaps(items))]);
+      });
+      if (secs.length) box.append(E("div", { class: "bar" }, secs));
+      const tr = [];
+      if (speed && speed[1].__vals) tr.push(runCtl(box, speed[1], o.step !== false));
+      if (speed) tr.push(E("span", { class: "capg" }, speed));
+      if (box.__run && box.__run.stepping) tr.push(box.__run.saidEl);
+      if (labels) tr.push(E("span", { class: "capg lbl" }, labels));
+      if (tr.length) box.append(E("div", { class: "bar tr" }, tr));
+    }
     const pane = E("div", { class: "pane scene" }, [o.scene]);
     box.append(pane);
     if (o.analyzer) box.append(...o.analyzer.els);
     if (o.scene.__card) narrowLayout(box, pane, o.scene, o.scene.__card, o.analyzer);
+  }
+  /* Pause, Back and Step. The state is kept on the box for its loop (and for tests).
+     Step plays the model at the chosen speed, so the traces, the code highlight and the moving parts move as in
+     Play, and pauses it at the next step point (a mark: see loop()). A second press while it runs jumps there. */
+  let lastRun = null;                               // the run state of the widget framed last, for its loop()
+  const ICON = { pause: "M2 1h3v10H2zM7 1h3v10H7z", play: "M2 1l9 5-9 5z", step: "M1 1l7 5-7 5zM9 1h2.5v10H9z",
+                 back: "M11 1L4 6l7 5zM0.5 1H3v10H0.5z" };
+  const icon = d => { const s = S("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }); s.append(S("path", { d })); return s; };
+  /* stepping false (frame's `step: false`): Pause only, for a demo whose model is a continuous process (a
+     control loop at 100 Hz, heat flowing) where the next firmware event is no step a learner can follow. */
+  function runCtl(box, seg, stepping) {
+    const r = { paused: false, going: false, rush: 0, back: 0, goT: 0, slowest: Math.min(...seg.__vals), said: "",
+                canBack: () => false, stepping };
+    // While a Step plays, this button keeps saying Play (pressing it plays on freely), so nothing in the row
+    // changes width or text for the length of a Step: only the dot beside the readout pulses.
+    const pause = E("button", { type: "button", class: "pp", "aria-pressed": "false", onclick: () => r.set(r.going ? false : !r.paused) });
+    const step = E("button", { type: "button", title: "Play to the next step point, then pause (press again to jump there)",
+                               onclick: () => { if (r.going) r.rush++; else { r.going = true; r.paused = false; r.goT = 0; } show(); } },
+                   [icon(ICON.step), "Step"]);
+    const back = E("button", { type: "button", title: "Back to the step point before this one",
+                               onclick: () => { r.going = false; r.paused = true; r.back++; show(); } }, [icon(ICON.back), "Back"]);
+    const tx = E("span", { class: "tx" });
+    r.saidEl = E("span", { class: "said", "aria-live": "polite" }, [E("i", { class: "dot", "aria-hidden": "true" }), tx]);
+    let shownP = null, shownT = null;
+    function show() {
+      const p = r.paused || r.going;
+      if (p !== shownP) {
+        shownP = p;
+        pause.replaceChildren(icon(p ? ICON.play : ICON.pause), p ? "Play" : "Pause");
+        pause.setAttribute("aria-pressed", String(p));
+        cls(pause, p && !r.going ? "on" : "");
+      }
+      cls(pause, r.paused && !r.going ? "on" : "");
+      cls(step, r.going ? "on" : "");
+      step.title = r.going ? "Jump to the next step point now" : "Play to the next step point, then pause";
+      // while a Step plays, the readout keeps the last point's text (dimmed) instead of swapping in a status line
+      const t = r.going ? null : r.paused ? r.said || "Paused. Step plays to the next step point, Back returns to the one before."
+                                          : "Playing. Pause, then Step or go Back one step point at a time.";
+      if (t !== null && t !== shownT) { shownT = t; tx.textContent = t; tx.title = t; }
+      r.saidEl.classList.toggle("on", r.paused || r.going);
+      r.saidEl.classList.toggle("go", r.going);
+      r.showBack();
+    }
+    let canB = null;
+    r.showBack = () => { const c = !!r.canBack(); if (c !== canB) { canB = c; back.disabled = !c; } };
+    show();
+    r.show = show;
+    r.set = p => { r.paused = p; r.going = false; if (!p) r.said = ""; show(); };
+    r.stop = said => { r.paused = true; r.going = false; r.said = said; show(); };
+    box.__run = lastRun = r;
+    return E("span", { class: "run" }, stepping ? [pause, back, step] : [pause]);
   }
   /* Keep a caption on the same line as the control after it when the toolbar wraps. */
   function pairCaps(items) {
@@ -286,12 +401,16 @@
         for (const k in arrows) cls(arrows[k], "arr" + (k === edge ? " on" : ""));
       } };
   }
-  /* A few lines of code; set([i, j]) lights the lines that run now. */
+  /* A few lines of code; set([i, j]) lights the lines that run now. Line numbers sit in a narrow gutter at x,
+     quiet, and the code starts 15 px further right; nums: false for a listing that has addresses or whose
+     <text> elements a demo rewrites by index. */
   function code(svg, o) {
-    const g = S("g", { class: "code" }), lh = o.lh || 16, rows = [];
+    const g = S("g", { class: "code" }), lh = o.lh || 16, rows = [], nums = o.nums !== false;
     o.lines.forEach((l, i) => {
       const r = S("g"), y = o.y + i * lh;
-      r.append(S("rect", { x: o.x - 6, y: y - lh + 4, width: o.w, height: lh, rx: 3 }), S("text", { x: o.x, y, "xml:space": "preserve" }, l));
+      r.append(S("rect", { x: o.x - 6, y: y - lh + 4, width: o.w, height: lh, rx: 3 }));
+      if (nums) r.append(S("text", { class: "ln", x: o.x + 9, y, "aria-hidden": "true" }, String(i + 1)));
+      r.append(S("text", { x: o.x + (nums ? 15 : 0), y, "xml:space": "preserve" }, l));
       rows.push(r); g.append(r);
     });
     svg.append(g);
@@ -312,15 +431,22 @@
     const fmt = o.fmt || (t => "[" + t.toFixed(2).padStart(7, " ") + "]");
     svg.append(g);
     let dirty = true;
+    made.push({ save: () => lines.slice(), load: l => { lines.length = 0; lines.push(...l); dirty = true; } });
     function render() {
       if (!dirty) return; dirty = false;
       g.innerHTML = lines.map(([t, txt], i) => `<text x="${o.x}" y="${o.y + i * lh}" class="${i === lines.length - 1 ? "new" : ""}" xml:space="preserve">${esc(fmt(t))} ${esc(txt)}</text>`).join("")
         || `<text x="${o.x}" y="${o.y}">${esc(o.empty || "waiting…")}</text>`;
     }
-    return { log(t, txt) { lines.push([t, txt]); if (lines.length > n) lines.shift(); dirty = true; }, render, clear() { lines.length = 0; dirty = true; } };
+    return { log(t, txt, quiet) { if (!quiet) mark(txt); lines.push([t, txt]); if (lines.length > n) lines.shift(); dirty = true; }, render, clear() { lines.length = 0; dirty = true; } };
   }
   /* Callout cards. defs: [id, x, y, w, title, [lines], [lessons], target]; target is [x, y] or a function
-     returning one (for parts that move). show(id, ms) keeps it up for ms; hot(el, id) shows it on hover. */
+     returning one (for parts that move). show(id, ms) puts it up for ms; hot(el, id) shows it on hover;
+     use(id, false) hides it in every mode (a part the scene does not show just now).
+     Auto mode keeps the scene readable: a show() while the card is up does not keep it up, a card that has just
+     been shown rests for REST ms before an event can show it again (so a repeating event, a heater on every
+     tick, does not pin it), and at most AUTO_MAX cards that events put up are on at once, the newest. A card
+     under the pointer always shows. */
+  const REST = 15000, AUTO_MAX = 2;
   function callouts(svg, defs) {
     const co = {};
     defs.forEach(([id, x, y, w, title, lines, les, target]) => {
@@ -330,7 +456,7 @@
       lines.forEach((l, i) => g.append(S("text", { class: "ct", x: x + 8, y: y + 29 + i * 13 }, l)));
       if (les && les.length) lessons(g, x + 8, y + h - 8, les, "cl", "start");
       svg.append(g);
-      co[id] = { g, lead, dot, box: [x, y, w, h], target, until: 0, hover: false };
+      co[id] = { g, lead, dot, box: [x, y, w, h], target, until: 0, rest: 0, at: 0, hover: false, use: true };
     });
     function place(c) {
       const [tx, ty] = typeof c.target === "function" ? c.target() : c.target;
@@ -340,15 +466,22 @@
       c.dot.setAttribute("cx", tx); c.dot.setAttribute("cy", ty);
     }
     return {
-      show(id, ms) { const c = co[id]; if (c) c.until = Math.max(c.until, performance.now() + (ms || 3500)); },
+      show(id, ms) {
+        const c = co[id], now = performance.now();
+        if (!c || now < c.until || now < c.rest) return;
+        c.at = now; c.until = now + (ms || 3500); c.rest = c.until + REST;
+      },
+      use(id, on) { if (co[id]) co[id].use = on; },
       hot(el, id) {
         el.addEventListener("pointerenter", () => { if (co[id]) co[id].hover = true; });
         el.addEventListener("pointerleave", () => { if (co[id]) co[id].hover = false; });
         return el;
       },
       update(now, mode) {
+        const t = performance.now();      // show() times are wall times; `now` may be a loop's
+        const up = Object.values(co).filter(c => c.use && !c.hover && t < c.until).sort((a, b) => b.at - a.at).slice(0, AUTO_MAX);
         for (const id in co) {
-          const c = co[id], on = mode === "all" || (mode === "auto" && (c.hover || now < c.until));
+          const c = co[id], on = c.use && (mode === "all" || (mode === "auto" && (c.hover || up.includes(c))));
           c.g.classList.toggle("show", on);
           if (on) place(c);
         }
@@ -384,11 +517,14 @@
     });
     const hist = [];
     let tNow = null, tSteps = -1, rate = 0, rawNow = -Infinity, shown = -Infinity;   // this trace's clock
+    made.push({ save: () => hist.slice(), load: h => {                       // for Back: the trace as it was
+      hist.length = 0; hist.push(...h); tNow = null; rawNow = shown = -Infinity; } });
     const head = E("div", { class: "la-head" }, [E("span", { text: o.title || "Logic analyzer" }), E("span", { text: o.note || "" })]);
     return {
       els: [head, E("div", { class: "pane" }, [svg])],
       /* Keeps one sample older than the window, so the trace starts at the left edge with the right level. */
-      push(t, sig) { hist.push([t, sig]); while (hist.length > 1 && hist[1][0] < t - secs) hist.shift(); },
+      push(t, sig) {
+        hist.push([t, sig]); while (hist.length > 1 && hist[1][0] < t - secs) hist.shift(); },
       clear() { hist.length = 0; },
       /* A new window length (a demo whose speed spans decades keeps the window a few wall seconds long). */
       setSecs(sx) { if (sx === secs) return; secs = sx; if (W < 900) grid(4, 2); else grid(steps0); },
@@ -405,6 +541,7 @@
          motion a step can take several frames, and without this the trace would stand still, then jump. */
       draw(now) {
         const f = frameCtx;
+        if (f && f.probe) return;                           // a Step is looking for the next change
         if (f && f.steps !== tSteps) {
           rate = tNow === null || now < tNow || f.steps < tSteps ? 0 : Math.min(4, (now - tNow) / ((f.steps - tSteps) * f.tick));
           tNow = now; tSteps = f.steps;
@@ -449,26 +586,153 @@
   // ---------------------------------------------------------------- simulation loop
   /* Runs step(tick) in fixed steps of `tick` sim units, `speed()` sim units per wall second, sample() every
      `every` steps and at the end of any frame that stepped, and render(now) once per frame. Frames longer than
-     0.1 s are clipped. */
+     0.1 s are clipped.
+     Paused (runCtl), the model stands still and render() still runs, for hover and callouts.
+     Step points are marks: a UART log line (unless logged quiet) or I.mark("what happened and why it matters"),
+     made by the model in step() or by a button's handler. Choose them so that each Step tells something: an
+     interrupt taken, a sample converted, a frame field sent, not every line of code or every pin edge. Step
+     plays until the tick that makes one, then pauses there; after GO_WALL seconds without one it pauses and
+     says so, or at once when the demo's `idle()` says nothing will happen until the learner presses something.
+     Pressed again while it plays, Step runs the ticks at once (up to `stepMax` sim units, else what the
+     slowest speed shows in STEP_WALL seconds) to the point.
+     Back: the loop keeps the last HISTORY step points (a few per frame at most) and the state before each Step,
+     and Back puts the newest older one back. A state is the analyzer traces and UART logs of this widget (they
+     register themselves in `made`), the objects `keep()` returns (restored in place, so closures that hold them
+     still see them) and, for loose variables, `vars`: { get: () => ({ a, b }), set: v => ({ a, b } = v) }.
+     Everything the model reads must be in one of these; settings the learner chose (speed, mode) stay as they
+     are, and changing one forgets the history (a seg does it by itself, a button that toggles a setting calls
+     I.setting()). DOM nodes and functions are kept by reference. Buttons must show the model in render(), not
+     only in their click, or Back leaves them stale. */
+  const STEP_WALL = 30, GO_WALL = 20, HISTORY = 200, SAVES_PER_FRAME = 4;
   let frameCtx = null;                              // the loop frame being rendered, read by analyzer.draw()
+  let made = [];                                    // analyzers and UART logs made since the last loop()
+  function clone(v, seen) {
+    if (v === null || typeof v !== "object" || (typeof Node !== "undefined" && v instanceof Node)) return v;
+    if (seen.has(v)) return seen.get(v);
+    if (ArrayBuffer.isView(v)) { const c = v.slice(); seen.set(v, c); return c; }
+    if (v instanceof Map) { const c = new Map(); seen.set(v, c); v.forEach((x, k) => c.set(k, clone(x, seen))); return c; }
+    if (v instanceof Set) { const c = new Set(); seen.set(v, c); v.forEach(x => c.add(clone(x, seen))); return c; }
+    const c = Array.isArray(v) ? [] : Object.create(Object.getPrototypeOf(v));
+    seen.set(v, c);
+    for (const k of Object.keys(v)) c[k] = clone(v[k], seen);
+    return c;
+  }
+  /* Put saved roots back into the live objects. A saved root met inside another maps to its live object. */
+  function restoreRoots(live, saved) {
+    const seen = new Map(saved.map((x, i) => [x, live[i]]));
+    saved.forEach((x, i) => {
+      const r = live[i];
+      if (ArrayBuffer.isView(r)) { r.set(x); return; }
+      if (r instanceof Map || r instanceof Set) { r.clear(); x.forEach((v, k) => r instanceof Map ? r.set(k, clone(v, seen)) : r.add(clone(v, seen))); return; }
+      const fresh = {};
+      for (const k of Object.keys(x)) fresh[k] = clone(x[k], seen);
+      if (Array.isArray(r)) { r.length = 0; r.push(...Object.values(fresh)); return; }
+      for (const k of Object.keys(r)) if (!(k in fresh)) delete r[k];
+      Object.assign(r, fresh);
+    });
+  }
   function loop(o) {
     let last = null, acc = 0, n = 0, sampled = 0;
     const every = o.every || 1, maxSteps = o.maxSteps || 5000;
+    const run = (o.box && o.box.__run) || lastRun;
+    const parts = made;
+    lastRun = null; made = [];
+    const stepping = !!(run && run.stepping);
+    // ---- Back: saved states, oldest first, each with the step count n it was taken at and what led to it.
+    // One state per n: a newer save at the same n (the learner pressed something while paused) replaces it.
+    const hist = [];
+    let seenMarks = marks, ver = settingsVer, saves = 0, owed = false;
+    function save(said) {
+      const roots = o.keep ? o.keep() : [], seen = new Map();
+      const top = hist[hist.length - 1];
+      if (top && top.n === n) { hist.pop(); if (!said) said = top.said; }
+      if (!said) said = why;                        // the last thing that happened before this state
+      hist.push({ n, said, roots: roots.map(x => clone(x, seen)), vars: o.vars ? clone(o.vars.get(), seen) : null,
+                  parts: parts.map(p => p.save()) });
+      if (hist.length > HISTORY) hist.shift();
+    }
+    function restore(e) {
+      if (o.keep) restoreRoots(o.keep(), e.roots);
+      if (o.vars) o.vars.set(clone(e.vars, new Map()));
+      parts.forEach((p, i) => p.load(e.parts[i]));
+      n = e.n;
+    }
+    // The newest saved state from before now (one saved at this n is what the screen shows).
+    const older = () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].n !== n) return i; return -1; };
+    if (run) run.canBack = () => older() >= 0;
+    function goBack(now) {
+      const i = older();
+      if (i < 0) { run.stop("Back: nothing older is kept"); return; }
+      const e = hist[i];
+      hist.length = i;                              // what came after it is gone; Step builds it again
+      restore(e);
+      probe(now);
+      seenMarks = marks;
+      hist.push(e);                                 // the state on screen, so Step and Back know where they are
+      run.stop("Back to: " + (e.said || "the oldest state kept"));
+    }
+    function probe(now) {
+      if (o.sample) { o.sample(); sampled = n; }
+      frameCtx = { lead: 0, steps: n, tick: o.tick, probe: true };
+      try { o.render(now); } finally { frameCtx = null; }
+    }
+    /* A step point was just made: keep it for Back (a few per frame), and end a Step there. */
+    function point() {
+      seenMarks = marks;
+      if (o.sample && sampled !== n) { o.sample(); sampled = n; }
+      if (saves < SAVES_PER_FRAME) { save(why); saves++; owed = false; } else owed = true;
+      if (run.going) { if (owed) { save(why); owed = false; } acc = 0; run.stop("Step: " + why); return true; }
+      return false;
+    }
+    /* Step pressed again while it plays: run the ticks at once to the next point. */
+    function rush(now) {
+      const most = Math.min(30000, Math.max(1, Math.round((o.stepMax || run.slowest * STEP_WALL) / o.tick)));
+      const t0 = performance.now();
+      for (let c = 0; c < most && performance.now() - t0 < 400; c++) {
+        o.step(o.tick); n++;
+        if (n % every === 0 && o.sample) { o.sample(); sampled = n; }
+        if (marks !== seenMarks) { probe(now); point(); return; }
+      }
+      probe(now);
+      save("a while later, nothing happened");
+      run.stop("Step: nothing happens until you press something");
+    }
     function frameFn(now) {
-      if (last !== null) {
-        acc += Math.min(0.1, (now - last) / 1000) * o.speed();
-        let c = 0;
-        while (acc >= o.tick && c++ < maxSteps) {
-          acc -= o.tick;
-          o.step(o.tick);
-          if (++n % every === 0 && o.sample) { o.sample(); sampled = n; }
+      if (ver !== settingsVer) { ver = settingsVer; hist.length = 0; }
+      saves = 0;
+      // A button's handler made a point between frames: keep the state it left.
+      if (stepping && marks !== seenMarks) { seenMarks = marks; save(why); saves++; }
+      if (run && run.going && !run.goT) { run.goT = now; save(""); }   // the state this Step starts from
+      if (run && run.paused) {
+        acc = 0;
+        if (run.back) { run.back = 0; run.rush = 0; goBack(now); }
+      } else if (last !== null) {
+        if (run && run.going && run.rush) { run.rush = 0; rush(now); }
+        else {
+          acc += Math.min(0.1, (now - last) / 1000) * o.speed();
+          let c = 0;
+          while (acc >= o.tick && c++ < maxSteps) {
+            acc -= o.tick;
+            o.step(o.tick);
+            if (++n % every === 0 && o.sample) { o.sample(); sampled = n; }
+            if (stepping && marks !== seenMarks && point()) break;
+          }
+          if (c >= maxSteps) acc = 0;
+          // In slow motion a frame runs fewer than `every` steps: sample anyway, or the trace lags the scene.
+          if (o.sample && sampled !== n) { o.sample(); sampled = n; }
+          if (owed) { save(why); owed = false; }
+          if (run && run.going && o.idle && o.idle()) {
+            save("");
+            run.stop("Step: nothing happens until you press something");
+          } else if (run && run.going && now - run.goT > GO_WALL * 1000) {
+            save("a while later, nothing happened");
+            run.stop(`Step: no step point in ${GO_WALL} s. Press something, or play at a faster speed.`);
+          }
         }
-        if (c >= maxSteps) acc = 0;
-        // In slow motion a frame runs fewer than `every` steps: sample anyway, or the trace lags the scene.
-        if (o.sample && sampled !== n) { o.sample(); sampled = n; }
       }
       frameCtx = { lead: acc, steps: n, tick: o.tick };
       try { o.render(now); } finally { frameCtx = null; }
+      if (stepping) run.showBack();
       last = now;
       requestAnimationFrame(frameFn);
     }
@@ -487,5 +751,5 @@
   }
 
   window.Inside = { S, E, esc, cls, hold, steady, lessonHref, lessons, cap, btn, pill, seg, frame, chip, card, section, stateMachine, code,
-                    k, v, bits, ram, uart, callouts, hotspot, analyzer, loop, register };
+                    k, v, bits, ram, uart, callouts, hotspot, analyzer, loop, register, mark, setting, get why() { return why; } };
 })();

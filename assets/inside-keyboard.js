@@ -131,8 +131,8 @@
       { name: "USB_IN", kind: "host poll", key: "poll" }] });
     let speed = 20, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Try"), I.btn("Q + W + A", () => preset(["Q", "W", "A"])), I.btn("7 keys", () => preset(["Q", "W", "E", "R", "A", "S", "D"])), I.btn("Release all", () => preset([]))],
-      [I.cap("Diodes"), I.seg([[false, "Off"], [true, "On"]], false, v => setDiodes(v))],
+      ["Hold keys", I.btn("Q + W + A", () => preset(["Q", "W", "A"])), I.btn("7 keys", () => preset(["Q", "W", "E", "R", "A", "S", "D"])), I.btn("Release all", () => preset([]))],
+      ["Matrix", I.cap("Diodes"), I.seg([[false, "Off"], [true, "On"]], false, v => setDiodes(v))],
       [I.cap("Speed"), I.seg([[1, "1/1000×"], [20, "1/50×"], [1000, "1× real"]], 20, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
     box.tabIndex = 0;
@@ -142,7 +142,7 @@
     const m = { t: 0, n: 0, line: 0, row: 0, driven: 0, held: grid(), bounce: grid(), cnt: grid(), down: grid(), raw: [0, 0, 0, 0],
                 report: new Array(8).fill(0), sent: new Array(8).fill(0), diodes: false, focus: [1, 0], typed: "", lastPoll: -99 };
     const rnd = (() => { let x = 12345; return () => (x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     /* A key changes: its contact chatters for 1 to 3 ms before it settles. */
     function hold(r, c, on) {
       const to = on ? 1 : 0;
@@ -212,7 +212,19 @@
       m.t += dt; m.n++;
       const line = m.n % 5;
       if (line === 1) m.raw[m.row] = lowCols(m.driven).reduce((a, c) => a | 1 << c, 0);
-      else if (line === 2) debounce(m.row, m.raw[m.row]);
+      else if (line === 2) {
+        // step points: a row whose debounce counts move (a key settling), or, while no key is involved, every
+        // row (that shows the scan); a key going down or up is a point of its own (its log line)
+        const r0 = m.row, cnt0 = m.cnt[r0].join(), down0 = m.down[r0].join();
+        debounce(r0, m.raw[r0]);
+        const low = [0, 1, 2, 3].filter(c => m.raw[r0] >> c & 1);
+        const busy = m.cnt.some(r => r.some(c => c > 0)) || m.down.some(r => r.some(c => c));
+        if (m.down[r0].join() === down0 && (m.cnt[r0].join() !== cnt0 || !busy)) {
+          const counts = [0, 1, 2, 3].filter(c => m.cnt[r0][c] > 0 && m.cnt[r0][c] < P.N).map(c => `${KEYS[r0][c]} ${m.cnt[r0][c]} of ${P.N}`);
+          I.mark(`scan row ${r0}: ` + (low.length ? `column ${low.join(", ")} low, key ${low.map(c => KEYS[r0][c]).join(", ")}` : "no column low") +
+                 (counts.length ? `, debounce count ${counts.join(", ")}` : ""));
+        }
+      }
       else if (line === 3) m.driven = -1;
       else if (line === 4) m.row = (m.row + 1) & 3;
       else m.driven = m.row;
@@ -284,7 +296,10 @@
     box.addEventListener("keydown", e => { const p = MAP[e.key.toLowerCase()]; if (p && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) hold(p[0], p[1], true); } });
     box.addEventListener("keyup", e => { const p = MAP[e.key.toLowerCase()]; if (p) hold(p[0], p[1], false); });
 
-    I.loop({ tick: P.tick, speed: () => speed, every: 2, step, sample, render });
+    // idle for Step: keys held and settled, and the host has the report; the scan goes on, but nothing changes
+    const settled = () => m.cnt.every((r, i) => r.every((c, j) => c === (m.down[i][j] ? P.N : 0))) && !m.bounce.some(r => r.some(b => b)) &&
+                          m.report.join() === m.sent.join() && m.down.some(r => r.some(c => c));
+    I.loop({ keep: () => [m], idle: settled, tick: P.tick, speed: () => speed, every: 2, step, sample, render });
     box._demo = { m, hold, preset, setDiodes, setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };   // for tests
   }
 

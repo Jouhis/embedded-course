@@ -114,8 +114,8 @@
     const kTop = () => m.lifted ? -30 : 0;
     const co = I.callouts(s, [
       ["boil", 8, 96, 152, "Boil detection", ["Near 100 °C the reading", "stops rising: the water", "boils, so the heater stops."], [113, 56], () => [212, 268 + kTop()]],
-      ["ntc", 8, 282, 152, "NTC thermistor", ["Its resistance falls as it", "warms. With the 10 kΩ", "resistor it is a divider."], [8, 131], [292, 522]],
-      ["base", 8, 392, 152, "On-base switch", ["Kettle lifted: the switch", "opens and the heater", "stops at once."], [52, 56], [404, 514]],
+      ["ntc", 8, 392, 152, "NTC thermistor", ["Its resistance falls as it", "warms. With the 10 kΩ", "resistor it is a divider."], [8, 131], [292, 522]],
+      ["base", 8, 282, 152, "On-base switch", ["Kettle lifted: the switch", "opens and the heater", "stops at once."], [52, 56], [404, 514]],
       ["fault", 8, 490, 152, "Over-temperature", ["Over 110 °C, or a sensor", "reading 0 or 4095:", "heater off, state FAULT."], [86, 128], [300, 598]],
       ["heat", 474, 134, 106, "Heater", ["A relay turns the", "element on for", "duty × 2 s, each", "2 s: slow PWM."], [59, 14], [515, 118]],
       ["pid", 474, 236, 106, "PI control", ["Holding 70 or", "80 °C: power", "shrinks as the", "error shrinks."], [115], [CHIP.x, CHIP.y + 16]],
@@ -139,16 +139,17 @@
     const startBtn = I.btn("Press button", () => press()), liftBtn = I.btn("Lift kettle", () => lift()),
           fillBtn = I.btn("Pour out", () => fill()), sensBtn = I.btn("Unplug sensor", () => unplug(), "stop"), resetBtn = I.btn("Reset", () => reset());
     let speed = 10, labels = "auto";
-    I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Target"), ...spBtns],
-      [startBtn, liftBtn, fillBtn, sensBtn, resetBtn],
+    I.frame(box, { scene: s, analyzer: la, step: false, bar: [   // water heating: no event worth a Step
+      ["Kettle", startBtn, I.cap("Target"), ...spBtns],
+      ["Handle it", liftBtn, fillBtn],
+      ["Break it", sensBtn, resetBtn],
       [I.cap("Speed"), I.seg([[1, "1×"], [10, "10×"], [30, "30×"]], 10, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
     // ---------------------------------------------------------------- model
     const m = { t: 0, T: 18, Ts: 18, mass: 1, lifted: false, open: false, btnT: -9, state: "IDLE", lastEdge: null,
                 sp: 100, duty: 0, integ: 0, adc: adcOf(18), temp: 18, hist: [], err: "", heat: 0 };
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function go(next, why) { if (m.state !== next) { log(`${m.state} → ${next}${why ? "  " + why : ""}`); m.lastEdge = m.state + ">" + next; m.state = next; } }
     function press() { m.btnT = m.t; co.show("btn", 2000); }
     function setpoint(v) { m.sp = v; log(`target = ${v} °C`); if (v < 100) co.show("pid"); }

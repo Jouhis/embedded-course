@@ -118,12 +118,12 @@
 
     // ---- callouts
     const co = I.callouts(s, [
-      ["belt", 14, 30, 170, "Belt motor and encoder", ["PWM sets the motor's speed.", "The encoder's pulses, counted", "by a timer, say how far it went."], [59, 73], [96, 402]],
-      ["eye", 14, 140, 170, "Two light beams", ["Lower: a bottle is here.", "Upper: liquid is at the", "right height, or not."], [52], [EYE - 8, 306]],
-      ["isr", 200, 22, 180, "Edge interrupt", ["A bottle cuts the lower beam:", "the ISR reads the upper one", "and queues bad bottles."], [57], [EYE + 12, 345]],
-      ["sol", 200, 122, 180, "Reject solenoid", ["A MOSFET drives the coil for", "60 ms; a flyback diode takes", "the spike at turn-off."], [12, 14], [SOL - 15, 216]],
+      ["belt", 14, 140, 160, "Belt motor and encoder", ["PWM sets the motor's speed.", "Encoder pulses, counted by", "a timer, say how far it went."], [59, 73], [96, 402]],
+      ["eye", 14, 30, 170, "Two light beams", ["Lower: a bottle is here.", "Upper: liquid is at the", "right height, or not."], [52], [EYE - 8, 306]],
+      ["isr", 200, 122, 180, "Edge interrupt", ["A bottle cuts the lower beam:", "the ISR reads the upper one", "and queues bad bottles."], [57], [EYE + 12, 345]],
+      ["sol", 200, 22, 180, "Reject solenoid", ["A MOSFET drives the coil for", "60 ms; a flyback diode takes", "the spike at turn-off."], [12, 14], [SOL - 15, 216]],
       ["queue", 220, 410, 160, "Reject queue", ["Positions wait in a ring", "buffer until the encoder", "count reaches them."], [72, 20], [CHIP.x, 400]],
-      ["time", 220, 500, 160, "Tracking by time", ["A fixed 2 s wait is right", "only at normal speed.", "Change it: wrong bottle."], [73, 55], [SOL, 300]],
+      ["time", 220, 500, 160, "Tracking by time", ["A fixed 2 s wait is right", "only at normal speed.", "Change it: wrong bottle."], [73, 55], [SOL, 368]],
       ["modbus", 490, 140, 140, "Modbus RTU", ["Each second the master", "reads 2 holding registers", "over RS-485. CRC at the end."], [105], [742, 149]]]);
     s.append(co.hot(I.hotspot({ x: 40, y: 380, width: 80, height: 50 }), "belt"), co.hot(I.hotspot({ x: EYE - 10, y: 290, width: 24, height: 110 }), "eye"),
              co.hot(I.hotspot({ x: SOL - 18, y: 192, width: 36, height: 48 }), "sol"), co.hot(I.hotspot({ x: 470, y: 12, width: 330, height: 150 }), "modbus"),
@@ -138,9 +138,8 @@
     let speed = 1, labels = "auto";
     const beltSeg = I.seg([[0, "Stop"], [0.35, "Slow"], [0.6, "Normal"], [0.9, "Fast"]], 0.6, v => belt(v));
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Belt"), beltSeg],
-      [I.btn("Next one underfilled", () => { m.forceBad = true; log("next bottle will be underfilled"); }), I.cap("Track by"),
-       I.seg([["enc", "Encoder"], ["time", "Time"]], "enc", v => mode(v))],
+      ["Line", I.cap("Belt"), beltSeg, I.btn("Next one underfilled", () => { m.forceBad = true; log("next bottle will be underfilled"); })],
+      ["Firmware", I.cap("Track by"), I.seg([["enc", "Encoder"], ["time", "Time"]], "enc", v => mode(v))],
       [I.cap("Speed"), I.seg([[0.5, "½×"], [1, "1×"], [2, "2×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -148,7 +147,7 @@
     const m = { t: 0, duty: 0.6, v: 0, pos: 0, bottles: [], id: 0, nextGap: 60, forceBad: false, mode: "enc", q: [], good: 0, rejected: 0,
                 solT: -9, isrT: -9, fireT: -9, pollT: 0, busUntil: 0, pending: null, wrong: 0, missed: 0, prevBot: 0, req: [], rep: [] };
     const rnd = (() => { let x = 7; return () => (x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     const enc = () => Math.floor(m.pos);
     function belt(v) { m.duty = v; log(v ? `motor duty = ${Math.round(v * 100)} %` : "belt stopped"); co.show("belt"); if (m.mode === "time") co.show("time"); }
     function mode(v) { m.mode = v; m.q = []; log(v === "enc" ? "tracking by encoder count" : "tracking by time: 2000 ms"); co.show(v === "time" ? "time" : "queue"); }
@@ -176,6 +175,7 @@
         m.req = withCrc([0x01, 0x03, 0x00, 0x00, 0x00, 0x02]);
         m.rep = withCrc([0x01, 0x03, 0x04, m.good >> 8 & 0xFF, m.good & 0xFF, m.rejected >> 8 & 0xFF, m.rejected & 0xFF]);
         m.busUntil = m.t + 0.03;
+        I.mark(`Modbus: the master reads 2 registers, the reply says good = ${m.good}, rejected = ${m.rejected}`);
       }
     }
     function physics(dt) {
@@ -188,6 +188,7 @@
           b.x += dx;
           if (m.t - m.solT < P.pulse && b.x - BW <= SOL && SOL <= b.x) {
             b.st = "fall"; b.ft = 0;
+            if (!b.full) I.mark(`underfilled bottle ${b.id} pushed off the belt`);
             if (b.full) { m.wrong++; b.wrong = true; log(`a full bottle (${b.id}) was pushed!`); if (m.mode === "time") co.show("time", 5000); }
           }
           if (b.x - BW > BELT.x1 - 10) { b.st = "gone"; if (!b.full) { m.missed++; b.wrong = true; log(`underfilled bottle ${b.id} got through!`); if (m.mode === "time") co.show("time", 5000); } }
@@ -269,7 +270,7 @@
       uart.render();
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 10, step(dt) { m.t += dt; physics(dt); loop(); }, sample, render });
+    I.loop({ keep: () => [m], tick: P.tick, speed: () => speed, every: 10, step(dt) { m.t += dt; physics(dt); loop(); }, sample, render });
     box._demo = { m, belt, mode, crc16, withCrc, bad: () => { m.forceBad = true; }, setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };   // for tests
   }
 

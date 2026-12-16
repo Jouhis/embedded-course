@@ -123,7 +123,7 @@
 
     // ---- kernel: work, mutex, scheduling
     const work = t => (t.key === "disp" ? (m.heavy ? 16 : 4) : t.key === "comm" ? 3 : t.key === "log" ? (m.shared ? 14 : 6) : 1);
-    const log = txt => uart.log(m.now, txt);
+    const log = (txt, quiet) => uart.log(m.now, txt, quiet);   // quiet: no step point
 
     function ready(t) { t.state = "ready"; t.blk = null; t.since = m.now; }
 
@@ -196,6 +196,7 @@
     function fire(src, quiet) {
       if (T.sensor.blk !== "irq") { if (!quiet) log(`${src} IRQ ignored: sensor busy`); return; }
       if (!quiet) log(`${src} IRQ: semaphore given`);
+      else I.mark(`${src} IRQ: semaphore given, sensor_task is ready`);
       m.irqFlash = true; co.show("irq", 2500);
       startJob(T.sensor);
       schedule(false);
@@ -258,10 +259,10 @@
       { name: "idle", kind: "pri 0", key: "idle" }, { name: "mutex", kind: "held", key: "mutex", cls: "bad" }] });
     const sharedBtn = I.btn("Shared mutex: off", toggleShared);
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Events"), I.btn("Press button (IRQ)", () => fire("button", false)), sharedBtn],
-      [I.cap("Inheritance"), I.seg([[false, "Off"], [true, "On"]], false, v => { m.inherit = v; }),
-       I.cap("Time slice"), I.seg([[false, "Off"], [true, "On"]], false, v => { m.slice = v; }),
-       I.cap("Display load"), I.seg([[false, "Light"], [true, "Heavy"]], false, v => { m.heavy = v; })],
+      ["Events", I.btn("Press button (IRQ)", () => fire("button", false))],
+      ["Tasks", sharedBtn, I.cap("Display load"), I.seg([[false, "Light"], [true, "Heavy"]], false, v => { m.heavy = v; })],
+      ["Scheduler", I.cap("Inheritance"), I.seg([[false, "Off"], [true, "On"]], false, v => { m.inherit = v; }),
+       I.cap("Time slice"), I.seg([[false, "Off"], [true, "On"]], false, v => { m.slice = v; })],
       [I.cap("Speed"), I.seg([[10, "1/100×"], [30, "1/30×"], [100, "1/10×"], [300, "1/3×"]], 10, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -316,7 +317,7 @@
       co.update(now, labels);
     }
 
-    I.loop({ tick: 1, speed: () => speed, every: 1,
+    I.loop({ keep: () => [m, T, mtx], tick: 1, speed: () => speed, every: 1,
       step(dt) { step(dt); },
       sample() { la.setSecs(Math.max(30, speed * 6)); la.push(m.now, sig()); },
       render });

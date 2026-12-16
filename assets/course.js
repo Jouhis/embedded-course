@@ -1074,6 +1074,25 @@
     document.head.appendChild(script);
   }
 
+  // ---------- Line numbers on code blocks ----------
+  /* A quiet gutter of numbers left of the code, there to point at ("line 12") and not to read: code in a
+     language of three lines or more; not plaintext output, and not shell commands, which are typed, not
+     discussed by line. The gutter is a separate element before <code>, so highlight.js, the copy button
+     (code.textContent) and a selection (user-select: none) never see the numbers. */
+  const UNNUMBERED = /\blanguage-(plaintext|bash|sh|shell|console|powershell)\b/;
+  function addLineNumbers() {
+    document.querySelectorAll('pre > code[class*="language-"]').forEach(code => {
+      const pre = code.parentElement;
+      if (UNNUMBERED.test(code.className) || pre.querySelector(".ln-gutter")) return;
+      const n = code.textContent.replace(/\n$/, "").split("\n").length;
+      if (n < 3) return;
+      const g = el("span", { class: "ln-gutter", "aria-hidden": "true" });
+      g.textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
+      pre.classList.add("has-ln");
+      pre.insertBefore(g, code);
+    });
+  }
+
   // ---------- Copy buttons on code blocks ----------
   /* The Clipboard API needs a secure context (https or localhost); pages opened as file:// in some
      browsers fall back to a hidden textarea and execCommand("copy"). */
@@ -1154,6 +1173,7 @@
     renderCompleteBar();
     renderIndexProgress();
     highlightCode();   // after the quizzes, so code in their prompts is in the page
+    addLineNumbers();
     addCopyButtons();
     loadSearch();      // after the nav exists: the search box goes into it
     loadGlossary();    // last: it marks up the text the steps above have finished

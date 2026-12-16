@@ -109,11 +109,12 @@
     const uart = I.uart(s, { x: SX, y: 480, n: 6, lh: 17, empty: "waiting for the first sample…" });
 
     // ---- callouts and hover areas
+    const firstAvg = () => { const h = m.hist.find(h => h.t >= m.t - WIN); return h ? [X(m.t, h.t), Y(h.avg)] : [X0, Y(1.65)]; };   // the oldest point of the green line
     const lastPoint = () => { const h = m.hist[m.hist.length - 1]; return h ? [X(m.t, h.t), Y(h.vin)] : [X1, Y(1.65)]; };
     const co = I.callouts(s, [
       ["src", 8, 60, 170, "Analog input", ["A voltage from 0 to Vref.", "A sensor, a pot or a sine", "from a generator."], [58], [200, 70]],
       ["conv", 8, 200, 170, "Hold, then convert", ["The input is held still while", "the ADC finds the code one", "bit at a time, top bit first."], [58], [SG.x, 200]],
-      ["avg", 8, 360, 170, "Averaging", ["Mean of the last N codes.", "It helps while noise is above", "one step. A wrong Vref is not", "noise, so it stays."], [58], () => [X1, Y(m.avgV)]],
+      ["avg", 8, 360, 170, "Averaging", ["Mean of the last N codes.", "It helps while noise is above", "one step. A wrong Vref is not", "noise, so it stays."], [58], firstAvg],
       ["alias", 660, 280, 170, "Aliasing", ["Above half the sample rate", "the dots form a slower wave.", "No filter can undo it."], [113], lastPoint]]);
     s.append(co.hot(I.hotspot({ x: 190, y: 60, width: 190, height: 100 }), "src"),
              co.hot(I.hotspot({ x: CHIP.x, y: CHIP.y, width: CHIP.w, height: CHIP.h }), "conv"));
@@ -138,18 +139,19 @@
     const sineSeg = I.seg([[1, "1 Hz"], [3, "3 Hz"], [5, "5 Hz"], [7, "7 Hz"], [11, "11 Hz"]], st.f, v => { st.f = v; changed("settings"); });
     const watchB = I.btn("Watch one conversion", () => { m.watch = true; co.show("conv", 6000); });
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Source"), I.seg([["slow", "Slow sensor"], ["sine", "Sine"], ["noisy", "Sensor + noise"]], st.src, v => { st.src = v; changed("source"); })],
-      [I.cap("Sine"), sineSeg],
-      [I.cap("Rate"), I.seg([[4, "4/s"], [8, "8/s"], [16, "16/s"]], st.fs, v => { st.fs = v; changed("settings"); })],
-      [I.cap("Bits"), I.seg([[4, "4"], [8, "8"], [12, "12"]], st.bits, v => { st.bits = v; changed("settings"); })],
-      [I.cap("Average"), I.seg([[1, "1"], [4, "4"], [16, "16"]], st.navg, v => { st.navg = v; changed("settings"); })],
-      [watchB, I.cap("Speed"), I.seg([[0.25, "¼×"], [0.5, "½×"], [1, "1×"], [2, "2×"]], 1, v => { st.speed = v; }),
+      ["Input", I.cap("Source"), I.seg([["slow", "Slow sensor"], ["sine", "Sine"], ["noisy", "Sensor + noise"]], st.src, v => { st.src = v; changed("source"); }),
+       I.cap("Sine"), sineSeg],
+      ["ADC", I.cap("Rate"), I.seg([[4, "4/s"], [8, "8/s"], [16, "16/s"]], st.fs, v => { st.fs = v; changed("settings"); }),
+       I.cap("Bits"), I.seg([[4, "4"], [8, "8"], [12, "12"]], st.bits, v => { st.bits = v; changed("settings"); }),
+       I.cap("Average"), I.seg([[1, "1"], [4, "4"], [16, "16"]], st.navg, v => { st.navg = v; changed("settings"); })],
+      ["Look closer", watchB],
+      [I.cap("Speed"), I.seg([[0.25, "¼×"], [0.5, "½×"], [1, "1×"], [2, "2×"]], 1, v => { st.speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { st.labels = v; })]] });
 
     // ---------------------------------------------------------------- model
     const m = { watch: false, frozen: false, sar: null, sarStep: 0, sarT: 0, t: 0, nextS: 0, idx: 0, win: new Array(16).fill(0), head: 0, hist: [], code: 0, mv: 0, avgMv: 0, avgV: 0,
                 smpT: -9, prevSec: 0 };
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     /* The sample interrupt: read the pin, store the code, average the last N. */
     function sampleIsr(ts) {
       const i = m.idx++, full = (1 << st.bits) - 1;
@@ -172,13 +174,14 @@
       m.code = code; m.mv = Math.round(v * 1000); m.avgMv = Math.round(m.avgV * 1000);
       m.smpT = m.t;
       m.hist.push({ t: ts, vin, v, avg: m.avgV });
+      I.mark(`sample ${m.idx}: Vin ${vin.toFixed(2)} V → code ${code} = ${m.mv} mV` + (st.navg > 1 ? `, average ${m.avgMv} mV` : ""));
       while (m.hist.length && m.hist[0].t < m.t - WIN - 0.3) m.hist.shift();
     }
     function step(dt) {
       if (m.frozen) return;                       // the input is held while the bits are decided
       m.t += dt;
       while (m.t >= m.nextS) { sampleIsr(m.nextS); m.nextS += 1 / st.fs; }
-      if (Math.floor(m.t / 1.3) !== m.prevSec && m.idx) { m.prevSec = Math.floor(m.t / 1.3); log(`avg ${m.avgMv} mV, last ${m.mv} mV`); }
+      if (Math.floor(m.t / 1.3) !== m.prevSec && m.idx) { m.prevSec = Math.floor(m.t / 1.3); log(`avg ${m.avgMv} mV, last ${m.mv} mV`, true); }   // quiet: the samples are the steps
     }
     function sample() {
       la.push(m.t, { vin: Math.max(0, Math.min(VREF, srcAt(st.src, st.f, m.t))), smp: m.t - m.smpT < 0.04 ? 1 : 0,
@@ -266,7 +269,7 @@
       co.update(now, st.labels);
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => st.speed, every: 2, step, sample, render });
+    I.loop({ keep: () => [m], tick: P.tick, speed: () => st.speed, every: 2, step, sample, render });
     box._demo = { m, st, changed, setLabels: v => { st.labels = v; } };   // for tests
   }
 

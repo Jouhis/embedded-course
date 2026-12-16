@@ -145,11 +145,11 @@
 
     // ---- callouts, in the strip under the scene
     const co = I.callouts(s, [
-      ["imu", 30, 470, 156, "IMU over SPI", ["Gyro and accelerometer.", "Its data-ready pin says", "a new sample is ready."], [63, 57], () => rot(C.x, C.y, m.ang)],
-      ["fuse", 192, 470, 156, "Sensor fusion", ["Gyro: fast, but drifts.", "Accel: noisy, no drift.", "98 % one, 2 % the other."], [114, 113], [DC.x - 40, DC.y - 60]],
-      ["pid", 354, 470, 156, "PID loop", ["P pushes back, D damps", "the swing, I removes a", "steady offset."], [115], [CH.x + CH.w / 2, CH.y]],
-      ["motor", 516, 470, 156, "Motors and PWM", ["Left faster than right", "rolls it right. M3, M4", "mirror M1 and M2."], [59], () => motorPos(0)],
-      ["batt", 678, 470, 156, "Battery on the ADC", ["Under 10 V the state", "machine lands: throttle", "down over 4 s."], [58, 56], [105, 414]]]);
+      ["imu", 250, 8, 156, "IMU over SPI", ["Gyro and accelerometer.", "Its data-ready pin says", "a new sample is ready."], [63, 57], () => rot(C.x, C.y, m.ang)],
+      ["fuse", 560, 470, 156, "Sensor fusion", ["Gyro: fast, but drifts.", "Accel: noisy, no drift.", "98 % one, 2 % the other."], [114, 113], [DC.x - DC.r - 8, DC.y + 44]],
+      ["pid", 252, 470, 156, "PID loop", ["P pushes back, D damps", "the swing, I removes a", "steady offset."], [115], [CH.x + CH.w / 2, CH.y + CH.h]],
+      ["motor", 8, 8, 156, "Motors and PWM", ["Left faster than right", "rolls it right. M3, M4", "mirror M1 and M2."], [59], () => motorPos(0)],
+      ["batt", 8, 470, 156, "Battery on the ADC", ["Under 10 V the state", "machine lands: throttle", "down over 4 s."], [58, 56], [105, 414]]]);
 
     // ---- hover areas (after the parts they sit on)
     drone.append(co.hot(I.hotspot({ x: C.x - ARM - 24, y: C.y - 24, width: 48, height: 48 }), "motor"));
@@ -180,14 +180,13 @@
       log(`gust: ${m.gustSign > 0 ? "+" : "−"}${GUST} °/s² for ${GUST_S} s`);
     }
     function toggleAcc() {
-      m.useAcc = !m.useAcc; accelBtn.textContent = m.useAcc ? "Accelerometer on" : "Accelerometer off";
+      m.useAcc = !m.useAcc;
       log(m.useAcc ? "fusion: accelerometer on" : "fusion: gyro only, no correction");
       co.show("fuse", 4000);
     }
     function sag() { m.vbat = 9.8; log("battery sag: 9.8 V on the ADC"); co.show("batt", 3500); }
     function reset() {
       Object.assign(m, { ang: 0, rate: 0, ua: 0, gust: 0, setpt: 0, est: 0, integ: 0, base: 0.5, vbat: 12.2, stickAt: -1e9, useAcc: true });
-      accelBtn.textContent = "Accelerometer on";
       go("FLY", "reset");
     }
     const gainSeg = I.seg([["low", "Low P"], ["good", "Good"], ["high", "High P"], ["nod", "No D"]], "good", g => {
@@ -196,9 +195,10 @@
     const accelBtn = I.btn("Accelerometer on", toggleAcc);
     const sagBtn = I.btn("Battery sag", sag);
     const resetBtn = I.btn("Reset", reset);
-    I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Stick"), I.pill("◀", () => stick(-20), "stick left"), I.pill("●", () => stick(0), "stick centre"), I.pill("▶", () => stick(20), "stick right"), I.btn("Gust", gust)],
-      [I.cap("PID"), gainSeg, accelBtn, sagBtn, resetBtn],
+    I.frame(box, { scene: s, analyzer: la, step: false, bar: [   // a 100 Hz control loop: no event worth a Step
+      ["Pilot", I.cap("Stick"), I.pill("◀", () => stick(-20), "stick left"), I.pill("●", () => stick(0), "stick centre"), I.pill("▶", () => stick(20), "stick right")],
+      ["World", I.btn("Gust", gust), sagBtn],
+      ["Firmware", I.cap("PID"), gainSeg, accelBtn, resetBtn],
       [I.cap("Speed"), I.seg([[0.1, "1/10×"], [0.25, "¼×"], [0.5, "½×"], [1, "1×"]], 0.5, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -258,6 +258,8 @@
       cls(dyn.rc, "w" + (I.hold(dyn.rc, m.t - m.stickAt < 0.6, 200) ? " on" : ""));
       dyn.gustT.style.display = m.gust > 0 ? "" : "none";
       sagBtn.disabled = m.state !== "FLY";
+      const acc = m.useAcc ? "Accelerometer on" : "Accelerometer off";   // here, not in the click: Back can change it
+      if (accelBtn.textContent !== acc) accelBtn.textContent = acc;
       sm.set(m.state, m.lastEdge);
       code.set(m.state === "OFF" ? [] : [1, 2, 3, 6, 7]);
       co.update(now, labels);

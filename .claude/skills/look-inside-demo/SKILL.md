@@ -38,10 +38,42 @@ page: real register names, addresses and instructions from a lesson or a course 
 
 One widget card built with the kit, in this layout. The viewBox is 1200 wide; height as needed (about 600 to 660).
 
-- **Toolbar** (`I.frame` `bar`): the device's own inputs on the left (round `I.pill` buttons, which
-  light up with `.lit`), actions in the middle (`I.btn`; destructive or safety actions get `"stop"`;
-  disable a button when it can do nothing), and on the right `Speed` and `Labels` segmented
-  controls (`I.seg`). Labels is always `Auto | All | Off`, default Auto.
+- **Toolbar** (`I.frame` `bar`): two rows. The first holds the demo's own controls in titled sections,
+  2 or 3 of them: each section is an array whose first item is its title, e.g.
+  `["Keypad", ...pills]`, `["Oven", startBtn, stopBtn]`, `["Break it", I.cap("Watchdog"), I.seg(...)]`.
+  Group by what a control acts on (the device's own inputs, the world, the firmware, faults to inject),
+  not by kind; name a section after that thing, in one or two words. Inputs are round `I.pill` buttons
+  (they light up with `.lit`), actions `I.btn` (destructive or safety ones get `"stop"`; disable a button
+  when it can do nothing). Put the `Speed` and `Labels` pairs (`I.cap` + `I.seg`) in any section: the
+  kit takes them out and builds the second row from them, always the same: **Pause**, **Back**, **Step**,
+  Speed, a line that says what the last Step or Back did, Labels. Labels is always `Auto | All | Off`,
+  default Auto. Never build your own Pause, Play, Back or Step, and never name a demo button "Pause".
+- **Step** plays the model at the chosen speed, so the traces draw, the code highlight moves and the parts
+  move exactly as in Play, and pauses it by itself at the next **step point**; pressed again while it plays,
+  it jumps there. A step point is a UART log line or `I.mark("text")`, made by the model in `step()` (or by a
+  button's handler); its text is what the line beside Speed shows, so write it as a short sentence that says
+  what happened and why it matters ("TIM2 taken: 8 registers of main pushed", "sample 9: Vin 1.65 V → code
+  127", "CNT = CCR1 = 500: compare match, the pin goes low"). Choose the points per demo so each Step tells
+  something: an interrupt taken or returned, a sample converted, a frame field on the wire, a sector
+  written, a task switch. Not every line of code, instruction or pin edge (the reset demo marks SP, PC,
+  SystemInit, each .data word, .bss done, each line of main, not each instruction). Log a line `quiet`
+  (`log(txt, true)`) when it only repeats a point or would split one event in two. When the model waits for
+  the learner, give the loop `idle: () => true-when-nothing-will-happen`, so Step says "nothing happens until
+  you press something" at once instead of playing 20 s. Only give a demo Step where its firmware does
+  separate things a learner can follow one by one. A continuous process (a 100 Hz control loop, water
+  heating, wheel slip under CAN traffic every few ms) gets `I.frame(box, { step: false, ... })`: Pause only,
+  no Back, no Step; do not invent marks to force one (drone, kettle, brakes).
+- **Line numbers**: `I.code` draws them in a quiet gutter and starts the code 15 px further right, so keep
+  every line within the card (about 44 characters at the usual width). `nums: false` for a listing that
+  has addresses of its own or whose `<text>` elements the demo rewrites by index.
+- **Back** puts back the step point before this one, at once: the loop saves the state at each step point
+  (a few per frame at most) and before each Step (200 at most). It saves the analyzer traces and UART logs by
+  itself; the demo names the rest in `I.loop`: `keep: () => [m]` (objects, restored in place) and, for
+  loose `let`s the model reads, `vars: { get: () => ({ a, b }), set: v => ({ a, b } = v) }`. So keep the
+  model in `m`; caches that only spare DOM writes need not be kept. Button labels and lit or disabled
+  states must follow the model in `render()`, not only in the click, or Back leaves them stale. A setting
+  (a `I.seg` of the demo, not Speed or Labels) clears the history by itself; a button that toggles a
+  setting kept outside `m` calls `I.setting()`.
 - **Scene, left about two thirds**: the physical device drawn simply (rects, lines, a few
   symbols), every sensor and actuator wired to **one chip** with labelled pin stubs (`I.chip`). Pins
   are named in capitals as in firmware: `FLOOR[3:0]`, `PWM`, `ESTOP`. Inputs come in on the left or
@@ -55,9 +87,14 @@ One widget card built with the kit, in this layout. The viewBox is 1200 wide; he
 - **Callouts** (`I.callouts`): cards with a mono title, 2 to 4 short lines, the lesson links on the
   last line, and a leader line with a dot at the exact wire, pin or part they explain. Auto mode shows
   one when its signal changes (`co.show(id)`) or the pointer is over the part (`co.hot(el, id)` on the
-  part or on an `I.hotspot`). Place them in free space: a left lane (x 8 to 165) for the device side,
-  gaps between the device and the chip, the strip under the scene. Check them in **All** mode: no
-  card may cover another or hide a moving part that matters.
+  part or on an `I.hotspot`). The kit keeps Auto calm: at most the 2 newest cards at once (the hovered
+  one always shows), and a card that was shown rests 15 s before `co.show` can bring it back, so a
+  signal that changes all the time does not keep its card up. A card that does not apply in a mode
+  (I2C pull-ups on a UART link) is turned off with `co.use(id, false)`; All mode skips it too.
+  Place them in free space: a left lane (x 8 to 165) for the device side, gaps between the device and
+  the chip, the strip under the scene. Check them in **All** mode: no card may cover another or hide a
+  moving part that matters, no leader may cross a card, a label or a line of text (route it through a
+  gap, straight if you can), and every dot sits on the part it names, not in the air beside it.
 - **Logic analyzer** (`I.analyzer`) under the scene: 4 to 6 lanes named like pins, with a kind
   (`in · active low`, `PWM out`, `ADC`, `in · IRQ`). Types: `dig`, `pwm` (drawn with a slowed period,
   and the note says so), `ana` (a line, `max` sets the scale). The window is a few seconds of sim time.
@@ -98,11 +135,15 @@ const code = I.code(svg, { x, y, w, lines: [...] }); code.set([1, 2]);
 const ram = I.ram(svg, x, y); ram.set([`${I.k("uint8_t ")}calls = ${I.bits(v, 4)}`, `... = ${I.v(42)}`]);
 const uart = I.uart(svg, { x, y, n: 6, empty: "waiting…", fmt: t => ... }); uart.log(t, "text"); uart.render();
 const co = I.callouts(svg, [[id, x, y, w, "Title", ["line", "line"], [52, 57], [tx, ty] or () => [tx, ty]]]);
-co.hot(element, id); co.show(id, ms); co.update(now, labels); co.raise();
+co.hot(element, id); co.show(id, ms); co.use(id, on); co.update(now, labels); co.raise();
 const la = I.analyzer({ secs, note, label: ago => "..", lanes: [{ name, kind, key, type, period, max, cls }] });
 la.push(t, sig); la.draw(t);
-I.frame(box, { bar: [[...], [...], [...]], scene: svg, analyzer: la });
-I.loop({ tick, speed: () => speed, every: 2, step(dt) {...}, sample() {...}, render(now) {...} });
+I.frame(box, { bar: [["Section", ...], ["Section", ...]], scene: svg, analyzer: la });   // Speed, Labels: any section
+I.mark("TIM2 taken: 8 registers pushed")    // a step point: what happened, in words (a UART line is one too; log(txt, true) is not)
+I.loop({ keep: () => [m], tick, speed: () => speed, every: 2, step(dt) {...}, sample() {...}, render(now) {...} });
+// for Back: keep (objects restored in place), vars: { get, set } for loose lets; I.setting() for a toggled setting
+// optional, for Step: idle: () => bool (nothing will happen until the learner acts), stepMax (sim units a
+// second press of Step may run at once); I.code(svg, { ..., nums: false }) for a listing without line numbers
 I.register("device", mount, CSS);           // CSS: only device parts, scoped as .device .part
 I.hold(key, on, ms = 150)                   // true while on, and ms of real time after: short pulses stay visible
 I.steady(key, value, ms = 120)              // value to draw; changes only after the drawn one showed for ms
@@ -196,6 +237,12 @@ frame), offer slow-motion speeds like `1/1000×` and say on the toolbar which on
   slow-motion speeds (`1/1000×`, `1/100×` …) and label one `1× real`. Start at a speed where one cycle takes a
   second or two on screen. Keep the analyzer's window a few wall seconds long at every speed with
   `la.setSecs(k * speed)` in `sample()`, and switch to drawing averages when the window holds too many periods.
+- Then check Step: pause, do the page's main action, press the Step button ten times and wait for each to
+  pause, logging `box.__run.said` and the model time. Each Step should play visibly and stop at a point
+  that tells something; if it stops on near-duplicates (an empty keyboard row while a key settles), mark
+  less; if it plays for long with nothing to show, mark the event in between or add `idle()`. Then press
+  Back three times: each must give exactly the model the matching Step started from (compare `JSON.stringify(D.m)`), and the buttons
+  must show that state.
 - When something is too fast to follow on screen (a counter wrapping 1000 times a second), say so in the scene
   ("too fast to follow, slow down") instead of drawing a flickering value.
 - Test every claim in "Things to try" with `--do` and numbers before writing it: the first drone gains were all

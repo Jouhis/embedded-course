@@ -139,10 +139,10 @@
     // ---- callouts
     const xOf = c => G.x + G.w * Math.min(1, c / (m.arr + 1));
     const co = I.callouts(s, [
-      ["psc", 8, 70, 160, "Prescaler", ["Divides the timer clock.", "÷1000 makes each count", "1 ms instead of 1 µs."], [73], [PSCB.x, PSCB.y + 20]],
+      ["psc", 300, 12, 160, "Prescaler", ["Divides the timer clock.", "÷1000 makes each count", "1 ms instead of 1 µs."], [73], [PSCB.x + PSCB.w - 9, PSCB.y]],
       ["cnt", 8, 196, 160, "Counter (CNT)", ["Counts 0 … ARR, then", "wraps to 0: one period.", "The wrap is the update", "event."], [73], [G.x, G.y + G.h / 2]],
       ["cmp", 8, 330, 160, "Compare (CCR1)", ["Pin high while", "CNT < CCR1, so", "duty = CCR1 / (ARR + 1)."], [59, 73], () => [xOf(m.ccr), G.y + G.h + 4]],
-      ["pre", 200, 486, 250, "Preload", ["A write goes to a preload register.", "The timer copies it at the next update", "event, so no period is cut short."], [73], () => [xOf(m.pre.ccr), G.y + G.h + 4]],
+      ["pre", 8, 440, 160, "Preload", ["A write goes to a preload", "register. The timer copies", "it at the next update event,", "so no period is cut short."], [73], [CMP.x, CMP.y + CMP.h / 2]],
       ["load", 640, 470, 200, "The load", ["LED and motor follow the", "average of the pin. A servo", "reads the pulse width."], [9, 14, 59], [LD.x, LD.y + 50]]]);
     s.append(
       co.hot(I.hotspot({ x: PSCB.x, y: PSCB.y, width: PSCB.w, height: PSCB.h }), "psc"),
@@ -166,8 +166,8 @@
       oninput: e => { ui.level = +e.target.value; firmware(); } });
     let speed = 0.001, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Load"), I.seg([["led", "LED"], ["motor", "Motor"], ["servo", "Servo"]], "led", v => setLoad(v)), capLvl, slider],
-      [I.cap("Prescaler"), I.seg([[0, "÷1"], [1, "÷10"], [2, "÷100"], [3, "÷1000"]], 0, v => { ui.psc = v; firmware(); co.show("psc", 4000); }),
+      ["Output", I.cap("Load"), I.seg([["led", "LED"], ["motor", "Motor"], ["servo", "Servo"]], "led", v => setLoad(v)), capLvl, slider],
+      ["Timer", I.cap("Prescaler"), I.seg([[0, "÷1"], [1, "÷10"], [2, "÷100"], [3, "÷1000"]], 0, v => { ui.psc = v; firmware(); co.show("psc", 4000); }),
        I.cap("TOP"), I.seg([[0, "49"], [1, "999"], [2, "19999"]], 1, v => { ui.top = v; firmware(); co.show("pre", 4000); })],
       [I.cap("Speed"), I.seg([[0.001, "1/1000×"], [0.01, "1/100×"], [0.1, "1/10×"], [1, "1× real"]], 0.001, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
@@ -177,7 +177,7 @@
     const m = { t: 0, cnt: 0, psc: 1, arr: 999, ccr: 500, pre: { psc: 1, arr: 999, ccr: 500 },
                 w: 0, rot: 0, horn: 90, lastPulse: 0, frameOk: false, edges: true, hl: [], hlUntil: 0, lastSample: 0,
                 var: { psc: 1, arr: 999, ccr: 500 } };
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     const per = () => (m.arr + 1) * m.psc / CLK;
     const freq = () => 1 / per();
     /* The firmware: runs when a control changes (the slider stands in for a pot). It computes the three
@@ -199,8 +199,9 @@
       if (m.pre.psc !== m.psc) { m.psc = m.pre.psc; ch.push("PSC"); }
       if (m.pre.arr !== m.arr) { m.arr = m.pre.arr; ch.push("ARR"); }
       if (m.pre.ccr !== m.ccr) { m.ccr = m.pre.ccr; ch.push("CCR1"); }
-      if (ch.length) { uart.log(t, `update: ${ch.join(", ")} now active`); m.updFlash = performance.now(); }
+      if (ch.length) { uart.log(t, `update: ${ch.join(", ")} now active`, true); m.updFlash = performance.now(); }
       m.updAt = performance.now();
+      return ch;
     }
     function servoFrame(frame, high) {
       m.frameOk = frame >= 0.015 && frame <= 0.025;
@@ -222,9 +223,13 @@
           if (m.edges) la.push(t, sig(n, m.ccr >= n ? 1 : 0));
           const high = Math.min(m.ccr, n) * m.psc / CLK;
           servoFrame(n * m.psc / CLK, high);
-          m.cnt = 0; update(t);
+          m.cnt = 0; const ch = update(t);
+          I.mark(`CNT reached ARR = ${n - 1}: update event, CNT = 0, the pin goes high` + (ch.length ? `; new ${ch.join(", ")} now active` : ""));
           if (m.edges) la.push(t, sig(0, m.ccr > 0 ? 1 : 0));
-        } else if (m.edges) la.push(t, sig(m.ccr, 0));                   // compare match: pin falls
+        } else {                                                         // compare match: pin falls
+          if (m.edges) la.push(t, sig(m.ccr, 0));
+          I.mark(`CNT = CCR1 = ${m.ccr}: compare match, the pin goes low`);
+        }
       }
       m.t += dt;
       const duty = Math.min(1, m.ccr / (m.arr + 1));
@@ -330,7 +335,7 @@
       co.update(now, labels);
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 20, maxSteps: 4000, step, sample, render });
+    I.loop({ keep: () => [m], tick: P.tick, speed: () => speed, every: 20, maxSteps: 4000, step, sample, render });
     box._demo = { m, ui, setLoad, freq, lanes, la, setLevel: x => { ui.level = x; slider.value = x; firmware(); },
                   setPsc: i => { ui.psc = i; firmware(); }, setTop: i => { ui.top = i; firmware(); },
                   setSpeed: x => { speed = x; }, setLabels: v => { labels = v; } };   // for tests

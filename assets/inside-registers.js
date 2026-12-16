@@ -62,7 +62,7 @@
     "    (*(volatile uint32_t *)(SIO + (o)))",
     "#define GPIO_IN      REG(0x004)",
     "#define GPIO_OUT     REG(0x010)",
-    "#define GPIO_OUT_SET REG(0x014)  /* CLR, XOR */"];
+    "#define GPIO_OUT_SET REG(0x014) // +CLR,XOR"];
 
   function mount(box) {
     const s = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "The RP2040 address map, the SIO GPIO registers bit by bit, two LEDs and a button" });
@@ -125,8 +125,8 @@
     const inT = T(bx + 30, 422, "t s", "");
 
     // ---- narration
-    T(30, 518, "t h", "WHAT THE CPU JUST DID");
-    const now1 = T(30, 540, "t", ""), now2 = T(30, 558, "t s", "");
+    T(30, 606, "t h", "WHAT THE CPU JUST DID");      // under the callouts: its lines run wide, and no leader may cross them
+    const now1 = T(30, 626, "t", ""), now2 = T(30, 644, "t s", "");
 
     // ---- firmware card
     I.card(s, { ...CARD });
@@ -135,24 +135,25 @@
     I.section(s, { x: SX, x2: RX, y: 162, title: "THE C LINE", sep: true });
     const cline = T(SX, 184, "t", ""), cline2 = T(SX, 200, "t", "");
     I.section(s, { x: SX, x2: RX, y: 230, title: "INSTRUCTIONS", lessons: [32], sep: true });
-    const asm = I.code(s, { x: SX, y: 252, w: 296, lh: 15, lines: ["", "", "", "", "", ""] });
+    const asm = I.code(s, { x: SX, y: 252, w: 296, lh: 15, nums: false, lines: ["", "", "", "", "", ""] });   // rewritten by index
     const asmTxt = [...asm.g.querySelectorAll("text")];
     I.section(s, { x: SX, x2: RX, y: 370, title: "BUS ACCESSES", lessons: [37, 38], sep: true });
     const uart = I.uart(s, { x: SX, y: 392, n: 15, lh: 15, fmt: () => "", empty: "run a line" });
 
     // ---- callouts
-    const CY = 572, cx = i => 30 + i * 167;
+    // Every leader runs through free space: the cards sit in the band under the pins and in the gap left of the
+    // button, and the ones that reach into the grid go straight up a gap between two bit columns or right of the
+    // values. |= and SET/CLR/XOR share one card: two cards there would need leaders that cross.
     const co = I.callouts(s, [
-      ["map", cx(0), CY, 160, "One address space", ["Flash, RAM and registers", "are all addresses. The", "address picks which."], [38], [sx + mw / 2, 84]],
-      ["oe", cx(1), CY, 160, "Output enable", ["GPIO_OE bit n = 1: GPn", "drives GPIO_OUT's level.", "0: the pin is an input."], [51], [colX(2) + 7, rowY(0) + 20]],
-      ["rmw", cx(2), CY, 160, "|= is three steps", ["Read the word, OR the", "bit, write it all back.", "A change between is lost."], [47, 20], [colX(2) + 7, rowY(1) + 20]],
-      ["set", cx(3), CY, 160, "SET, CLR, XOR", ["One write: 1 bits change,", "0 bits are left alone.", "Nothing is read first."], [51, 47], [790, rowY(2) + 10]],
-      ["in", cx(4), CY, 160, "GPIO_IN", ["Reads the pad now. The", "pull-up makes GP14 read 1;", "pressing pulls it to 0."], [52, 16], [colX(14) + 7, rowY(5) + 20]],
-      ["vol", 236, 396, 200, "volatile", ["Every read of a volatile", "object is a real load. Without", "it the compiler may read once."], [46], [SX - 6, 266]]]);
+      ["map", 200, 492, 160, "One address space", ["Flash, RAM and registers", "are all addresses. The", "address picks which."], [38], [246, 430]],
+      ["oe", 726, 492, 144, "Output enable", ["Bit n = 1: GPn drives", "GPIO_OUT's level.", "0: the pin is an input."], [51], [850, rowY(0) + 10]],
+      ["rmw", 556, 492, 164, "|= or SET, CLR, XOR", ["|= reads the word, ORs", "the bit, writes it back:", "a change between is lost.", "SET, CLR, XOR: one write,", "only the 1 bits change."], [47, 20, 51], [colX(3) + 15.5, rowY(2) + 10]],   // up the gap between the GP3 and GP2 wires
+      ["in", 256, 392, 164, "GPIO_IN", ["Reads the pad now. The", "pull-up makes GP14 read 1;", "pressing pulls it to 0."], [52, 16], [colX(14) - 33, 404]],
+      ["vol", 30, 492, 160, "volatile", ["Every read of a volatile", "object is a real load.", "Without it the compiler", "may read once."], [46], [115, 480]]]);
     s.append(co.hot(I.hotspot({ x: 30, y: 46, width: 820, height: 38 }), "map"),
       co.hot(I.hotspot({ x: 28, y: rowY(0) - 3, width: 190, height: 26 }), "oe"),
       co.hot(I.hotspot({ x: 28, y: rowY(1) - 3, width: 190, height: 26 }), "rmw"),
-      co.hot(I.hotspot({ x: 28, y: rowY(2) - 3, width: 190, height: 86 }), "set"),
+      co.hot(I.hotspot({ x: 28, y: rowY(2) - 3, width: 190, height: 86 }), "rmw"),
       co.hot(I.hotspot({ x: 28, y: rowY(5) - 3, width: 190, height: 26 }), "in"));
     btn.addEventListener("pointerdown", e => { e.preventDefault(); m.down = true; });
     addEventListener("pointerup", () => { m.down = false; });
@@ -167,14 +168,14 @@
     // ---- toolbar
     let speed = 1, labels = "auto";
     const ui = { isr: false, vol: true };
-    const isrB = I.btn("Interrupt inside |=", () => { ui.isr = !ui.isr; isrB.classList.toggle("on", ui.isr); });
+    const isrB = I.btn("Interrupt inside |=", () => { ui.isr = !ui.isr; isrB.classList.toggle("on", ui.isr); I.setting(); });
     const pollB = I.btn("Run the polling loop", () => startPoll());
     const stopB = I.btn("Stop", () => { m.q = []; m.poll = false; m.line = ""; setAsm([]); });
     const run = (label, f) => I.btn(label, f);
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [run("GPIO_OUT |= 1u << 2", () => doRmw()), run("GPIO_OUT_SET = 1u << 2", () => doOne("SET", 0x014, 1 << 2)),
-       run("GPIO_OUT_CLR = 1u << 2", () => doOne("CLR", 0x018, 1 << 2)), run("GPIO_OUT_XOR = 1u << 3", () => doOne("XOR", 0x01c, 1 << 3))],
-      [isrB, pollB, I.cap("volatile"), I.seg([[true, "On"], [false, "Off"]], true, v => { ui.vol = v; co.show("vol", 4000); if (m.poll) startPoll(); }), stopB],
+      ["Run one line of C", run("GPIO_OUT |= 1u << 2", () => doRmw()), run("GPIO_OUT_SET = 1u << 2", () => doOne("SET", 0x014, 1 << 2)),
+       run("GPIO_OUT_CLR = 1u << 2", () => doOne("CLR", 0x018, 1 << 2)), run("GPIO_OUT_XOR = 1u << 3", () => doOne("XOR", 0x01c, 1 << 3)), isrB],
+      ["Read the button", pollB, I.cap("volatile"), I.seg([[true, "On"], [false, "Off"]], true, v => { ui.vol = v; co.show("vol", 4000); if (m.poll) startPoll(); }), stopB],
       [I.cap("Speed"), I.seg([[0.25, "¼×"], [0.5, "½×"], [1, "1×"], [2, "2×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -183,10 +184,10 @@
     const m = { t: 0, oe: (1 << LED2) | (1 << LED3), out: 0, down: false, r1: null, q: [], wait: 0, line: "", poll: false,
                 acc: null, accT: -1, wo: {}, said: ["Click a C line above, or a bit in GPIO_OE or GPIO_OUT.", ""], busT: -9 };
     const inWord = () => { let v = 0; for (let b = 0; b < 30; b++) { const pin = b === BTN ? (m.down ? 0 : 1) : (m.oe >> b & 1) ? (m.out >> b & 1) : 0; v |= pin << b; } return v >>> 0; };
-    const say = (a, b) => { m.said = [a, b || ""]; };
+    const say = (a, b) => { if (a !== m.said[0]) I.mark(a); m.said = [a, b || ""]; };   // each new sentence is a step point
     function bus(rw, off, v) {
       m.acc = { rw, i: REGS.findIndex(r => r[1] === off) }; m.accT = performance.now(); m.busT = m.t;
-      uart.log(m.t, `${rw === "R" ? "read " : "write"} ${hex(SIO + off)} ${rw === "R" ? "→" : "←"} ${hex(v)}`);
+      uart.log(m.t, `${rw === "R" ? "read " : "write"} ${hex(SIO + off)} ${rw === "R" ? "→" : "←"} ${hex(v)}`, true);   // say() makes the point
     }
     function write(off, v) {
       bus("W", off, v);
@@ -221,7 +222,7 @@
       const lines = [`movs r1, #${mask}`, `str  r1, [r0, #${h3(off)}]  @ GPIO_OUT_${name}`];
       queue(`GPIO_OUT_${name} = 1u << ${Math.log2(mask)};`, lines, [
         [0, () => { m.r1 = mask; say(`movs r1, #${mask}: the mask, bit ${Math.log2(mask)}.`, "No read of the register is needed."); }],
-        [1, () => { write(off, mask); co.show("set", 5000);
+        [1, () => { write(off, mask); co.show("rmw", 5000);
           say(`One write of ${hex(mask)} to GPIO_OUT_${name}: bit ${Math.log2(mask)} of GPIO_OUT is ${name === "SET" ? "set" : name === "CLR" ? "cleared" : "flipped"}.`, "The other bits are untouched, even if an interrupt changed them a moment ago."); }]]);
     }
     /* The polling loop: wait for the press, flip GP2, wait for the release. */
@@ -258,7 +259,7 @@
       const r = rows[i], mask = 1 << b;
       if (r.mode === "rw") { const v = (r.off === 0x020 ? m.oe : m.out) ^ mask; write(r.off, v >>> 0);
         say(`You wrote ${hex(v)} to ${r.n}: bit ${b} is now ${v >> b & 1}.`, r.off === 0x010 && !(m.oe >> b & 1) && b < 30 ? `GPIO_OE bit ${b} is 0, so GP${b} does not drive the level.` : ""); co.show(r.off === 0x020 ? "oe" : "rmw", 4000); }
-      else { write(r.off, mask >>> 0); say(`You wrote ${hex(mask)} to ${r.n}: only bit ${b} of GPIO_OUT changes.`, ""); co.show("set", 4000); }
+      else { write(r.off, mask >>> 0); say(`You wrote ${hex(mask)} to ${r.n}: only bit ${b} of GPIO_OUT changes.`, ""); co.show("rmw", 4000); }
     }
     function tick(dt) {
       m.t += dt;
@@ -300,7 +301,9 @@
       co.update(now, labels);
       la.draw(m.t);
     }
-    I.loop({ tick: 0.02, speed: () => speed, every: 2, step: tick, sample, render });
+    // A Step runs to the next lit line (or to idle), for up to one line's time.
+    I.loop({ keep: () => [m], vars: { get: () => ({ asmLines }), set: v => setAsm(v.asmLines) },   // for Back
+             tick: 0.02, speed: () => speed, every: 2, step: tick, idle: () => !m.q.length && !m.poll, sample, render });
     box._demo = { m, ui, rmw: doRmw, one: doOne, poll: startPoll, press: v => { m.down = v; }, inWord,
                   setIsr: v => { ui.isr = v; isrB.classList.toggle("on", v); }, setVol: v => { ui.vol = v; },
                   setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };

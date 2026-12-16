@@ -110,9 +110,9 @@
     // ---- callouts
     const co = I.callouts(s, [
       ["door", 60, 124, 150, "Door switch", ["A GPIO input. Opened while", "cooking: PAUSED and every", "output off."], [52, 56], [366, 112]],
-      ["lock", 215, 124, 150, "Hardware interlock", ["A second switch sits in the", "magnetron's supply: an open", "door stops it, bug or not."], [128], [105, 460]],
-      ["mag", 60, 224, 150, "Magnetron relay", ["Half power is slow PWM:", "on 2 s of every 4 s. The", "relay cannot switch faster."], [59, 14], [105, 470]],
-      ["out", 215, 224, 150, "Other outputs", ["Turntable and lamp relays,", "and a buzzer driven with", "PWM for the beep."], [51, 59], [325, 470]],
+      ["lock", 215, 224, 150, "Hardware interlock", ["A second switch sits in the", "magnetron's supply: an open", "door stops it, bug or not."], [128], [105, 460]],
+      ["mag", 60, 224, 150, "Magnetron relay", ["Half power is slow PWM:", "on 2 s of every 4 s. The", "relay cannot switch faster."], [59, 14], [75, 470]],
+      ["out", 490, 470, 150, "Other outputs", ["Turntable and lamp relays,", "and a buzzer driven with", "PWM for the beep."], [51, 59], [480, 500]],
       ["keys", 386, 8, 170, "Keypad", ["Four keys, scanned and", "debounced in the loop."], [52], [470, 116]],
       ["wdt", 630, 8, 170, "Watchdog", ["Kicked every 10 ms. No kick", "for 100 ms: chip reset."], [86], [660, 395]]]);
     s.append(co.hot(I.hotspot({ x: 350, y: 98, width: 30, height: 20 }), "door"), co.hot(I.hotspot({ x: 90, y: 448, width: 90, height: 22 }), "lock"),
@@ -128,15 +128,16 @@
     const doorBtn = I.btn("Open door", () => door()), freezeBtn = I.btn("Freeze firmware", () => freeze(), "stop"), powerBtn = I.btn("Power cycle", () => powerCycle());
     let speed = 1, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Keys"), I.pill("+30", () => key("plus"), "+30 s"), I.pill("Pwr", () => key("power"), "power level"), I.pill("▶", () => key("start"), "start"), I.pill("■", () => key("stop"), "stop")],
-      [doorBtn, freezeBtn, powerBtn, I.cap("Watchdog"), I.seg([[true, "On"], [false, "Off"]], true, v => { m.wdtOn = v; log(v ? "watchdog enabled" : "watchdog disabled"); co.show("wdt"); })],
+      ["Keypad", I.pill("+30", () => key("plus"), "+30 s"), I.pill("Pwr", () => key("power"), "power level"), I.pill("▶", () => key("start"), "start"), I.pill("■", () => key("stop"), "stop")],
+      ["Oven", doorBtn, powerBtn],
+      ["Break it", freezeBtn, I.cap("Watchdog"), I.seg([[true, "On"], [false, "Off"]], true, v => { m.wdtOn = v; log(v ? "watchdog enabled" : "watchdog disabled"); co.show("wdt"); })],
       [I.cap("Speed"), I.seg([[1, "1×"], [5, "5×"], [20, "20×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
     // ---------------------------------------------------------------- model
     const m = { t: 0, doorOpen: false, state: "IDLE", lastEdge: null, left: 0, power: 1, hung: false, wdtOn: true, wdt: 0, bootUntil: -1,
                 out: { MAG: 0, TURN: 0, LAMP: 0, BUZZ: 0 }, keys: [], keyT: {}, T: 5, angle: 0, doneT: 0, resets: 0 };
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function go(next, why) { if (m.state !== next) { log(`${m.state} → ${next}${why ? "  " + why : ""}`); m.lastEdge = m.state + ">" + next; m.state = next; } }
     function key(k) { m.keys.push(k); m.keyT[k] = m.t; co.show("keys", 1500); }
     function door() { m.doorOpen = !m.doorOpen; co.show("door"); if (m.out.MAG) co.show("lock"); if (!m.doorOpen && m.T > 60) { /* food stays */ } }
@@ -150,7 +151,7 @@
       const doorOpen = m.doorOpen;
       while (m.keys.length) {
         const k = m.keys.shift();
-        if (k === "plus") { m.left += 30; if (m.state === "DONE") go("IDLE"); }
+        if (k === "plus") { m.left += 30; if (m.state === "DONE") go("IDLE"); I.mark(`keypad: +30 s, the timer holds ${Math.ceil(m.left)} s`); }
         else if (k === "power") { m.power = m.power === 1 ? 0.5 : 1; log(`power = ${m.power * 100} %`); co.show("mag"); }
         else if (k === "start") {
           if (doorOpen) { log("start ignored: the door is open"); co.show("door"); }
@@ -166,7 +167,9 @@
         case "COOKING":
           if (doorOpen) { go("PAUSED", "door opened"); co.show("door"); break; }
           m.left -= P.tick;
+          if (Math.ceil(m.left) % 10 === 0 && Math.ceil(m.left) !== Math.ceil(m.left + P.tick) && m.left > 0) I.mark(`timer: ${Math.ceil(m.left)} s left`);
           o.MAG = (m.t % P.period) / P.period < m.power ? 1 : 0; o.TURN = 1; o.LAMP = 1;
+          if (m.power < 1 && o.MAG !== m.out.MAG) I.mark(`${m.power * 100} % power: the magnetron relay switches ${o.MAG ? "on" : "off"} for half the period`);
           if (m.left <= 0) { m.left = 0; m.doneT = m.t; go("DONE", "time is up"); }
           break;
         case "PAUSED": break;
@@ -229,7 +232,8 @@
       uart.render();
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 2, step(dt) { m.t += dt; firmware(); physics(dt); }, sample, render });
+    // A Step also ends when the countdown shows a new second (states, relays and log lines count anyway).
+    I.loop({ keep: () => [m], idle: () => m.state === "IDLE" && !m.keys.length && !m.hung && m.t >= m.bootUntil, tick: P.tick, speed: () => speed, every: 2, step(dt) { m.t += dt; firmware(); physics(dt); }, sample, render });
     box._demo = { m, key, door, freeze, powerCycle, setWdt: v => { m.wdtOn = v; }, setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };   // for tests
   }
 

@@ -114,17 +114,18 @@
     const brakeBtn = I.btn("Press brake", () => brake()), driveBtn = I.btn("Drive at 100 km/h", () => drive()),
           unplugBtn = I.btn("Unplug FL sensor", () => unplug(), "stop"), resetBtn = I.btn("Reset fault", () => resetFault());
     let speed = 1, labels = "auto";
-    I.frame(box, { scene: s, analyzer: la, bar: [
-      [brakeBtn, driveBtn],
-      [I.cap("Road"), I.seg([["dry", "Dry"], ["wet", "Wet"], ["ice", "Ice"]], "dry", v => { m.road = v; log(`road: ${v}`); }),
-       I.cap("ABS"), I.seg([[true, "On"], [false, "Off"]], true, v => { m.abs = v; log(v ? "ABS on" : "ABS off"); co.show("abs"); }), unplugBtn, resetBtn],
+    I.frame(box, { scene: s, analyzer: la, step: false, bar: [   // CAN frames every few ms and wheel slip: no event worth a Step
+      ["Driver", brakeBtn, driveBtn],
+      ["Car", I.cap("Road"), I.seg([["dry", "Dry"], ["wet", "Wet"], ["ice", "Ice"]], "dry", v => { m.road = v; log(`road: ${v}`); }),
+       I.cap("ABS"), I.seg([[true, "On"], [false, "Off"]], true, v => { m.abs = v; log(v ? "ABS on" : "ABS off"); co.show("abs"); })],
+      ["Break it", unplugBtn, resetBtn],
       [I.cap("Speed"), I.seg([[0.1, "1/10×"], [0.5, "½×"], [1, "1×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
     // ---------------------------------------------------------------- model
     const m = { t: 0, v: P.v0, w: [P.v0, P.v0, P.v0, P.v0], p: [0, 0, 0, 0], valve: [0, 0, 0, 0], relT: [-9, -9, -9, -9], dist: 0, braking: false, pedal: 0, road: "dry", abs: true,
                 rx: [P.v0, P.v0, P.v0, P.v0], rxT: [0, 0, 0, 0], rxPedal: 0, fault: false, unplugged: false, cyc: 0, busUntil: 0, arb: [], txT: {}, stopLogged: true, rot: [0, 0, 0, 0], ref: P.v0, dec: 0, accel: 0 };
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function brake() { m.braking = !m.braking; if (m.braking) { m.dist = 0; m.stopLogged = false; } log(m.braking ? "driver presses the brake" : "brake released"); co.show("pedal"); }
     function drive() { m.ref = P.v0; m.v = P.v0; m.w = [P.v0, P.v0, P.v0, P.v0]; m.p = [0, 0, 0, 0]; m.braking = false; m.dist = 0; m.stopLogged = true; log("driving at 100 km/h"); }
     function unplug() { m.unplugged = !m.unplugged; log(m.unplugged ? "FL sensor unplugged" : "FL sensor plugged in"); co.show("sensor"); }

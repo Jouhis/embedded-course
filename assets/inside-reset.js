@@ -134,7 +134,7 @@
       rr[a] = { rect, vt, y: y + RH / 2 };
       y += RH;
     });
-    T(RM.x + RM.w / 2, y + 14, "t s mid", "… heap, then free RAM …"); y += 22;
+    T(RM.x + 140, y + 14, "t s", "… free RAM …"); y += 22;   // in the name column: leaders pass the other two
     const stackRow = S("rect", { class: "row", x: RM.x, y, width: RM.w, height: RH, rx: 2 }); s.append(stackRow);
     T(RM.x + 6, y + 14, "t s", "20004ffc"); T(RM.x + 140, y + 14, "t s", "top word of RAM");
     const stackY = y + RH; y += RH;
@@ -160,13 +160,14 @@
     const path = S("path", { class: "pth", d: "" }); s.append(path);
 
     // ---- narration under the scene
-    T(FL.x, 452, "t h", "WHAT JUST HAPPENED");
-    const now1 = T(FL.x, 474, "now", ""), now2 = T(FL.x, 492, "now s", ""), now3 = T(FL.x, 508, "now s", "");
+    // at the bottom, under the callouts: its lines run most of the scene's width, and no leader may cross them
+    T(8, 598, "t h", "WHAT JUST HAPPENED");
+    const now1 = T(8, 620, "now", ""), now2 = T(8, 638, "now s", ""), now3 = T(8, 654, "now s", "");
 
     // ---- firmware card: the listing, main() and the serial output
     I.card(s, { ...CARD });
     I.section(s, { x: SX, x2: RX, y: 40, title: "Reset_Handler · blink.elf", lessons: [42, 32] });
-    const code = I.code(s, { x: SX, y: 60, w: 296, lh: 13.6, lines: LIST });
+    const code = I.code(s, { x: SX, y: 60, w: 296, lh: 13.6, nums: false, lines: LIST });   // has addresses; rewritten by index
     const codeTxt = [...code.g.querySelectorAll("text")];
     I.section(s, { x: SX, x2: RX, y: 448, title: "main() · main.c", sep: true });
     const mcode = I.code(s, { x: SX, y: 468, w: 296, lh: 14, lines: MAIN });
@@ -178,10 +179,12 @@
       ["vec", 8, 52, 158, "Vector table", ["Word 0 becomes SP,", "word 1 the address of", "the first code to run."], [42, 34], [FL.x, fr[0x08000000].y]],
       ["thumb", 8, 150, 158, "Bit 0 set", ["0x080002F1 is Reset_", "Handler at ...2F0 with", "bit 0 set: Thumb code.", "The PC gets ...2F0."], [42], [FL.x, fr[0x08000004].y]],
       ["sidata", 8, 290, 158, "_sidata", ["Where .data's starting", "values are stored. The", "linker script defines it."], [41, 70], [FL.x, fr[SIDATA].y]],
-      ["sysinit", 8, 560, 205, "SystemInit first", ["It runs before the copy, so", ".data is not there yet. In this", "ST file it leaves the clock at", "HSI 8 MHz (lesson 40)."], [42, 40], [CPU.x, 348]],
-      ["copy", 222, 560, 205, "Copy .data", ["r3 steps 0, 4, 8: each pass reads", "_sidata + r3 into r4 and writes", "it to _sdata + r3, until", "_sdata + r3 reaches _edata."], [42, 41], [RM.x, rr[0x20000004].y]],
-      ["zero", 436, 560, 205, "Zero .bss", ["r2 walks _sbss to _ebss, 8 words,", "writing r3 = 0 each time, so", "globals with no initial value", "start at 0 as C requires."], [42, 46], [RM.x, rr[0x20000018].y]],
-      ["sp", 650, 560, 205, "The stack", ["SP starts at 0x20005000, one", "past the top of the 20 kB RAM.", "The first push stores at", "0x20004FFC."], [33, 42], [RM.x + RM.w - 30, stackY]]]);
+      ["sysinit", 176, 430, 205, "SystemInit first", ["It runs before the copy, so", ".data is not there yet. In this", "ST file it leaves the clock at", "HSI 8 MHz (lesson 40)."], [42, 40], [CPU.x, 348]],
+      ["copy", 460, 430, 150, "Copy .data", ["r3 steps 0, 4, 8: each", "pass reads _sidata + r3", "into r4 and writes it to", "_sdata + r3, until", "_sdata + r3 reaches _edata."], [42, 41], [RM.x - 4, rr[0x20000004].y]],
+      ["zero", 620, 430, 148, "Zero .bss", ["r2 walks _sbss to _ebss,", "8 words, writing r3 = 0", "each time, so globals", "with no initial value", "start at 0, as C needs."], [42, 46], [RM.x + 100, rr[0x20000024].y + RH / 2]],
+      ["sp", 640, 540, 222, "The stack", ["SP starts at 0x20005000, one", "past the top of the 20 kB RAM.", "The first push stores at", "0x20004FFC."], [33, 42], [RM.x + RM.w + 4, stackY - RH / 2]]]);
+    // Leaders run through gaps: copy up between the CPU column and RAM to the .data words, zero straight up
+    // between the columns of the stack row to the last .bss word, the stack up the RAM frame's right edge.
     s.append(
       co.hot(I.hotspot({ x: FL.x, y: fr[0x08000000].y - 10, width: FL.w, height: 20 }), "vec"),
       co.hot(I.hotspot({ x: FL.x, y: fr[0x08000004].y - 10, width: FL.w, height: 20 }), "thumb"),
@@ -200,21 +203,19 @@
       { name: "main()", kind: "your code", key: "main", cls: "good" },
       { name: "USART1_TX", kind: "out · printing", key: "tx", cls: "pwm" }] });
     let speed = 1, labels = "auto";
-    const play = I.btn("Pause", () => { m.running = !m.running; play.textContent = m.running ? "Pause" : "Play"; });
-    const stepB = I.btn("Step", () => { m.running = false; play.textContent = "Play"; advance(); });
     const resetB = I.btn("Reset", () => doReset(true), "stop");
-    const tog = (key, name) => { const b = I.btn(name, () => { bugs[key] = !bugs[key]; b.classList.toggle("on", bugs[key]); doReset(true); }); return b; };
+    const tog = (key, name) => { const b = I.btn(name, () => { bugs[key] = !bugs[key]; b.classList.toggle("on", bugs[key]); I.setting(); doReset(true); }); return b; };
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [resetB, stepB, play],
-      [I.cap("Break it"), tog("sidata", "_sidata off by 8"), tog("nobss", "No .bss clear"), tog("early", "SystemInit reads g_copied"), tog("novec", "Empty vector table")],
+      ["Chip", resetB],
+      ["Break it", tog("sidata", "_sidata off by 8"), tog("nobss", "No .bss clear"), tog("early", "SystemInit reads g_copied"), tog("novec", "Empty vector table")],
       [I.cap("Speed"), I.seg([[0.25, "¼×"], [0.5, "½×"], [1, "1×"], [4, "4×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
     // ---------------------------------------------------------------- model
     const DUR = { held: 1.6, fetch: 1.0, op: 0.55, main: 1.0 };
-    const m = { t: 0, wait: 0, running: true, phase: "held", pc: null, r: {}, mline: -1, path: null, rd: null, wr: null,
+    const m = { t: 0, wait: 0, phase: "held", pc: null, r: {}, mline: -1, path: null, rd: null, wr: null,
                 changed: {}, ram: {}, written: {}, said: ["", "", ""], tx: 0, seen: false };
-    const log = txt => { uart.log(m.t, txt); m.tx = m.t; };
+    const log = txt => { uart.log(m.t, txt, true); m.tx = m.t; };   // quiet: main() lines mark their own step points
     const rd32 = a => fr[a] ? fr[a].v : a in m.ram ? m.ram[a] : 0xffffffff;
     const say = (a, b, c) => { m.said = [a, b || "", c || ""]; };
     function setReg(n, v) { m.r[n] = v; m.changed[n] = true; }
@@ -223,7 +224,7 @@
       m.phase = "held"; m.wait = DUR.held; m.pc = null; m.r = {}; m.mline = -1; m.path = null; m.rd = m.wr = null; m.changed = {};
       RROWS.forEach(([a], i) => { m.ram[a] = JUNK[i]; }); m.written = {};
       uart.clear();
-      if (user) { m.running = true; play.textContent = "Pause"; }
+      if (user && box.__run) box.__run.set(false);   // a reset plays again
       say("RESET_N is held low. The core does nothing; RAM holds whatever it held before.", "Nothing of the program has run: .data is still only in flash and .bss is junk.");
       codeTxt.forEach((t, i) => { const strike = bugs.nobss && BSS_LINES.includes(i); t.textContent = strike ? LIST[i].replace(/^(\S+\s+)/, "$1/* removed */ ").slice(0, 34) : LIST[i]; t.classList.toggle("strike", strike); });
       fr[0x08000000].vt.textContent = hex(bugs.novec ? 0xffffffff : 0x20005000);
@@ -240,6 +241,7 @@
         say("Reset released. The core reads word 0 of the vector table and loads it into SP.",
             "Flash is mapped at 0x00000000 after reset, so the table at 0x08000000 is what the core reads.");
         const v = flashWord(0x08000000); setReg("SP", (v & ~3) >>> 0);
+        I.mark(`reset released: word 0 of the vector table → SP = ${hex(m.r.SP)}`);
         m.rd = 0x08000000; m.path = ["f2r", 0x08000000, "SP"]; co.show("vec", 4000);
         return;
       }
@@ -248,12 +250,14 @@
         m.rd = 0x08000004; m.path = ["f2r", 0x08000004, "PC"];
         if (bugs.novec) {
           m.phase = "fault"; setReg("PC", (v & ~1) >>> 0);
+          I.mark("word 1 is erased flash: no code at the PC, the core faults");
           say("Word 1 is 0xFFFFFFFF (erased flash), so the PC gets 0xFFFFFFFE. There is no code there.",
               "The core faults before a single instruction of the program runs, and main() never starts.",
               "Lesson 42: check the first two words of the table in the map file and the dump.");
           return;
         }
         m.phase = "run"; m.pc = v & ~1; setReg("PC", m.pc); m.wait = DUR.fetch;
+        I.mark("word 1 → PC = Reset_Handler: the first instruction runs next");
         say("Word 1, 0x080002F1, is Reset_Handler with bit 0 set for Thumb. The PC gets 0x080002F0.",
             "From here the core runs instructions: the listing on the right lights the one at the PC.");
         co.show("thumb", 4000);
@@ -271,6 +275,7 @@
             "must not depend on .data (lesson 42).");
           else say("bl SystemInit: SystemInit runs and returns. In this ST file it does not switch the clock,",
             "so the core stays on the 8 MHz HSI. It runs before the copy, so it must not read .data.");
+          I.mark(bugs.early ? "SystemInit reads g_copied before the copy: junk" : "SystemInit ran and returned: still on HSI 8 MHz");
           co.show("sysinit", 4000); break;
         case 0x080002f4: setReg("r0", 0x20000000); say("ldr r0, =_sdata: r0 = 0x20000000, where .data lives in RAM (the destination)."); break;
         case 0x080002f6: setReg("r1", 0x20000008); say("ldr r1, =_edata: r1 = 0x20000008, the end of .data in RAM."); break;
@@ -279,7 +284,8 @@
           say(`ldr r2, =_sidata: r2 = ${hex(v)}, where the starting values are stored in flash.`,
             bugs.sidata ? "Bug: the linker script's _sidata is 8 bytes too low, so the copy will read the wrong words." : "");
           co.show("sidata", 4000); break; }
-        case 0x080002fa: setReg("r3", 0); say("movs r3, #0: r3 is the offset, starting at 0."); break;
+        case 0x080002fa: setReg("r3", 0); say("movs r3, #0: r3 is the offset, starting at 0.");
+          I.mark("copy loop set up: r0 = _sdata, r1 = _edata, r2 = _sidata, r3 = 0"); break;
         case 0x080002fc: to = 0x08000304; say("b LoopCopyDataInit: jump to the loop's test first, in case .data is empty."); break;
         case 0x080002fe: {
           const a = r.r2 + r.r3, v = rd32(a); setReg("r4", v); m.rd = a; m.path = ["f2r", a, "r4"];
@@ -289,6 +295,7 @@
           say(`str r4, [r0, r3]: write r4 = ${hex(r.r4)} to RAM at ${hex(a)}.`,
             a === 0x20000000 ? (r.r4 === 0xcafe ? "That is g_copied, which now holds its C starting value 0xCAFE." : "That is g_copied, and it now holds the wrong value.") :
             r.r4 === 0x007a1200 ? "That is SystemCoreClock = 8000000, its starting value." : "That is SystemCoreClock, and it now holds the wrong value.");
+          I.mark(`.data word ${r.r3 / 4 + 1} copied: ${hex(r.r4)} from flash to RAM at ${hex(a)}`);
           break; }
         case 0x08000302: setReg("r3", r.r3 + 4); say(`adds r3, #4: next word, r3 = ${r.r3}.`); break;
         case 0x08000304: setReg("r4", r.r0 + r.r3); say(`adds r4, r0, r3: r4 = _sdata + r3 = ${hex(r.r4)}, the next RAM address.`); break;
@@ -299,22 +306,28 @@
           else if (bugs.nobss) { to = 0x0800031a; say("bcc falls through: .data is done. The .bss clear has been removed,",
             "so the next instruction calls __libc_init_array and .bss keeps whatever RAM held."); }
           else say("bcc falls through: C is 1, all of .data is copied. Two passes for 8 bytes.");
+          if (r.C) I.mark(bugs.nobss ? ".data copied, and the .bss clear is gone" : ".data copied: 2 words, 8 bytes");
           break;
         case 0x0800030a: setReg("r2", 0x20000008); say("ldr r2, =_sbss: r2 = 0x20000008, the start of .bss."); break;
         case 0x0800030c: setReg("r4", 0x20000028); say("ldr r4, =_ebss: r4 = 0x20000028, the end of .bss (32 bytes, 8 words)."); break;
         case 0x0800030e: setReg("r3", 0); say("movs r3, #0: r3 holds the 0 that the loop writes."); break;
         case 0x08000310: to = 0x08000316; say("b LoopFillZerobss: test first, then clear."); break;
         case 0x08000312: { const a = r.r2; m.ram[a] = 0; m.wr = a; m.written[a] = true; m.path = ["r2m", "r3", a];
-          say(`str r3, [r2]: write 0 to ${hex(a)}.`, a === 0x20000024 ? "That is g_cleared, the project's own .bss variable." : ""); co.show("zero", 4000); break; }
+          say(`str r3, [r2]: write 0 to ${hex(a)}.`, a === 0x20000024 ? "That is g_cleared, the project's own .bss variable." : ""); co.show("zero", 4000);
+          if (a === 0x20000008) I.mark("the .bss loop writes 0 to its first word, 0x20000008");
+          if (a === 0x20000024) I.mark("the last .bss word is 0: that is g_cleared");
+          break; }
         case 0x08000314: setReg("r2", r.r2 + 4); say(`adds r2, #4: next word, r2 = ${hex(r.r2)}.`); break;
         case 0x08000316: { const c = (r.r2 >>> 0) >= (r.r4 >>> 0) ? 1 : 0; setReg("C", c);
           say(`cmp r2, r4: is ${hex(r.r2)} below _ebss? ${c ? "No, so C = 1." : "Yes, so C = 0."}`); break; }
         case 0x08000318: if (!r.C) { to = 0x08000312; say("bcc FillZerobss: C is 0, clear one more word."); }
-          else say("bcc falls through: all 8 words of .bss are 0."); break;
-        case 0x0800031a: say("bl __libc_init_array: the C library runs the functions listed in .init_array",
+          else { say("bcc falls through: all 8 words of .bss are 0."); I.mark(".bss cleared: 8 words of 0"); } break;
+        case 0x0800031a: I.mark("__libc_init_array: the static constructors run");
+          say("bl __libc_init_array: the C library runs the functions listed in .init_array",
           "(one entry here, 0x08000175), the static constructors."); break;
         case 0x0800031e: say("bl main: the program starts. Every global now holds its C starting value",
           bugs.sidata || bugs.nobss ? "… or would have, without the bug. main() prints what it finds." : "and the stack is ready. main() prints what it finds.");
+          I.mark("main() starts: every global holds its C starting value");
           m.phase = "main"; m.mline = 0; m.wait = DUR.main; setReg("PC", 0x08000270); return;
       }
       m.pc = to; setReg("PC", to);
@@ -324,20 +337,25 @@
       const l = m.mline;
       if (l === 0) { m.ram[0x20000004] = 8000000; m.wr = 0x20000004; m.written[0x20000004] = true;
         say("SystemCoreClockUpdate() reads the clock registers and writes SystemCoreClock = 8000000 (HSI).",
-          "Lesson 40 switches to 72 MHz in your own code; this project stays on 8 MHz."); }
-      else if (l === 1) say("uart_init() sets up USART1 for the prints.");
+          "Lesson 40 switches to 72 MHz in your own code; this project stays on 8 MHz.");
+        I.mark("SystemCoreClockUpdate(): SystemCoreClock = 8000000"); }
+      else if (l === 1) { say("uart_init() sets up USART1 for the prints."); I.mark("uart_init(): USART1 is ready for the prints"); }
       else if (l === 2) { m.rd = 0x20000000; log("g_copied at main(): " + hex(m.ram[0x20000000]));
+        I.mark(`print g_copied: ${hex(m.ram[0x20000000])}` + (m.ram[0x20000000] === 0xcafe ? ", the copy worked" : ", not 0x0000CAFE"));
         say(`print g_copied: ${hex(m.ram[0x20000000])}.`, m.ram[0x20000000] === 0xcafe ? "As in the C source: the copy worked." : "Not 0x0000CAFE: the copy read the wrong flash words."); }
       else if (l === 3) { m.rd = 0x20000024; log("g_cleared at main(): " + hex(m.ram[0x20000024]));
+        I.mark(`print g_cleared: ${hex(m.ram[0x20000024])}` + (m.ram[0x20000024] === 0 ? ", .bss was cleared" : ", not zero"));
         say(`print g_cleared: ${hex(m.ram[0x20000024])}.`, m.ram[0x20000024] === 0 ? "Zero, as C requires for a global with no initial value." : "Not zero: nothing cleared .bss."); }
       else if (l === 4) { log("_sdata (RAM):  0x20000000"); log("_edata (RAM):  0x20000008"); log("_sidata (flash):" + (bugs.sidata ? "0x080004D8" : "0x080004E0"));
-        say("The project prints the linker symbols the startup code used. Compare them with build/blink.map."); }
-      else if (l === 5) { say("while (1) { }: the program idles. Press Reset to start again, or break something first."); m.wait = 1e9; }
+        say("The project prints the linker symbols the startup code used. Compare them with build/blink.map.");
+        I.mark("print the linker symbols the startup code used"); }
+      else if (l === 5) { say("while (1) { }: the program idles. Press Reset to start again, or break something first."); m.wait = 1e9;
+        I.mark("while (1): the program idles"); }
       m.mline = Math.min(5, l + 1);
     }
     function tick(dt) {
       m.t += dt;
-      if (!m.running || m.phase === "fault") return;
+      if (m.phase === "fault") return;
       m.wait -= dt;
       if (m.wait <= 0) advance();
     }
@@ -362,7 +380,7 @@
         rg[n].vt.textContent = v === undefined ? "?" : n === "C" || n === "r3" && v < 0x100 ? String(v) : hex(v);
         cls(rg[n].rect, "reg" + (m.changed[n] ? " ch" : ""));
       });
-      spMark.textContent = m.r.SP !== undefined ? `SP = ${hex(m.r.SP)} ↑ (just above the top word)` : "";
+      spMark.textContent = m.r.SP !== undefined ? `SP = ${hex(m.r.SP)} ↑` : "";
       cls(rstBox, "box" + (m.phase === "fault" ? " on" : ""));
       rstT.textContent = m.phase === "held" ? "RESET_N low: held" : m.phase === "fault" ? "FAULT before main()" : m.phase === "main" ? "running main()" : "running startup";
       cls(rstT, "t s mid" + (m.phase === "fault" ? " bad" : m.phase === "main" ? " good" : ""));
@@ -384,7 +402,8 @@
       la.draw(m.t);
     }
     doReset(false);
-    I.loop({ tick: 0.02, speed: () => speed, every: 2, step: tick, sample, render });
+    // Pause and Step come from the kit (next to Speed); a Step here is one instruction, as advance() runs it.
+    I.loop({ keep: () => [m], idle: () => m.phase === "fault" || (m.phase === "main" && m.wait > 1e8), tick: 0.02, speed: () => speed, every: 2, step: tick, sample, render });
     box._demo = { m, bugs, advance, reset: () => doReset(true), setBug: (k, v) => { bugs[k] = v; doReset(true); },
                   setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };
   }

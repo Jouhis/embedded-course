@@ -123,7 +123,8 @@
           pwrBtn = I.btn("Pull the power", () => power(), "stop");
     let speed = 1, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [sendBtn, badBtn, corruptBtn, pwrBtn],
+      ["Host", sendBtn, badBtn],
+      ["Break it", corruptBtn, pwrBtn],
       [I.cap("Speed"), I.seg([[0.5, "½×"], [1, "1×"], [4, "4×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -133,7 +134,7 @@
                 meta: [{ seq: 7, active: "A", pending: null, trials: 0, ok: true }, { seq: 6, active: "A", pending: null, trials: 0, ok: true }],
                 dl: null, metaW: null, corruptNext: false, nextVer: 3, crcCalc: null, crcHdr: null, rxT: -9, erT: -9, pgT: -9, resets: 0 };
     m.slots.B.cells = new Array(NS).fill("old");
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     const other = sl => sl === "A" ? "B" : "A";
     function go(next, why) { if (m.state !== next) { log(`${m.state} → ${next}${why ? "  " + why : ""}`); m.lastEdge = m.state + ">" + next; m.state = next; m.phT = 0; } }
     const metaNow = () => m.meta.filter(c => c.ok).sort((a, b) => b.seq - a.seq)[0];
@@ -177,7 +178,7 @@
       m.t += dt;
       if (!m.on) return;
       m.phT += dt;
-      if (m.metaW && m.t >= m.metaW.until) { m.meta[m.metaW.idx] = m.metaW.rec; m.metaW = null; }
+      if (m.metaW && m.t >= m.metaW.until) { m.meta[m.metaW.idx] = m.metaW.rec; m.metaW = null; I.mark("metadata record written to flash"); }
       switch (m.state) {
         case "BOOT":
           if (m.phT >= P.boot && !m.metaW) { const trial = bootDecide(); if (trial) go("TRIAL", `running v${m.slots[m.run].ver}`); else go("RUN", `slot ${m.run}, v${m.slots[m.run].ver}`); }
@@ -185,9 +186,11 @@
         case "DOWNLOAD": {
           const d = m.dl, sl = m.slots[d.target];
           if (m.t < d.tNext) break;
-          if (d.page < 0) { sl.cells[d.sector] = "ff"; sl.fill[d.sector] = 0; m.erT = m.t; d.page = 0; d.tNext = m.t + P.erase; break; }
+          if (d.page < 0) { sl.cells[d.sector] = "ff"; sl.fill[d.sector] = 0; m.erT = m.t; d.page = 0; d.tNext = m.t + P.erase;
+            if (d.sector === 0) I.mark(`slot ${d.target}: erase a sector first, flash bits only go from 1 to 0`);
+            break; }
           m.rxT = m.t; m.pgT = m.t; d.page++; sl.fill[d.sector] = d.page / P.pages; d.tNext = m.t + P.chunk;
-          if (d.page >= P.pages) { sl.cells[d.sector] = "img"; d.sector++; d.page = -1; }
+          if (d.page >= P.pages) { sl.cells[d.sector] = "img"; d.sector++; d.page = -1; if (d.sector < NS) I.mark(`sector ${d.sector} of ${NS} written from the UART, page by page`); }
           if (d.sector >= NS) go("VERIFY", "all 48 KB written");
           break;
         }
@@ -265,7 +268,7 @@
       uart.render();
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 5, step, sample, render });
+    I.loop({ keep: () => [m], idle: () => !m.on || (m.state === "RUN" && !m.dl && !m.metaW), tick: P.tick, speed: () => speed, every: 5, step, sample, render });
     box._demo = { m, send, power, corrupt: () => { m.corruptNext = true; }, crc32, setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };   // for tests
   }
 

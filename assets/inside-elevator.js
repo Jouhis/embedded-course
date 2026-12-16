@@ -156,8 +156,8 @@
     const walkBtn = I.btn("Step into the doorway", walk), resetBtn = I.btn("Reset", reset);
     let speed = 1, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Car"), ...carBtns],
-      [walkBtn, I.btn("Emergency stop", estop, "stop"), resetBtn],
+      ["Car buttons", ...carBtns],
+      ["Safety", walkBtn, I.btn("Emergency stop", estop, "stop"), resetBtn],
       [I.cap("Speed"), I.seg([[0.4, "½×"], [1, "1×"], [2.5, "2.5×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -169,7 +169,7 @@
     const floorPins = () => [0, 1, 2, 3].map(f => atFloor(f) ? 0 : 1);
     const doorClosed = () => m.door < 0.005;
     const beam = () => m.person > 0 && m.door > 0.05;
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function go(next, why) { if (m.state !== next) { log(`${m.state} → ${next}${why ? "  " + why : ""}`); m.lastEdge = m.state + ">" + next; m.state = next; } }
     function call(f, where = "car") {
       if (m.state === "E_STOP") { log("call ignored: E-stop active, press Reset"); return; }
@@ -209,7 +209,7 @@
           if (level && (m.calls >> here & 1)) { m.calls &= ~(1 << here); go("DOOR_OPENING", `call ${here}, already here`); break; }
           if (m.calls) {
             if (!doorClosed()) { co.show("door"); break; }
-            [m.target, m.dir] = nextTarget(); m.moveMs = 0;
+            [m.target, m.dir] = nextTarget(); m.moveMs = 0; m.passed = here;   // the floor it leaves is not one it passes
             go("MOVING", `target ${m.target}`); co.show("door"); co.show("brake");
           }
           break;
@@ -219,6 +219,9 @@
           if (t !== m.target && Math.sign(t - m.p) === m.dir && Math.abs(t - m.p) > stopDist + 0.02 && Math.abs(t - m.p) < Math.abs(m.target - m.p)) { m.target = t; log(`stop on the way at ${t}`); }
           m.moveMs += 10; m.brakeOut = 1;
           if (m.moveMs < P.brakeMs) { m.duty = 0; break; }               // wait for the brake to lift
+          if (m.moveMs === P.brakeMs) I.mark("brake lifted: the PWM duty ramps the motor up");
+          if (level && here !== m.target && here !== m.passed) I.mark(`floor ${here} sensor: passing, no call here`);
+          m.passed = level ? here : m.passed;
           const d = (m.target - m.p) * m.dir;
           if (d <= 0.004 && atFloor(m.target)) {
             m.duty = 0; m.brakeOut = 0; m.p = m.target; m.v = 0;
@@ -306,7 +309,7 @@
       uart.render();
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 2, step(dt) { m.t += dt; firmware(); physics(dt); }, sample, render });
+    I.loop({ keep: () => [m], idle: () => m.state === "IDLE" && !m.calls && m.door < 0.01 && m.person <= 0, tick: P.tick, speed: () => speed, every: 2, step(dt) { m.t += dt; firmware(); physics(dt); }, sample, render });
     box._demo = { m, call, walk, estop, reset, setLabels: v => { labels = v; } };   // for tests
   }
 

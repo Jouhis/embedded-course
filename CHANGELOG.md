@@ -11,6 +11,29 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
+## Unreleased
+
+- **Pause, Step and Back in the Look inside demos.** Step plays the demo at the chosen speed, with the traces,
+  the code highlight and the moving parts going as in Play, and pauses it by itself at the next step point:
+  something the firmware does that is worth stopping on, an interrupt taken or returned, a sample converted, a
+  frame field on the wire, a task switch, a flash sector written. The line beside the speed says what it was.
+  Pressed again while it plays, Step jumps there; where nothing will happen until you press something, it says
+  so. **Back** returns at once to the step point before, with the scene, the code, the analyzer trace and the
+  UART log together, up to 200 points back, also from where you paused while it played. The drone, the kettle
+  and the brakes have Pause only: they are continuous processes with no next event worth a Step.
+- **Line numbers on code.** Every code block of three lines or more in the lessons has quiet line numbers in a
+  gutter that stays put when the code scrolls sideways, and the copy button and a selection leave them out.
+  Logs, tool output and shell commands have none. The code panels of the Look inside demos are numbered too.
+- **Tidier demo toolbars.** The first row groups each demo's own controls in titled sections (the device, the
+  world, the firmware, faults to inject); the second row is always the same: Pause, Back, Step, Speed and Labels.
+- **Callouts checked on all 19 demos.** Cards moved so no leader crosses another card, a label or the scene's
+  text, and every dot sits on the part it names. A card that does not apply (I2C pull-ups on a UART link) no
+  longer shows. In Auto at most the two newest cards show at once, and a card rests 15 s before it can come
+  back, so a busy signal no longer keeps its card up.
+- **No magenta flash when a glossary box opens on an iPhone.** The box's text no longer comes in from a blur on
+  iOS, where the blur could show for a frame as a magenta strip before it was drawn.
+- The course index links the Look inside gallery as "All demos →".
+
 ## 0.3.0 (2026-12-16)
 
 - **Part 10, Machine Learning on a Microcontroller** (lessons 118 to 124, Checkpoint 10 and Lab 7). One

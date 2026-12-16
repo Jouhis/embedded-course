@@ -84,7 +84,7 @@
     // ---- interrupt line (ADC in CPU mode, DMA half/complete in DMA mode)
     dyn.irqW = S("path", { class: "w", d: "M140 120 V100 H660 V120" });
     dyn.irqB = S("path", { class: "w", d: "M400 120 V100" });
-    s.append(dyn.irqW, dyn.irqB, S("text", { class: "t s", x: 600, y: 92 }, "IRQ"));
+    s.append(dyn.irqW, dyn.irqB, S("text", { class: "t s", x: 666, y: 116 }, "IRQ"));   // beside the drop into the CPU, clear of the Interrupt card
 
     // ---- the bus and the stubs to each block
     dyn.adcStub = S("path", { class: "w", d: "M150 230 V340" });
@@ -146,15 +146,14 @@
       { name: "CPU_BUSY", kind: "CPU", key: "busy" }] });
     const resetBtn = I.btn("Reset", () => reset());
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Mode"), I.seg([["cpu", "CPU copies"], ["dma", "DMA"]], "cpu", v => { opt.mode = v; reset(); })],
-      [I.cap("Rate"), I.seg([[2, "2 kS/s"], [6, "6 kS/s"], [16, "16 kS/s"]], 6, v => { opt.rate = v; })],
-      [I.cap("Work"), I.seg([[0.01, "light"], [0.03, "normal"], [0.08, "heavy"]], 0.03, v => { opt.work = v; })],
-      [resetBtn],
+      ["Who copies", I.seg([["cpu", "CPU copies"], ["dma", "DMA"]], "cpu", v => { opt.mode = v; reset(); }), resetBtn],
+      ["Load", I.cap("Sample rate"), I.seg([[2, "2 kS/s"], [6, "6 kS/s"], [16, "16 kS/s"]], 6, v => { opt.rate = v; }),
+       I.cap("Work"), I.seg([[0.01, "light"], [0.03, "normal"], [0.08, "heavy"]], 0.03, v => { opt.work = v; })],
       [I.cap("Speed"), I.seg([[0.2, "1/5000×"], [0.5, "1/2000×"], [2, "1/500×"], [6, "1/170×"]], 0.5, v => { opt.speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { opt.labels = v; })]] });
 
     // ---------------------------------------------------------------- model
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     const noteLog = txt => { if (m.t - m.lastNote >= 2) { log(txt); m.lastNote = m.t; } };
     const show = (id, ms) => co.show(id, ms);
     const irqStart = () => { m.ev.irq = true; m.lastIrq = m.t; };
@@ -199,12 +198,15 @@
       if (m.mode === "cpu") {
         if (m.drPending) { m.overruns++; noteLog(`overrun: sample ${m.n} overwrote DR`); }
         m.dr = v; m.drPending = true; m.n++;
+        I.mark(`sample ${m.n} in DR: DATA_READY asks the CPU for its interrupt`);
         if (!m.irqQueued) {
           m.irqQueued = true;
           const job = { kind: "isr", left: P.isr, cost: P.isr, started: false, val: 0,
             onStart() { job.val = m.dr; m.drPending = false; m.irqQueued = false; irqStart(); show("irq", 1500); },
             onDone() { m.buf[m.w] = { v: job.val, s: "full" }; m.w = (m.w + 1) % 16; m.lastXfer = m.t;
-                       m.procQ.push({ kind: "proc", left: opt.work, cost: opt.work, started: false }); } };
+                       I.mark(`ISR: the CPU copied DR into adc_buf[${(m.w + 15) % 16}]`);
+                       m.procQ.push({ kind: "proc", left: opt.work, cost: opt.work, started: false,
+                                      onDone() { I.mark(`main loop: one sample processed, ${m.procQ.length} waiting`); } }); } };
           m.irqQ.push(job);
         }
       } else {
@@ -214,6 +216,7 @@
         const c = m.buf[i];
         if (c.s === "lost") c.v = v; else m.buf[i] = { v, s: "full" };
         m.dr = v; m.w = (i + 1) % 16;
+        I.mark(`DMA moved DR into adc_buf[${i}]: the CPU did nothing`);
         if (i % 8 === 7) completeHalf(h);
       }
     }
@@ -291,8 +294,8 @@
     }
 
     reset();
-    I.loop({ tick: P.tick, speed: () => opt.speed, every: 5, step, sample, render });
-    box._demo = { get m() { return m; }, opt, reset, setMode: v => { opt.mode = v; reset(); } };   // for tests
+    I.loop({ keep: () => [m], tick: P.tick, speed: () => opt.speed, every: 5, step, sample, render });
+    box._demo = { get m() { return m; }, opt, reset, setMode: v => { opt.mode = v; reset(); }, setLabels: v => { opt.labels = v; } };   // for tests
   }
 
   I.register("dma", mount, CSS);

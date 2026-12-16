@@ -143,8 +143,9 @@
     const toolBtn = I.btn("Press the tag's button", pressBtn);
     let speed = 1, labels = "auto", lastNote = "";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Tag"), toolBtn, findBtn, I.btn("Phone closer", () => moveWant(-P.dStep)), I.btn("Phone farther", () => moveWant(P.dStep))],
-      [I.cap("Advertise every"), I.seg([[0.2, "0.2 s"], [1, "1 s"], [5, "5 s"], [10, "10 s"]], 1, v => { m.advEvery = v; })],
+      ["Tag", toolBtn],
+      ["Phone", findBtn, I.btn("Closer", () => moveWant(-P.dStep)), I.btn("Farther", () => moveWant(P.dStep))],
+      ["Firmware", I.cap("Advertise every"), I.seg([[0.2, "0.2 s"], [1, "1 s"], [5, "5 s"], [10, "10 s"]], 1, v => { m.advEvery = v; })],
       [I.cap("Speed"), I.seg([[0.1, "1/10×"], [0.25, "¼×"], [1, "1×"], [2.5, "2.5×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -152,7 +153,7 @@
     const avgMa = () => P.iSleep + P.iAdv * P.tAdv / m.advEvery + (m.finding ? P.iRng * P.tRng / P.rngEvery : 0);
     const life = () => P.capMah / avgMa() / 24;    // days
     const current = () => m.ringLeft > 0 ? P.iRing : m.rngLeft > 0 ? P.iRng : m.advLeft > 0 ? P.iAdv : P.iSleep;
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function pressBtn() {
       m.ringLeft = P.ring; m.btnLeft = P.btnPulse;
       log("irq: button, ring for 2 s"); co.show("buz", 2500);
@@ -168,15 +169,17 @@
     /* The firmware: one pass every 5 ms. The phone is only seen through the ranging exchange. */
     function firmware(dt) {
       m.sinceAdv += dt;
-      if (m.sinceAdv >= m.advEvery) { m.sinceAdv = 0; m.advLeft = P.tAdv; }
+      if (m.sinceAdv >= m.advEvery) { m.sinceAdv = 0; m.advLeft = P.tAdv; I.mark("timer wakes the MCU: one BLE advert, then back to sleep"); }
       if (m.finding) {
         m.sinceRng += dt;
         if (m.sinceRng >= P.rngEvery) {
           m.sinceRng = 0; m.rngLeft = P.tRng;
           m.tof = 2 * m.phone / P.c; m.dEst = m.tof * P.c / 2;
-          if (m.loggedD === null || Math.abs(m.dEst - m.loggedD) >= 0.5) { m.loggedD = m.dEst; log(`range: tof ${m.tof.toFixed(1)} ns, ${m.dEst.toFixed(1)} m`); }
+          if (m.loggedD === null || Math.abs(m.dEst - m.loggedD) >= 0.5) { m.loggedD = m.dEst; log(`range: tof ${m.tof.toFixed(1)} ns, ${m.dEst.toFixed(1)} m`, true); }
+          I.mark(`UWB ranging: round trip ${m.tof.toFixed(1)} ns, so the phone is ${m.dEst.toFixed(1)} m away`);
         }
       }
+      if (m.ringLeft > 0 && m.ringLeft <= dt) I.mark("2 s are up: the buzzer stops");
       m.ringLeft = Math.max(0, m.ringLeft - dt);
       m.advLeft = Math.max(0, m.advLeft - dt);
       m.rngLeft = Math.max(0, m.rngLeft - dt);
@@ -232,7 +235,7 @@
       co.update(now, labels);
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 2, step(dt) { m.t += dt; firmware(dt); physics(dt); }, sample, render });
+    I.loop({ keep: () => [m], tick: P.tick, speed: () => speed, every: 2, step(dt) { m.t += dt; firmware(dt); physics(dt); }, sample, render });
     box._demo = { m, pressBtn, setFind, moveWant, setLabels: v => { labels = v; } };   // for tests
   }
 

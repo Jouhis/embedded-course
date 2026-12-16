@@ -89,12 +89,12 @@
     d.frames = S("g"); s.append(d.frames);
     // vector table
     s.append(S("rect", { class: "ir-blk", x: 270, y: 350, width: 524, height: 104, rx: 6 }));
-    tx(284, 370, "t b", "vector table"); tx(380, 370, "t s", "in flash · exception number = 16 + IRQ number");
+    tx(284, 370, "t b", "vector table"); tx(380, 370, "t s", "in flash · exception = 16 + IRQ number");
     d.vtE = S("rect", { class: "ir-row", x: 274, y: 380, width: 516, height: 22, rx: 3 }); d.vtT = S("rect", { class: "ir-row", x: 274, y: 406, width: 516, height: 22, rx: 3 });
     s.append(d.vtE, d.vtT);
     tx(284, 395, "t s", "word 22  ·  IRQ 6   EXTI0   →  EXTI0_IRQHandler");
     tx(284, 421, "t s", "word 44  ·  IRQ 28  TIM2    →  TIM2_IRQHandler");
-    tx(284, 444, "t s", "word 0 is the stack pointer, word 1 the reset handler (lesson 42)");
+    tx(284, 444, "t s", "word 0: initial SP · word 1: reset handler (lesson 42)");
 
     // ---- firmware card
     I.card(s, { ...CARD, from: CHIP });
@@ -120,9 +120,9 @@
       ["timer", 8, 36, 225, "Timer interrupt", ["TIM2 counts to its period, then", "sets its pending bit. No pin:", "the source is inside the chip."], [73], [270, 106]],
       ["nvic", 8, 120, 225, "NVIC", ["Enable, pending and priority per", "source. The lower number wins,", "and only a lower one preempts."], [74], [270, 200]],
       ["edge", 8, 404, 225, "Edge on PA0", ["Pressed, the pin falls 1 to 0.", "EXTI latches the edge in its", "pending bit, even while busy."], [52, 72], [240, 226]],
-      ["entry", 250, 480, 190, "Entry", ["Push 8 words, read the vector,", "LR = EXC_RETURN, IPSR = the", "exception number. 12 cycles."], [34, 74], [600, 196]],
-      ["vt", 450, 480, 190, "Vector table", ["One address per exception.", "The core reads the handler's", "address here and jumps."], [42], [500, 404]],
-      ["tail", 650, 480, 180, "Tail-chaining", ["Another IRQ is waiting: skip", "the pop and the push, go", "straight to its vector."], [74], [700, 196]]]);
+      ["entry", 650, 480, 180, "Entry", ["Push 8 words, read the vector,", "LR = EXC_RETURN, IPSR = the", "exception number. 12 cycles."], [34, 74], [770, 300]],
+      ["vt", 250, 480, 190, "Vector table", ["One address per exception.", "The core reads the handler's", "address here and jumps."], [42], [345, 454]],
+      ["tail", 450, 480, 195, "Tail-chaining", ["Another IRQ is waiting: skip", "the pop and the push, go", "straight to its vector."], [74], [640, 265]]]);   // bottom leaders stay clear of the vector table's text
     s.append(co.hot(I.hotspot({ x: 270, y: 160, width: 290, height: 170 }), "nvic"),
       co.hot(I.hotspot({ x: 270, y: 76, width: 200, height: 60 }), "timer"),
       co.hot(I.hotspot({ x: 270, y: 350, width: 524, height: 104 }), "vt"),
@@ -141,9 +141,10 @@
       { name: "flag", kind: "volatile", key: "flag", cls: "good" }] });
     let mode = "int", work = 20, isrLen = 1, speed = 50, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.btn("Press the button", () => press()), I.cap("Mode"), I.seg([["int", "Interrupt"], ["poll", "Polling"]], "int", v => setMode(v)),
+      ["Input", I.btn("Press the button", () => press())],
+      ["Main loop", I.cap("Mode"), I.seg([["int", "Interrupt"], ["poll", "Polling"]], "int", v => setMode(v)),
        I.cap("Work per pass"), I.seg([[20, "20 ms"], [400, "400 ms"]], 20, v => { work = v; })],
-      [I.cap("ISR length"), I.seg([[1, "1 ms"], [30, "30 ms"]], 1, v => { isrLen = v; }),
+      ["Interrupts", I.cap("ISR length"), I.seg([[1, "1 ms"], [30, "30 ms"]], 1, v => { isrLen = v; }),
        I.cap("TIM2 priority"), I.seg([[0, "0 (above EXTI0)"], [3, "3 (below)"]], 0, v => { tim.prio = v; })],
       [I.cap("Speed"), I.seg([[10, "1/100×"], [50, "1/20×"], [250, "1/4×"], [1000, "1×"]], 50, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
@@ -155,7 +156,7 @@
     // stack: handlers in progress; each has a phase: "stack" -> "vector" -> "run" -> "unstack", and its frame
     const m = { t: 0, pressed: false, pressLeft: 0, seen: true, edgeT: 0, lat: null, wasDown: false,
                 presses: 0, flag: 0, ticks: 0, tmr: 0, mainLeft: 0, checkT: -1e9, stack: [], frames: [] };
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
 
     function press() {
       if (m.pressLeft > 0) return;
@@ -184,14 +185,18 @@
     }
     function startIsr(h) {
       if (h.s === exti) { m.flag = 1; exti.pend = 0; m.seen = true; m.lat = m.t - m.edgeT; log(`EXTI0 ISR: flag = 1 (+${m.lat} ms)`); }
-      else { m.ticks++; tim.pend = 0; }
+      else { m.ticks++; tim.pend = 0; I.mark(`TIM2 ISR: ticks++ (${m.ticks}), pending bit cleared`); }
     }
     /* One millisecond of the core. */
     function cpuStep() {
       const h = top();
       if (h) {
         if (--h.left > 0) return;
-        if (h.phase === "stack") { m.frames.push({ who: h.nested ? m.stack[m.stack.length - 2].s.name : "main", t: performance.now() }); h.phase = "vector"; h.left = 1; co.show("entry", 3000); }
+        if (h.phase === "stack") {
+          const who = h.nested ? m.stack[m.stack.length - 2].s.name : "main";
+          m.frames.push({ who, t: performance.now() }); h.phase = "vector"; h.left = 1; co.show("entry", 3000);
+          I.mark(`${h.s.name} taken: 8 registers of ${who} pushed, LR = EXC_RETURN`);
+        }
         else if (h.phase === "vector") { h.phase = "run"; h.left = h.s === exti ? isrLen : 1; startIsr(h); co.show("vt", 2500); }
         else if (h.phase === "run") {
           h.s.active = false;
@@ -201,7 +206,11 @@
             m.stack.push({ s: next, phase: "vector", left: 1, nested: h.nested });
             log(`tail-chain: ${h.s.name} → ${next.name}, no pop and push`); co.show("tail", 4000);
           } else { h.phase = "unstack"; h.left = 1; }
-        } else if (h.phase === "unstack") { m.stack.pop(); m.frames.pop(); }
+        } else if (h.phase === "unstack") {
+          m.stack.pop(); m.frames.pop();
+          const back = top();
+          I.mark(`${h.s.name} returns: 8 registers popped, ${back ? back.s.name + " goes on" : "main goes on"}`);
+        }
         return;
       }
       if (m.mainLeft <= 0) { loopTop(); m.mainLeft = work; }
@@ -219,7 +228,7 @@
     function step() {
       m.t += 1;
       if (m.pressLeft > 0 && --m.pressLeft === 0) { m.pressed = false; if (!m.seen) log("press missed: the loop never looked"); }
-      if (++m.tmr >= TIMER_MS) { m.tmr = 0; tim.pend = 1; co.show("timer", 2000); }
+      if (++m.tmr >= TIMER_MS) { m.tmr = 0; tim.pend = 1; co.show("timer", 2000); I.mark("TIM2 update: its pending bit is set"); }
       accept();
       cpuStep();
     }
@@ -289,7 +298,7 @@
       co.update(now, labels);
       la.draw(m.t);
     }
-    I.loop({ tick: 1, speed: () => speed, every: 2, step, sample, render });
+    I.loop({ keep: () => [m, exti, tim], tick: 1, speed: () => speed, every: 2, step, sample, render });
     box._demo = { m, press, setMode, set priority(v) { tim.prio = v; }, setWork(v) { work = v; }, setIsr(v) { isrLen = v; },
                   setSpeed: v => { speed = v; }, setLabels: v => { labels = v; } };
   }

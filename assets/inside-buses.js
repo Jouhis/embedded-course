@@ -142,7 +142,7 @@
 
   function mount(box) {
     const s = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "A microcontroller and a peripheral joined by the wires of one serial bus, with bits moving along them" });
-    const m = { t: 0, at: 0, byte: 0x4B, addr: DEV, rxBaud: 9600, bus: "uart" };
+    const m = { t: 0, at: 0, byte: 0x4B, addr: DEV, rxBaud: 9600, bus: "uart", f: null };   // f: the field on the wire, for step points
     let tx = null, speed = 1, labels = "auto", applied = null;
     const decodeEl = E("div", { class: "decode" });
 
@@ -213,9 +213,10 @@
 
     // ---- callouts and hover areas
     const co = I.callouts(s, [
-      ["wires", 250, 20, 300, "Wires", ["UART: 2 wires, TX and RX, no clock.", "I2C: 2 wires, SDA and SCL, shared by", "every device. SPI: 4 wires, and one CS", "wire per device."], [53, 61, 63], () => [400, 270]],
+      ["wires", 250, 20, 300, "Wires", ["UART: 2 wires, TX and RX, no clock.", "I2C: 2 wires, SDA and SCL, shared by", "every device. SPI: 4 wires, and one CS", "wire per device."], [53, 61, 63], () => [400, SLOT[0]]],
       ["pullup", 8, 40, 225, "Pull-up resistors", ["I2C lines are open-drain: a device", "can only pull a wire low. The", "resistor lets it go high again."], [16, 61], () => [294, 190]]]);
     s.append(co.hot(I.hotspot({ x: 200, y: 236, width: 400, height: 150 }), "wires"));
+    co.use("pullup", false);                              // UART first: no pull-ups yet
     pu.append(co.hot(I.hotspot({ x: 292, y: 166, width: 16, height: 44 }), "pullup"), co.hot(I.hotspot({ x: 332, y: 372, width: 16, height: 52 }), "pullup"));
     co.raise();
 
@@ -235,9 +236,8 @@
     const i2cCtl = E("span", { class: "capg" }, [I.cap("Address"), addrSeg]);
     i2cCtl.style.display = "none";
     I.frame(box, { scene: s, analyzer: las.uart, bar: [
-      [I.cap("Byte"), minus, valTxt, plus, rnd],
-      [sendBtn, I.cap("Bus"), busSeg],
-      [uartCtl, i2cCtl],
+      ["Byte", minus, valTxt, plus, rnd, sendBtn],
+      ["Bus", busSeg, uartCtl, i2cCtl],
       [I.cap("Speed"), I.seg([[0.25, "¼×"], [0.5, "½×"], [1, "1×"], [2.5, "2.5×"]], 1, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
     box.append(...las.i2c.els, ...las.spi.els, decodeEl);
@@ -250,11 +250,19 @@
       i2cCtl.style.display = v === "i2c" ? "" : "none";
       co.show("wires", 4000);
       if (v === "i2c") co.show("pullup", 6000);
+      co.use("pullup", v === "i2c");                       // only I2C has pull-ups to point at
     }
     function send() {
       const f = m.bus === "uart" ? uartFrame(m.byte, m.rxBaud) : m.bus === "i2c" ? i2cFrame(m.addr, m.byte) : spiFrame(m.byte);
       tx = { t0: m.t, dur: f.total, segs: f.segs, txt: f.txt, short: f.short, fields: f.fields, rx: f.rx, bus: m.bus, byte: m.byte };
-      stripKey = "";
+      stripKey = ""; m.f = null;
+    }
+    /* Step points: each field as it starts on the wire (a bit, the address, an ACK), then the frame done. */
+    function fieldPoint() {
+      if (!tx) return;
+      const r = m.t - tx.t0;
+      if (r < tx.dur) { const seg = segAt(tx.segs, r); if (seg.f >= 0 && seg.f !== m.f) { m.f = seg.f; I.mark(seg.note); } }
+      else if (m.f !== "done") { m.f = "done"; I.mark("frame done: " + tx.txt); }
     }
     /* What the wires carry at sim time m.t: the segment of the running transfer, or the idle levels. */
     function nowState() {
@@ -349,7 +357,8 @@
       las[m.bus].draw(m.at);
     }
     /* The analyzer's clock runs only during a transfer and a moment after it, so a finished frame stays on screen. */
-    I.loop({ tick: 0.005, speed: () => speed, every: 2, step(dt) { m.t += dt; if (tx && m.t - tx.t0 < tx.dur + 0.25) m.at += dt; }, sample, render });
+    I.loop({ keep: () => [m], idle: () => !tx || m.f === "done", vars: { get: () => ({ tx, applied }), set: v => { ({ tx, applied } = v); stripKey = ""; } },   // for Back
+             tick: 0.005, speed: () => speed, every: 2, step(dt) { m.t += dt; if (tx && m.t - tx.t0 < tx.dur + 0.25) m.at += dt; fieldPoint(); }, sample, render });
     box._demo = { m, send, setBus, setByte, setLabels: v => { labels = v; }, setSpeed: v => { speed = v; } };   // for tests
   }
 

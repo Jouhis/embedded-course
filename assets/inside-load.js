@@ -117,7 +117,7 @@
     I.section(s, { x: SX, x2: RX, y: 44, title: "FIRMWARE", lessons: [51, 59] });
     const code = I.code(s, { x: SX, y: 70, w: 296, lines: [
       "void load_run(uint8_t pct) {",
-      "  pwm_set_duty(PIN_LOAD, pct); /* high = on */",
+      "  pwm_set_duty(PIN_LOAD, pct); /* 1 = on */",
       "}",
       "void load_stop(void) {",
       "  pwm_set_duty(PIN_LOAD, 0);",
@@ -157,10 +157,10 @@
       oninput: e => { m.duty = Number(e.target.value) / 100; pwmTxt.textContent = e.target.value + " %"; } });
     let speed = 50, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Load"), I.seg([["led", "LED"], ["motor", "Motor"], ["heater", "Heater"]], "motor", v => setLoad(v)),
+      ["Circuit", I.cap("Load"), I.seg([["led", "LED"], ["motor", "Motor"], ["heater", "Heater"]], "motor", v => setLoad(v)),
        I.cap("Drive"), I.seg([["direct", "Direct from pin"], ["mosfet", "MOSFET"]], "mosfet", v => setMode(v)),
        I.cap("Flyback diode"), I.seg([[true, "On"], [false, "Off"]], true, v => setDiode(v))],
-      [runBtn, I.cap("PWM"), pwmIn, pwmTxt],
+      ["Firmware", runBtn, I.cap("PWM"), pwmIn, pwmTxt],
       [I.cap("Speed"), I.seg([[5, "1/200×"], [20, "1/50×"], [50, "1/20×"], [200, "1/5×"]], 50, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -169,7 +169,7 @@
                 kick: 0, peakTw: -1e9, pinI: 0, pinAvg: 0, iAvg: 0, ang: 0, over: false, spike: false, spikeLog: -1e9, peak: 0, peakT: -1e9 };
     const ld = () => LOADS[m.load];
     const supply = () => m.mode === "direct" ? P.logic : ld().vs;
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function setMode(v) { m.mode = v; m.i = 0; log(v === "direct" ? "drive: pin powers the load" : "drive: pin drives the gate"); co.show(v === "direct" ? "pin" : "mos", 4000); }
     function setLoad(v) { m.load = v; m.i = 0; log(`load: ${LOADS[v].name}`); }
     function setDiode(v) { m.diode = v; log(`flyback diode ${v ? "fitted" : "removed"}`); co.show("diode", 4000); }
@@ -185,6 +185,14 @@
         if (m.diode) { m.i = Math.max(0, m.i * Math.exp(-dts * L.r / L.l) - P.diode / L.l * dts); m.kick = P.diode; }
         else { const rate = m.iOff / (P.fall / 1000); m.i = Math.max(0, m.i - rate * dts); m.kick = L.l * rate; }
       } else { m.i = 0; m.kick = 0; }
+      // step points: the pin's edges, and the current reaching what the resistance allows
+      if (m.pinOn !== !!m.pinWas) {
+        m.pinWas = m.pinOn;
+        I.mark(m.pinOn ? `PWM pin high: the ${m.mode === "mosfet" ? "MOSFET" : "pin"} switches on at ${mA(m.i)} mA`
+                       : `PWM pin low at ${mA(m.i)} mA: ` + (m.i < 1e-3 ? "nothing flowing" : m.diode ? "the diode carries the current on" : "nothing carries it, the voltage spikes"));
+        m.settled = false;
+      }
+      if (m.pinOn && !m.settled && Math.abs(m.i - iInf) < 0.02 * iInf) { m.settled = true; I.mark(`current settles at ${mA(m.i)} mA: only the resistance limits it`); }
       m.pinI = m.mode === "direct" && m.pinOn ? m.i : 0;
       m.pinAvg += (m.pinI - m.pinAvg) * Math.min(1, dt / P.tau);
       m.iAvg += (m.i - m.iAvg) * Math.min(1, dt / 3);
@@ -254,7 +262,7 @@
       co.update(now, labels);
       la.draw(m.t);
     }
-    I.loop({ tick: P.tick, speed: () => speed, every: 10, maxSteps: 20000,
+    I.loop({ keep: () => [m], idle: () => !m.running && m.i < 1e-4, tick: P.tick, speed: () => speed, every: 10, maxSteps: 20000,
       step(dt) { m.t += dt; firmware(); physics(dt); }, sample, render });
     setMode("mosfet");
     box._demo = { m, toggleRun, setMode, setLoad, setDiode, setDuty: x => { m.duty = x; }, setSpeed: x => { speed = x; }, setLabels: v => { labels = v; } };

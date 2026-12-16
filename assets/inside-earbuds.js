@@ -87,7 +87,7 @@
       left: [[AIR_Y, "RF"], [263, "BAT_ADC"]], bottom: [[600, "BCLK"], [640, "LRCK"], [680, "SD"]] });
     s.append(S("text", { class: "t s", x: 575, y: 230 }, "RX ring"));
     const rxCells = [];
-    for (let i = 0; i < 8; i++) { const r = S("rect", { class: "rxc", x: 575 + i * 24, y: 234, width: 20, height: 16, rx: 2 }); rxCells.push(r); s.append(r); }
+    for (let i = 0; i < 8; i++) { const r = S("rect", { class: "rxc", x: 575 + i * 23, y: 234, width: 19, height: 16, rx: 2 }); rxCells.push(r); s.append(r); }
     s.append(S("text", { class: "t s", x: 620, y: 292 }, "DMA ping-pong"));
     dyn.ping = S("rect", { class: "dmab", x: 620, y: 300, width: 70, height: 34, rx: 4 });
     dyn.pong = S("rect", { class: "dmab", x: 696, y: 300, width: 70, height: 34, rx: 4 });
@@ -126,9 +126,9 @@
     const co = I.callouts(s, [
       ["air", 8, 330, 157, "Radio packets", ["Packets arrive by radio.", "Each raises an interrupt.", "Lost ones never arrive."], [57, 108], [215, AIR_Y]],
       ["batt", 8, 420, 157, "Battery", ["The ADC reads cell voltage.", "Charging raises it."], [58], [335, 263]],
-      ["i2s", 8, 510, 157, "Serial audio (I2S)", ["Clock, word select and data", "go out to the DAC."], [], [680, 400]],
-      ["rx", 290, 20, 230, "RX ring buffer", ["Packets wait here until the", "decoder takes them. Full = drop."], [72], [600, 242]],
-      ["dma", 560, 20, 230, "DMA ping-pong", ["The DMA plays one half while", "the CPU fills the other."], [76], [640, 300]]]);
+      ["i2s", 430, 470, 157, "Serial audio (I2S)", ["Clock, word select and data", "go out to the DAC."], [], [680, 400]],
+      ["rx", 300, 20, 230, "RX ring buffer", ["Packets wait here until the", "decoder takes them. Full = drop."], [72], [636, 234]],
+      ["dma", 560, 20, 230, "DMA ping-pong", ["The DMA plays one half while", "the CPU fills the other."], [76], [766, 317]]]);   // the leader runs down past the end of the ring, to the right of the halves
     s.append(
       co.hot(I.hotspot({ x: 130, y: 196, width: 170, height: 38 }), "air"),
       co.hot(I.hotspot({ x: 560, y: 150, width: 220, height: 210 }), "rx"),
@@ -144,12 +144,12 @@
       { name: "DMA_HALF", kind: "0 ping · 1 pong", key: "half" },
       { name: "DAC_PLAY", kind: "out · PCM", key: "play" },
       { name: "UNDERRUN", kind: "out · silence", key: "gap", cls: "bad" }] });
-    const tapBtn = I.btn("Pause", () => tap()), outBtn = I.btn("Walk out of range", () => outOfRange());
+    const tapBtn = I.btn("Tap: pause music", () => tap()), outBtn = I.btn("Walk out of range", () => outOfRange());
     const caseBtn = I.btn("Put in case", () => caseToggle());
     let speed = 100, labels = "auto";
     I.frame(box, { scene: s, analyzer: la, bar: [
-      [I.cap("Earbud"), tapBtn, outBtn, caseBtn],
-      [I.cap("Buffer"), I.seg([["single", "Single"], ["double", "Double (ping-pong)"]], "double", v => setMode(v))],
+      ["Earbud", tapBtn, outBtn, caseBtn],
+      ["Firmware", I.cap("Buffer"), I.seg([["single", "Single"], ["double", "Double (ping-pong)"]], "double", v => setMode(v))],
       [I.cap("Speed"), I.seg([[25, "1/40×"], [100, "1/10×"], [250, "¼×"], [1000, "1×"]], 100, v => { speed = v; }),
        I.cap("Labels"), I.seg([["auto", "Auto"], ["all", "All"], ["off", "Off"]], "auto", v => { labels = v; })]] });
 
@@ -159,7 +159,7 @@
                 playFrom: 0, rxPulse: -1e9, radioLit: -1e9, dmaLit: -1e9 };
     const lag = () => m.mode === "double" ? P.lagDouble : P.lagSingle;
     m.playFrom = (lag() + 1) * B;
-    const log = txt => uart.log(m.t, txt);
+    const log = (txt, quiet) => uart.log(m.t, txt, quiet);   // quiet: no step point
     function restart() {                          // flush the pipeline and wait for the pre-roll
       m.rxQ.length = 0; m.blk = "quiet"; m.inGap = false; m.half = 0;
       m.playFrom = m.t + (lag() + 1) * B;
@@ -167,6 +167,7 @@
     function rxPush(sent) {
       if (m.rxQ.length >= P.rxCap) { m.rxQ.shift(); log("rx ring full: oldest dropped"); }
       m.rxQ.push(sent); m.rxPulse = m.t; m.radioLit = m.t + 12;
+      I.mark(`radio: a packet arrives, ${m.rxQ.length} in the RX ring`);
     }
     /* Once per block: the DMA hands over one half and the decoder refills the other. */
     function boundary() {
@@ -186,6 +187,8 @@
         m.inGap = false;
       }
       m.blk = state;
+      if (state === "play") I.mark(m.mode === "double" ? `DMA: I2S plays half ${"AB"[m.half]}, the decoder fills half ${"AB"[m.half ^ 1]}`
+                                                       : "DMA: the decoder refills the one buffer while it plays");
       if (m.playOn && !m.charging) {
         const r = Math.random();
         const lost = t < m.outUntil || Math.random() < P.loss;
@@ -197,7 +200,7 @@
       const t = m.t;
       for (const f of m.flights) if (!f.done && f.at <= t) {
         f.done = true;
-        if (f.lost) co.show("air", 1500); else rxPush(f.sent);
+        if (f.lost) { co.show("air", 1500); I.mark("radio: a packet is lost in the air"); } else rxPush(f.sent);
       }
       if (t % B === 0) boundary();
       const on = t < m.outUntil;
@@ -262,7 +265,7 @@
       cls(dyn.dacW, "w" + (m.blk === "play" ? " on" : ""));
       cls(dyn.wBat, "w" + (m.charging ? " on" : ""));
       code.set([...(t < m.radioLit ? [1, 2] : []), ...(t < m.dmaLit ? [6, 7, 8] : [])]);
-      setText(tapBtn, m.playOn ? "Pause" : "Play");
+      setText(tapBtn, m.playOn ? "Tap: pause music" : "Tap: play music");
       setText(caseBtn, m.charging ? "Take out of case" : "Put in case");
       co.update(now, labels);
       const k = I.k, v = I.v;
@@ -276,7 +279,7 @@
       uart.render();
       la.draw(t);
     }
-    I.loop({ tick: 1, speed: () => speed, every: 2, step, sample, render });
+    I.loop({ keep: () => [m], tick: 1, speed: () => speed, every: 2, step, sample, render });
     box._demo = { m, tap, outOfRange, setMode, caseToggle, setLabels: x => { labels = x; } };   // for tests
   }
 
