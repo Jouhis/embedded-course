@@ -25,6 +25,11 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
 - **Line numbers on code.** Every code block of three lines or more in the lessons has quiet line numbers in a
   gutter that stays put when the code scrolls sideways, and the copy button and a selection leave them out.
   Logs, tool output and shell commands have none. The code panels of the Look inside demos are numbered too.
+- **Demos that show what moves.** The lit lines of code are one bar that slides to the next lines; a RAM
+  value that changes after holding still glows for a moment; the newest UART line slides in; a state
+  machine pulses the new state and shows the transition it took; a bit on a bus wire carries its 1 or 0.
+  Brake lines that crossed, the elevator's travelling cable, and labels that touched in five scenes are
+  redrawn. All of it respects the system's reduce-motion setting.
 - **Tidier demo toolbars.** The first row groups each demo's own controls in titled sections (the device, the
   world, the firmware, faults to inject); the second row is always the same: Pause, Back, Step, Speed and Labels.
 - **Callouts checked on all 19 demos.** Cards moved so no leader crosses another card, a label or the scene's
