@@ -119,7 +119,7 @@
     I.section(s, { x: SX, x2: RX, y: 252, title: "RAM", lessons: [20], sep: true });
     const ram = I.ram(s, SX, 276);
     I.section(s, { x: SX, x2: RX, y: 420, title: "UART LOG", lessons: [53], sep: true });
-    const uart = I.uart(s, { x: SX, y: 442, n: 6, empty: "waiting for the first packet…",
+    const uart = I.uart(s, { x: SX, y: 442, n: 6, empty: "nothing logged yet: no drops or underruns",
       fmt: t => "[" + (t / 1000).toFixed(2).padStart(6, " ") + " s]" });
 
     // ---- callouts and hover areas

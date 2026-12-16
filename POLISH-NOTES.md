@@ -41,3 +41,10 @@ icons now set `stroke:none` themselves, so a demo's CSS cannot reach them again.
 - **Elevator:** the travelling cable was a diagonal across the shaft. It now hangs in a U from the car to
   a fixed point halfway up the wall, and the bottom of the loop moves half as far as the car, as a real
   one does.
+
+### 4. Buses and earbuds
+- **Buses:** each bit travelling along a wire now carries its level (a small 1 or 0 above the dot), so
+  you can read the byte as it crosses: UART, I2C (the ACK from the device shows in green) and SPI.
+- **Earbuds:** the empty UART log said "waiting for the first packet…" while packets were visibly
+  arriving (arrivals are step points, not log lines). It now says "nothing logged yet: no drops or
+  underruns".

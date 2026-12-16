@@ -21,6 +21,7 @@
   .buses .res{fill:var(--code-bg);stroke:var(--muted);stroke-width:1.2}
   .buses .bit{fill:var(--accent)}
   .buses .bit.s{fill:var(--good)}
+  .buses .bitv{fill:var(--accent);font-size:11px} .buses .bitv.s{fill:var(--good)}
   .buses .fc{fill:var(--bg);stroke:var(--rule);stroke-width:1}
   .buses .fc.done{fill:var(--accent-soft);stroke:var(--accent)}
   .buses .fc.cur{fill:var(--accent);stroke:var(--accent)}
@@ -182,6 +183,8 @@
 
     // ---- moving bits: one dot per wire, sent from the MCU (m) or answered by the peripheral (s)
     const dots = [0, 1, 2, 3].map(() => { const c = S("circle", { class: "bit", r: 5, style: "display:none" }); s.append(c); return c; });
+    // each dot carries the level it puts on its wire, so the bit can be read as it travels
+    const tags = [0, 1, 2, 3].map(() => { const t = S("text", { class: "t b mid halo bitv", style: "display:none" }); s.append(t); return t; });
     const noteTxt = S("text", { class: "t mid", x: 405, y: 498 }, "");
     s.append(noteTxt);
     // the frame, field by field, and a shift register in each chip
@@ -331,12 +334,17 @@
       for (let i = 0; i < n; i++) cls(wires[i], "w bus" + (st.active && DRIVEN[m.bus].includes(i) ? " on" : ""));
       for (let i = 0; i < 4; i++) {
         const dir = st.active && st.seg.dots ? st.seg.dots[i] : undefined;
-        if (!dir) { dots[i].style.display = "none"; continue; }
+        if (!dir) { dots[i].style.display = tags[i].style.display = "none"; continue; }
         const f = Math.max(0, Math.min(1, (rel - st.seg.t0) / (st.seg.t1 - st.seg.t0)));
         const x = dir === "m" ? X1 - f * (X1 - X0) : X0 + f * (X1 - X0);
         dots[i].style.display = "";
         dots[i].setAttribute("cx", x.toFixed(1)); dots[i].setAttribute("cy", SLOT[i]);
         cls(dots[i], "bit" + (dir === "s" ? " s" : ""));
+        const v = String(st.seg.lv[i]);
+        tags[i].style.display = "";
+        if (tags[i].textContent !== v) tags[i].textContent = v;
+        tags[i].setAttribute("x", x.toFixed(1)); tags[i].setAttribute("y", SLOT[i] - 10);
+        cls(tags[i], "t b mid halo bitv" + (dir === "s" ? " s" : ""));
       }
       const note = st.active ? st.seg.note : "idle · press Send the byte";
       if (noteTxt.textContent !== note) noteTxt.textContent = note;
