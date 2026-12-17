@@ -11,7 +11,7 @@ Version numbers use MAJOR.MINOR.PATCH. The current version is in `VERSION`.
   Wokwi or on a board; at least one learner has gone through the course; and the numbering is
   frozen, so links and saved progress stay valid.
 
-## Unreleased
+## 0.3.2 (2026-12-17)
 
 - **Code on iPhone.** Safari no longer enlarges code that scrolls sideways, so code is its normal size again
   and its lines stay level with their line numbers.
